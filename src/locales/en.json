@@ -1,0 +1,20 @@
+{
+  "app": {
+    "title": "Vijigit"
+  },
+  "shell": {
+    "sidebar": "Repositories",
+    "main": "Workspace",
+    "inspector": "Details"
+  },
+  "theme": {
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System",
+    "toggle": "Theme"
+  },
+  "health": {
+    "versionLabel": "App version",
+    "statusOk": "Connected"
+  }
+}

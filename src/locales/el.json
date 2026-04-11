@@ -1,0 +1,20 @@
+{
+  "app": {
+    "title": "Vijigit"
+  },
+  "shell": {
+    "sidebar": "Αποθετήρια",
+    "main": "Χώρος εργασίας",
+    "inspector": "Λεπτομέρειες"
+  },
+  "theme": {
+    "light": "Φωτεινό",
+    "dark": "Σκοτεινό",
+    "system": "Συστήματος",
+    "toggle": "Θέμα"
+  },
+  "health": {
+    "versionLabel": "Έκδοση εφαρμογής",
+    "statusOk": "Συνδεδεμένο"
+  }
+}
