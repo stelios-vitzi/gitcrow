@@ -178,7 +178,9 @@
       "discardChanges": "Discard changes",
       "deleteUntracked": "Delete file",
       "confirmDiscard": "Discard unstaged changes to “{path}”?",
+      "confirmDiscardMany": "Discard unstaged changes to {count} selected file(s)?",
       "confirmDeleteUntracked": "Permanently delete “{path}”?",
+      "confirmDeleteUntrackedMany": "Permanently delete {count} untracked file(s)?",
       "confirmDiscardFolder": "Discard unstaged changes for {count} file(s) under “{path}”?",
       "confirmDeleteUntrackedFolder": "Permanently delete {count} untracked file(s) under “{path}”?"
     }

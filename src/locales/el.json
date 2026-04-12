@@ -178,7 +178,9 @@
       "discardChanges": "Απόρριψη αλλαγών",
       "deleteUntracked": "Διαγραφή αρχείου",
       "confirmDiscard": "Απόρριψη μη staged αλλαγών στο «{path}»;",
+      "confirmDiscardMany": "Απόρριψη μη staged αλλαγών σε {count} επιλεγμένα αρχεία;",
       "confirmDeleteUntracked": "Οριστική διαγραφή του «{path}»;",
+      "confirmDeleteUntrackedMany": "Οριστική διαγραφή {count} μη tracked αρχείων;",
       "confirmDiscardFolder": "Απόρριψη μη staged αλλαγών για {count} αρχείο/α κάτω από το «{path}»;",
       "confirmDeleteUntrackedFolder": "Οριστική διαγραφή {count} μη tracked αρχείου/ων κάτω από το «{path}»;"
     }

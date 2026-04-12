@@ -26,8 +26,10 @@ import {
   selectFileForPreview,
   selectedPath,
   stagePaths,
+  status,
   unstagePaths,
 } from "../../stores/repoWorkspace";
+import { partitionWorkingPaths } from "../../utils/workingSelectionPartition";
 import GkChangeFileKindIcon from "./GkChangeFileKindIcon.vue";
 import GkContextMenu from "./GkContextMenu.vue";
 
@@ -257,7 +259,6 @@ const ctxOpen = ref(false);
 const ctxX = ref(0);
 const ctxY = ref(0);
 const ctxPath = ref<string | null>(null);
-const ctxGroup = ref<"staged" | "unstaged" | "untracked" | null>(null);
 const ctxIsDir = ref(false);
 
 function onDirContext(ev: MouseEvent, dirPath: string) {
@@ -274,7 +275,6 @@ function onDirContext(ev: MouseEvent, dirPath: string) {
   }
   ctxIsDir.value = true;
   ctxPath.value = dirPath;
-  ctxGroup.value = null;
   ctxX.value = ev.clientX;
   ctxY.value = ev.clientY;
   ctxOpen.value = true;
@@ -283,19 +283,20 @@ function onDirContext(ev: MouseEvent, dirPath: string) {
 function onRowContext(
   ev: MouseEvent,
   path: string,
-  group: "staged" | "unstaged" | "untracked",
+  _group: "staged" | "unstaged" | "untracked",
   index: number,
 ) {
   ctxIsDir.value = false;
   if (props.variant === "staged") {
-    changesSelStaged.value = new Set([path]);
-    setAnchorStaged(index);
-  } else {
+    if (!changesSelStaged.value.has(path)) {
+      changesSelStaged.value = new Set([path]);
+      setAnchorStaged(index);
+    }
+  } else if (!changesSelWorking.value.has(path)) {
     changesSelWorking.value = new Set([path]);
     setAnchorWorking(index);
   }
   ctxPath.value = path;
-  ctxGroup.value = group;
   ctxX.value = ev.clientX;
   ctxY.value = ev.clientY;
   ctxOpen.value = true;
@@ -335,26 +336,25 @@ const ctxItems = computed((): GkMenuItem[] => {
     items.push({ id: "copy", label: t("ctx.file.copyFolderPath") });
     return items;
   }
-  const group = ctxGroup.value;
-  if (!group) return [];
-  if (group === "staged") {
+  if (props.variant === "staged") {
+    if (changesSelStaged.value.size === 0) return [];
     return [
       { id: "unstage", label: t("git.unstage") },
       { id: "copy", label: t("ctx.file.copyPath") },
     ];
   }
-  if (group === "untracked") {
-    return [
-      { id: "stage", label: t("git.stage") },
-      { id: "delete", label: t("ctx.file.deleteUntracked"), danger: true },
-      { id: "copy", label: t("ctx.file.copyPath") },
-    ];
+  const sel = [...changesSelWorking.value];
+  if (sel.length === 0) return [];
+  const { unstaged, untracked } = partitionWorkingPaths(status.value, sel);
+  const items: GkMenuItem[] = [{ id: "stage", label: t("git.stage") }];
+  if (unstaged.length > 0) {
+    items.push({ id: "discard", label: t("ctx.file.discardChanges"), danger: true });
   }
-  return [
-    { id: "stage", label: t("git.stage") },
-    { id: "discard", label: t("ctx.file.discardChanges"), danger: true },
-    { id: "copy", label: t("ctx.file.copyPath") },
-  ];
+  if (untracked.length > 0) {
+    items.push({ id: "delete", label: t("ctx.file.deleteUntracked"), danger: true });
+  }
+  items.push({ id: "copy", label: t("ctx.file.copyPath") });
+  return items;
 });
 
 async function onCtxSelect(id: string) {
@@ -394,24 +394,46 @@ async function onCtxSelect(id: string) {
       }
       return;
     }
-    const group = ctxGroup.value;
-    if (!group) return;
-    if (id === "unstage") {
-      await unstagePaths([path]);
-    } else if (id === "stage") {
-      await stagePaths([path]);
+    if (props.variant === "staged") {
+      const sel = [...changesSelStaged.value];
+      if (sel.length === 0) return;
+      if (id === "unstage") {
+        await unstagePaths(sel);
+      } else if (id === "copy") {
+        await navigator.clipboard.writeText(sel.join("\n"));
+      }
+      return;
+    }
+    const sel = [...changesSelWorking.value];
+    if (sel.length === 0) return;
+    const { unstaged, untracked } = partitionWorkingPaths(status.value, sel);
+    if (id === "stage") {
+      await stagePaths(sel);
     } else if (id === "discard") {
+      if (unstaged.length === 0) return;
       const ok = await showConfirmDialog({
         title: t("ctx.file.discardDialogTitle"),
-        message: t("ctx.file.confirmDiscard", { path }),
+        message:
+          unstaged.length === 1
+            ? t("ctx.file.confirmDiscard", { path: unstaged[0]! })
+            : t("ctx.file.confirmDiscardMany", { count: unstaged.length }),
       });
       if (!ok) return;
-      await discardWorkdirPaths([path]);
+      await discardWorkdirPaths(unstaged);
     } else if (id === "delete") {
-      if (!window.confirm(t("ctx.file.confirmDeleteUntracked", { path }))) return;
-      await deleteUntrackedPath(path);
+      if (untracked.length === 0) return;
+      if (untracked.length === 1) {
+        if (!window.confirm(t("ctx.file.confirmDeleteUntracked", { path: untracked[0]! }))) return;
+      } else if (
+        !window.confirm(t("ctx.file.confirmDeleteUntrackedMany", { count: untracked.length }))
+      ) {
+        return;
+      }
+      for (const p of untracked) {
+        await deleteUntrackedPath(p);
+      }
     } else if (id === "copy") {
-      await navigator.clipboard.writeText(path);
+      await navigator.clipboard.writeText(sel.join("\n"));
     }
   } catch (e) {
     errorBanner.value = String(e);
