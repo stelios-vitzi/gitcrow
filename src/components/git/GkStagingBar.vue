@@ -82,7 +82,7 @@ async function onCommit() {
 
 <template>
   <div
-    class="flex max-h-[min(45vh,420px)] min-h-[200px] shrink-0 flex-col border-t border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-[#181c24]"
+    class="flex h-[min(max(200px,45vh),420px)] min-h-0 shrink-0 flex-col overflow-hidden border-t border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-[#181c24]"
   >
     <!-- Primary: Files | Changes -->
     <div
@@ -122,6 +122,7 @@ async function onCommit() {
 
     <!-- HEAD files -->
     <template v-if="bottomWorkspaceTab === 'files'">
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
       <header
         class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-2 dark:border-white/10 sm:px-3"
       >
@@ -185,10 +186,12 @@ async function onCommit() {
           </li>
         </ul>
       </div>
+      </div>
     </template>
 
     <!-- Staging / changes -->
     <template v-else>
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
       <header
         class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-2 dark:border-white/10 sm:px-3"
       >
@@ -299,6 +302,7 @@ async function onCommit() {
             {{ t("git.commitRun") }}
           </button>
         </div>
+      </div>
       </div>
     </template>
 

@@ -242,7 +242,7 @@ async function onCtxSelect(id: string) {
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-col">
     <div
-      class="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-white/10"
+      class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-1 border-b border-zinc-200 px-2 py-1 dark:border-white/10"
     >
       <div class="flex min-w-0 items-center gap-2">
         <span
@@ -258,17 +258,17 @@ async function onCtxSelect(id: string) {
         </span>
         <span class="text-[10px] text-neutral-500">{{ count }}</span>
       </div>
-      <div v-if="variant === 'staged' && selectionSize > 0" class="flex shrink-0">
+      <div class="flex h-6 min-w-0 shrink-0 items-center justify-end">
         <button
+          v-if="variant === 'staged' && selectionSize > 0"
           type="button"
           class="rounded px-2 py-0.5 text-[10px] font-medium uppercase text-neutral-500 hover:bg-white/10 dark:text-neutral-400"
           @click="bulkUnstage"
         >
           {{ t("gk.unstageSelected", { count: selectionSize }) }}
         </button>
-      </div>
-      <div v-if="variant === 'working' && selectionSize > 0" class="flex shrink-0">
         <button
+          v-else-if="variant === 'working' && selectionSize > 0"
           type="button"
           class="rounded px-2 py-0.5 text-[10px] font-medium uppercase text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400"
           @click="bulkStage"

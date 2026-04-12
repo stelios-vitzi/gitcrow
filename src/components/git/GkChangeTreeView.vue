@@ -450,11 +450,15 @@ const folderIconClass = computed(() =>
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-col">
     <div
-      v-if="selectionSize > 0"
-      class="mb-1.5 flex shrink-0 justify-end border-b border-zinc-200/80 pb-1 dark:border-white/10"
+      class="mb-1.5 flex h-7 shrink-0 items-center justify-end border-b pb-1 dark:border-white/10"
+      :class="
+        selectionSize > 0
+          ? 'border-zinc-200/80 dark:border-white/10'
+          : 'border-transparent dark:border-transparent'
+      "
     >
       <button
-        v-if="variant === 'staged'"
+        v-if="variant === 'staged' && selectionSize > 0"
         type="button"
         class="rounded px-2 py-0.5 text-[10px] font-medium uppercase text-neutral-500 hover:bg-white/10 dark:text-neutral-400"
         @click="bulkUnstage"
@@ -462,7 +466,7 @@ const folderIconClass = computed(() =>
         {{ t("gk.unstageSelected", { count: selectionSize }) }}
       </button>
       <button
-        v-else
+        v-else-if="variant === 'working' && selectionSize > 0"
         type="button"
         class="rounded px-2 py-0.5 text-[10px] font-medium uppercase text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400"
         @click="bulkStage"
