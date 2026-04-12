@@ -155,10 +155,6 @@ function rangeSelectDir(dirPath: string) {
   else changesSelWorking.value = range;
 }
 
-const selectionSize = computed(() =>
-  props.variant === "staged" ? changesSelStaged.value.size : changesSelWorking.value.size,
-);
-
 function isRowHighlighted(path: string) {
   const set = props.variant === "staged" ? changesSelStaged.value : changesSelWorking.value;
   if (set.size > 0) return set.has(path);
@@ -255,18 +251,6 @@ function onFileDblClick(path: string) {
   } else {
     void stagePaths([path]);
   }
-}
-
-async function bulkStage() {
-  const paths = [...changesSelWorking.value];
-  if (paths.length === 0) return;
-  await stagePaths(paths);
-}
-
-async function bulkUnstage() {
-  const paths = [...changesSelStaged.value];
-  if (paths.length === 0) return;
-  await unstagePaths(paths);
 }
 
 const ctxOpen = ref(false);
@@ -449,31 +433,6 @@ const folderIconClass = computed(() =>
 
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-    <div
-      class="mb-1.5 flex h-7 shrink-0 items-center justify-end border-b pb-1 dark:border-white/10"
-      :class="
-        selectionSize > 0
-          ? 'border-zinc-200/80 dark:border-white/10'
-          : 'border-transparent dark:border-transparent'
-      "
-    >
-      <button
-        v-if="variant === 'staged' && selectionSize > 0"
-        type="button"
-        class="rounded px-2 py-0.5 text-[10px] font-medium uppercase text-neutral-500 hover:bg-white/10 dark:text-neutral-400"
-        @click="bulkUnstage"
-      >
-        {{ t("gk.unstageSelected", { count: selectionSize }) }}
-      </button>
-      <button
-        v-else-if="variant === 'working' && selectionSize > 0"
-        type="button"
-        class="rounded px-2 py-0.5 text-[10px] font-medium uppercase text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400"
-        @click="bulkStage"
-      >
-        {{ t("gk.stageSelected", { count: selectionSize }) }}
-      </button>
-    </div>
     <ul class="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
       <li
         v-for="(row, i) in rows"

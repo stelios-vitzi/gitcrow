@@ -10,6 +10,9 @@ export const commitInspectorTab = ref<"commit" | "changes" | "tree">("commit");
 export const cloneDialogOpen = ref(false);
 export const userPrefsOpen = ref(false);
 
+/** Flat list vs folder tree for working + staged change lists (local changes workspace). */
+export const changesViewMode = ref<"list" | "tree">("list");
+
 export function focusChangesNav() {
   leftPanelWorkspace.value = "localChanges";
 }

@@ -1,19 +1,162 @@
 <script setup lang="ts">
+import { FolderTree, List } from "lucide-vue-next";
+import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+import { changesSelStaged, changesSelWorking } from "../../stores/changesSelection";
+import { changesViewMode } from "../../stores/shellUi";
+import { stagePaths, status, unstagePaths } from "../../stores/repoWorkspace";
+import { buildChangeTree, flattenChangesForSection } from "../../utils/changePathsToTree";
 import GkChangeFileList from "./GkChangeFileList.vue";
+import GkChangeTreeView from "./GkChangeTreeView.vue";
 import GkCommitForm from "./GkCommitForm.vue";
 import GkInspector from "./GkInspector.vue";
+
+const { t } = useI18n();
+
+const stagedTree = computed(() =>
+  status.value ? buildChangeTree(flattenChangesForSection(status.value, "staged")) : [],
+);
+const workingTree = computed(() =>
+  status.value ? buildChangeTree(flattenChangesForSection(status.value, "working")) : [],
+);
+
+const workingFileCount = computed(() => {
+  const s = status.value;
+  if (!s) return 0;
+  return s.unstaged.length + s.untracked.length;
+});
+const stagedFileCount = computed(() => status.value?.staged.length ?? 0);
+
+const selWorkingCount = computed(() => changesSelWorking.value.size);
+const selStagedCount = computed(() => changesSelStaged.value.size);
+
+async function bulkStageWorking() {
+  const paths = [...changesSelWorking.value];
+  if (paths.length === 0) return;
+  await stagePaths(paths);
+}
+
+async function bulkUnstageStaged() {
+  const paths = [...changesSelStaged.value];
+  if (paths.length === 0) return;
+  await unstagePaths(paths);
+}
 </script>
 
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-row bg-white dark:bg-[#14171e]">
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col divide-y divide-zinc-200 dark:divide-white/10">
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <GkChangeFileList variant="working" density="panel" />
-      </div>
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <GkChangeFileList variant="staged" density="panel" />
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header
+        class="flex h-8 shrink-0 items-center justify-end gap-2 border-b border-zinc-200 px-2 dark:border-white/10"
+      >
+        <div
+          class="flex shrink-0 items-center gap-0.5 rounded-lg border border-zinc-300/90 p-0.5 dark:border-white/15"
+          role="tablist"
+          :aria-label="t('gk.changesViewToggle')"
+        >
+          <button
+            type="button"
+            role="tab"
+            class="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors"
+            :class="
+              changesViewMode === 'list'
+                ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/15 dark:text-white'
+                : 'text-neutral-600 hover:bg-white/50 dark:text-neutral-400 dark:hover:bg-white/5'
+            "
+            :aria-selected="changesViewMode === 'list'"
+            @click="changesViewMode = 'list'"
+          >
+            <List class="h-3 w-3 shrink-0" aria-hidden="true" />
+            {{ t("gk.changesViewList") }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors"
+            :class="
+              changesViewMode === 'tree'
+                ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/15 dark:text-white'
+                : 'text-neutral-600 hover:bg-white/50 dark:text-neutral-400 dark:hover:bg-white/5'
+            "
+            :aria-selected="changesViewMode === 'tree'"
+            @click="changesViewMode = 'tree'"
+          >
+            <FolderTree class="h-3 w-3 shrink-0" aria-hidden="true" />
+            {{ t("gk.changesViewTree") }}
+          </button>
+        </div>
+      </header>
+
+      <div class="flex min-h-0 flex-1 flex-col divide-y divide-zinc-200 dark:divide-white/10">
+        <template v-if="changesViewMode === 'list'">
+          <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+            <GkChangeFileList variant="working" density="panel" />
+          </div>
+          <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+            <GkChangeFileList variant="staged" density="panel" />
+          </div>
+        </template>
+        <template v-else>
+          <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <div
+              class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-1 border-b border-zinc-200 px-2 py-1 dark:border-white/10"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <span
+                  class="text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300/90"
+                >
+                  {{ t("gk.changesWorkingTree") }}
+                </span>
+                <span class="text-[10px] text-neutral-500">{{ workingFileCount }}</span>
+              </div>
+              <div class="flex h-6 min-w-0 shrink-0 items-center justify-end">
+                <button
+                  v-if="selWorkingCount > 0"
+                  type="button"
+                  class="rounded px-2 py-0.5 text-[10px] font-medium uppercase text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400"
+                  @click="bulkStageWorking"
+                >
+                  {{ t("gk.stageSelected", { count: selWorkingCount }) }}
+                </button>
+              </div>
+            </div>
+            <div class="min-h-0 flex-1 overflow-y-auto px-2 py-1">
+              <GkChangeTreeView v-if="workingTree.length" :nodes="workingTree" variant="working" />
+              <p v-else class="py-2 text-center text-[10px] text-neutral-500">{{ t("git.sectionEmpty") }}</p>
+            </div>
+          </div>
+          <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <div
+              class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-1 border-b border-zinc-200 px-2 py-1 dark:border-white/10"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <span
+                  class="text-[10px] font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-300"
+                >
+                  {{ t("git.staged") }}
+                </span>
+                <span class="text-[10px] text-neutral-500">{{ stagedFileCount }}</span>
+              </div>
+              <div class="flex h-6 min-w-0 shrink-0 items-center justify-end">
+                <button
+                  v-if="selStagedCount > 0"
+                  type="button"
+                  class="rounded px-2 py-0.5 text-[10px] font-medium uppercase text-neutral-500 hover:bg-white/10 dark:text-neutral-400"
+                  @click="bulkUnstageStaged"
+                >
+                  {{ t("gk.unstageSelected", { count: selStagedCount }) }}
+                </button>
+              </div>
+            </div>
+            <div class="min-h-0 flex-1 overflow-y-auto px-2 py-1">
+              <GkChangeTreeView v-if="stagedTree.length" :nodes="stagedTree" variant="staged" />
+              <p v-else class="py-2 text-center text-[10px] text-neutral-500">{{ t("git.sectionEmpty") }}</p>
+            </div>
+          </div>
+        </template>
       </div>
     </div>
+
     <div
       class="flex min-h-0 w-[min(100%,640px)] shrink-0 flex-col border-l border-zinc-200 bg-zinc-50 dark:border-white/10 dark:bg-[#1a1f2a]"
     >
