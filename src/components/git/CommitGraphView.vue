@@ -93,7 +93,7 @@ function formatTime(sec: number) {
         v-for="n in layout.nodes"
         :key="n.commit.id"
         type="button"
-        class="flex min-h-[30px] shrink-0 flex-col justify-center gap-0.5 border-b border-zinc-100 px-2 py-1 text-left transition-colors dark:border-white/5"
+        class="flex w-full min-w-0 shrink-0 items-center gap-3 border-b border-zinc-100 px-2 py-0.5 text-left transition-colors dark:border-white/5"
         :class="
           selectedId === n.commit.id
             ? 'bg-violet-100 ring-1 ring-inset ring-violet-400/50 dark:bg-violet-500/15 dark:ring-violet-500/40'
@@ -103,21 +103,36 @@ function formatTime(sec: number) {
         @click="emit('select', n.commit.id)"
         @contextmenu.prevent.stop="emit('openContext', n.commit.id, $event)"
       >
-        <span class="truncate text-[13px] font-medium leading-tight text-zinc-900 dark:text-neutral-100">{{
-          n.commit.summary || "(no message)"
-        }}</span>
-        <span class="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-neutral-500">
-          <span class="inline-flex items-center gap-1 font-mono">
-            {{ shortId(n.commit.id) }}
+        <span
+          class="min-w-0 flex-1 truncate text-[13px] font-medium leading-snug text-zinc-900 dark:text-neutral-100"
+          :title="n.commit.summary || undefined"
+          >{{ n.commit.summary || "(no message)" }}</span
+        >
+        <!-- Fixed-width columns: same every row so alignment never depends on content length -->
+        <div
+          class="flex shrink-0 items-center gap-2 text-[11px] text-zinc-500 dark:text-neutral-500"
+        >
+          <span
+            class="flex w-[5.75rem] flex-none items-center justify-start gap-1 overflow-hidden font-mono tabular-nums"
+          >
+            <span class="min-w-0 truncate">{{ shortId(n.commit.id) }}</span>
             <span
               v-if="unpushedSet.has(n.commit.id)"
               class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-orange-500"
               :title="t('git.unpushedLocal')"
             />
           </span>
-          <span class="truncate">{{ n.commit.author }}</span>
-          <span class="shrink-0 opacity-80">{{ formatTime(n.commit.time_unix) }}</span>
-        </span>
+          <span
+            class="w-[10rem] flex-none truncate text-left"
+            :title="n.commit.author"
+            >{{ n.commit.author }}</span
+          >
+          <span
+            class="w-[11.5rem] flex-none truncate text-right tabular-nums opacity-90"
+            :title="formatTime(n.commit.time_unix)"
+            >{{ formatTime(n.commit.time_unix) }}</span
+          >
+        </div>
       </button>
     </div>
   </div>
