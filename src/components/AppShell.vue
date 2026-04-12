@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { invoke } from "@tauri-apps/api/core";
-import { onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { showBottomStaging, showLeftPanel } from "../stores/shellUi";
-import { errorBanner, isRepoOpen, restoreSession } from "../stores/repoWorkspace";
+import { errorBanner, isRepoOpen, refresh, restoreSession } from "../stores/repoWorkspace";
 import GkCloneDialog from "./git/GkCloneDialog.vue";
 import GkGraphCanvas from "./git/GkGraphCanvas.vue";
 import GkInspector from "./git/GkInspector.vue";
@@ -18,6 +18,11 @@ import ThemeToggle from "./ThemeToggle.vue";
 const { t } = useI18n();
 const version = ref<string>("");
 
+function onWindowFocus() {
+  if (!isRepoOpen.value) return;
+  void refresh();
+}
+
 onMounted(async () => {
   try {
     version.value = await invoke<string>("get_app_version");
@@ -25,6 +30,11 @@ onMounted(async () => {
     version.value = "—";
   }
   await restoreSession();
+  window.addEventListener("focus", onWindowFocus);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("focus", onWindowFocus);
 });
 </script>
 

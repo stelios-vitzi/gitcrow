@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { computed, ref } from "vue";
+import { clearChangesSelection } from "./changesSelection";
 import type {
   BranchInfo,
   FilePreview,
@@ -60,6 +61,7 @@ function resetWorkspaceView() {
   diffText.value = "";
   preview.value = null;
   commitPatchText.value = "";
+  clearChangesSelection();
 }
 
 export async function loadRecentList() {
@@ -80,6 +82,7 @@ export async function refresh() {
     tree.value = [];
     graphCommits.value = [];
     branches.value = [];
+    clearChangesSelection();
     return;
   }
   try {
@@ -94,6 +97,7 @@ export async function refresh() {
     graphCommits.value = gc;
     branches.value = br;
     summary.value = { path: p, branch: st.branch };
+    clearChangesSelection();
   } catch (e) {
     errorBanner.value = String(e);
   }
