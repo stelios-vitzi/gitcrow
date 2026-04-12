@@ -17,6 +17,17 @@ import {
 
 const { t } = useI18n();
 
+/** Only one top-level menu open at a time (desktop menu bar behavior). */
+function onMenuToggle(ev: Event) {
+  const opened = ev.currentTarget as HTMLDetailsElement | null;
+  if (!opened?.open) return;
+  const nav = opened.closest("nav");
+  if (!nav) return;
+  nav.querySelectorAll<HTMLDetailsElement>("details.gk-menu").forEach((el) => {
+    if (el !== opened) el.open = false;
+  });
+}
+
 function closeDetails(ev: Event) {
   (ev.currentTarget as HTMLElement | null)?.closest("details")?.removeAttribute("open");
 }
@@ -83,7 +94,7 @@ function stubRemote(ev: Event) {
     class="app-no-drag flex min-w-0 items-center gap-0.5 text-[13px]"
     :aria-label="t('gk.menuBarAria')"
   >
-    <details class="gk-menu">
+    <details class="gk-menu" @toggle="onMenuToggle">
       <summary class="gk-menu-summary">{{ t("menu.file") }}</summary>
       <div class="gk-menu-panel" role="menu">
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuNewTab($event)">
@@ -106,7 +117,7 @@ function stubRemote(ev: Event) {
       </div>
     </details>
 
-    <details class="gk-menu">
+    <details class="gk-menu" @toggle="onMenuToggle">
       <summary class="gk-menu-summary">{{ t("menu.view") }}</summary>
       <div class="gk-menu-panel" role="menu">
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuToggleLeft($event)">
@@ -122,7 +133,7 @@ function stubRemote(ev: Event) {
       </div>
     </details>
 
-    <details class="gk-menu">
+    <details class="gk-menu" @toggle="onMenuToggle">
       <summary class="gk-menu-summary">{{ t("menu.repository") }}</summary>
       <div class="gk-menu-panel" role="menu">
         <button type="button" role="menuitem" class="gk-menu-item" @click="stubRemote($event)">
