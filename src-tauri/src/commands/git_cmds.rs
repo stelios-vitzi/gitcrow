@@ -122,6 +122,39 @@ pub fn git_show_commit(state: State<AppState>, oid: String) -> Result<String, St
 }
 
 #[tauri::command]
+pub fn git_commit_details(state: State<AppState>, oid: String) -> Result<git::CommitDetails, String> {
+    with_repo(&state, |repo| git::commit_details(repo, oid.trim()))
+}
+
+#[tauri::command]
+pub fn git_commit_tree_at(state: State<AppState>, oid: String) -> Result<Vec<git::TreeNode>, String> {
+    with_repo(&state, |repo| git::commit_tree_at(repo, oid.trim()))
+}
+
+#[tauri::command]
+pub fn git_commit_changed_paths(state: State<AppState>, oid: String) -> Result<Vec<String>, String> {
+    with_repo(&state, |repo| git::commit_changed_paths(repo, oid.trim()))
+}
+
+#[tauri::command]
+pub fn git_commit_file_patch(
+    state: State<AppState>,
+    oid: String,
+    path: String,
+) -> Result<String, String> {
+    with_repo(&state, |repo| git::commit_file_patch(repo, oid.trim(), path.trim()))
+}
+
+#[tauri::command]
+pub fn git_read_file_at_commit(
+    state: State<AppState>,
+    oid: String,
+    path: String,
+) -> Result<String, String> {
+    with_repo(&state, |repo| git::read_file_at_commit(repo, oid.trim(), path.trim()))
+}
+
+#[tauri::command]
 pub fn git_list_branches(state: State<AppState>) -> Result<Vec<git::BranchInfo>, String> {
     with_repo(&state, |repo| git::list_branches(repo))
 }

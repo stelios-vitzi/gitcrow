@@ -3,6 +3,7 @@ import { Cloud, GitBranch } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { GkMenuItem } from "../../types/contextMenu";
+import { leftPanelWorkspace } from "../../stores/shellUi";
 import {
   branches,
   checkoutLocalBranch,
@@ -127,6 +128,43 @@ async function onCtxSelect(id: string) {
       <p class="text-[10px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
         {{ t("gk.branchTab") }}
       </p>
+    </div>
+
+    <div
+      class="shrink-0 border-b border-zinc-200 px-2 py-2 dark:border-white/10"
+      role="tablist"
+      :aria-label="t('gk.workspaceModeToggle')"
+    >
+      <div class="flex gap-0.5 rounded-lg border border-zinc-300/90 p-0.5 dark:border-white/15">
+        <button
+          type="button"
+          role="tab"
+          class="min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-[10px] font-semibold leading-tight transition-colors"
+          :class="
+            leftPanelWorkspace === 'localChanges'
+              ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/15 dark:text-white'
+              : 'text-neutral-600 hover:bg-white/50 dark:text-neutral-400 dark:hover:bg-white/5'
+          "
+          :aria-selected="leftPanelWorkspace === 'localChanges'"
+          @click="leftPanelWorkspace = 'localChanges'"
+        >
+          {{ t("gk.workspaceLocalChanges") }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-[10px] font-semibold leading-tight transition-colors"
+          :class="
+            leftPanelWorkspace === 'commitGraph'
+              ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/15 dark:text-white'
+              : 'text-neutral-600 hover:bg-white/50 dark:text-neutral-400 dark:hover:bg-white/5'
+          "
+          :aria-selected="leftPanelWorkspace === 'commitGraph'"
+          @click="leftPanelWorkspace = 'commitGraph'"
+        >
+          {{ t("gk.workspaceCommitGraph") }}
+        </button>
+      </div>
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto px-2 py-3">

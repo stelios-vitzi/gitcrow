@@ -38,6 +38,15 @@ export interface GraphCommit {
   time_unix: number;
 }
 
+export interface CommitDetails {
+  id: string;
+  summary: string;
+  body: string;
+  author: string;
+  authorEmail: string;
+  timeUnix: number;
+}
+
 export interface BranchInfo {
   name: string;
   is_head: boolean;

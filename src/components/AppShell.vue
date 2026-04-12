@@ -2,19 +2,17 @@
 import { Settings } from "lucide-vue-next";
 import { onBeforeUnmount, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { showBottomStaging, showLeftPanel, userPrefsOpen } from "../stores/shellUi";
+import { showLeftPanel, userPrefsOpen } from "../stores/shellUi";
 import { errorBanner, isRepoOpen, refresh, restoreSession } from "../stores/repoWorkspace";
 import { setupRemoteProgressListener } from "../stores/remoteSync";
 import GkConfirmDialog from "./GkConfirmDialog.vue";
 import GkCloneDialog from "./git/GkCloneDialog.vue";
 import GkRemoteSyncDialog from "./git/GkRemoteSyncDialog.vue";
-import GkGraphCanvas from "./git/GkGraphCanvas.vue";
-import GkInspector from "./git/GkInspector.vue";
+import GkRepoWorkspace from "./git/GkRepoWorkspace.vue";
 import GkLanding from "./git/GkLanding.vue";
 import GkLeftPanel from "./git/GkLeftPanel.vue";
 import GkMenuBar from "./git/GkMenuBar.vue";
 import GkRepoTabBar from "./git/GkRepoTabBar.vue";
-import GkStagingBar from "./git/GkStagingBar.vue";
 import GkToolbar from "./git/GkToolbar.vue";
 import UserPreferencesDialog from "./UserPreferencesDialog.vue";
 import WindowCaptionControls from "./WindowCaptionControls.vue";
@@ -117,10 +115,8 @@ onBeforeUnmount(() => {
       <GkToolbar />
       <div class="flex min-h-0 flex-1">
         <GkLeftPanel v-if="showLeftPanel" />
-        <GkGraphCanvas />
-        <GkInspector />
+        <GkRepoWorkspace class="min-h-0 min-w-0 flex-1" />
       </div>
-      <GkStagingBar v-if="showBottomStaging" />
     </div>
 
     <GkCloneDialog />

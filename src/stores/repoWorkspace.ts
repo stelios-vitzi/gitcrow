@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { clearChangesSelection } from "./changesSelection";
 import type {
   BranchInfo,
+  CommitDetails,
   FilePreview,
   GitStatusSnapshot,
   GraphCommit,
@@ -33,6 +34,13 @@ export const diffStaged = ref(false);
 export const diffText = ref("");
 export const preview = ref<FilePreview | null>(null);
 export const commitPatchText = ref("");
+export const selectedCommitDetails = ref<CommitDetails | null>(null);
+export const commitBrowseTree = ref<TreeNode[]>([]);
+export const commitChangedPaths = ref<string[]>([]);
+export const selectedCommitDiffPath = ref<string | null>(null);
+export const commitFilePatchText = ref("");
+export const commitTreePreviewPath = ref<string | null>(null);
+export const commitTreePreviewText = ref("");
 export const errorBanner = ref("");
 
 const WORKSPACE_SESSION_KEY = "workspace_session_v1";
@@ -124,14 +132,25 @@ async function persistWorkspaceSession() {
   }
 }
 
+function clearCommitSelection() {
+  selectedCommitId.value = null;
+  commitPatchText.value = "";
+  selectedCommitDetails.value = null;
+  commitBrowseTree.value = [];
+  commitChangedPaths.value = [];
+  selectedCommitDiffPath.value = null;
+  commitFilePatchText.value = "";
+  commitTreePreviewPath.value = null;
+  commitTreePreviewText.value = "";
+}
+
 function resetWorkspaceView() {
   selectedPath.value = null;
-  selectedCommitId.value = null;
   centerMode.value = "preview";
   diffStaged.value = false;
   diffText.value = "";
   preview.value = null;
-  commitPatchText.value = "";
+  clearCommitSelection();
   clearChangesSelection();
 }
 
@@ -317,7 +336,7 @@ export async function restoreSession() {
 
 export async function selectFileForPreview(path: string) {
   selectedPath.value = path;
-  selectedCommitId.value = null;
+  clearCommitSelection();
   centerMode.value = "preview";
   preview.value = await invoke<FilePreview>("git_preview_file", { path });
   diffText.value = "";
@@ -326,7 +345,7 @@ export async function selectFileForPreview(path: string) {
 
 export async function selectFileForDiff(path: string, staged: boolean) {
   selectedPath.value = path;
-  selectedCommitId.value = null;
+  clearCommitSelection();
   centerMode.value = "diff";
   diffStaged.value = staged;
   diffText.value = await invoke<string>("git_diff", { path, staged });
@@ -338,9 +357,45 @@ export async function selectCommitView(oid: string) {
   selectedCommitId.value = oid;
   selectedPath.value = null;
   centerMode.value = "commit";
-  commitPatchText.value = await invoke<string>("git_show_commit", { oid });
   preview.value = null;
   diffText.value = "";
+  commitTreePreviewPath.value = null;
+  commitTreePreviewText.value = "";
+  const [patch, details, paths, treeAt] = await Promise.all([
+    invoke<string>("git_show_commit", { oid }),
+    invoke<CommitDetails>("git_commit_details", { oid }),
+    invoke<string[]>("git_commit_changed_paths", { oid }),
+    invoke<TreeNode[]>("git_commit_tree_at", { oid }),
+  ]);
+  commitPatchText.value = patch;
+  selectedCommitDetails.value = details;
+  commitChangedPaths.value = paths;
+  commitBrowseTree.value = treeAt;
+  selectedCommitDiffPath.value = paths[0] ?? null;
+  commitFilePatchText.value = selectedCommitDiffPath.value
+    ? await invoke<string>("git_commit_file_patch", {
+        oid,
+        path: selectedCommitDiffPath.value,
+      })
+    : "";
+}
+
+export async function selectCommitDiffFile(path: string) {
+  const oid = selectedCommitId.value;
+  if (!oid) return;
+  selectedCommitDiffPath.value = path;
+  commitFilePatchText.value = await invoke<string>("git_commit_file_patch", { oid, path });
+}
+
+export async function selectCommitTreeFile(path: string) {
+  const oid = selectedCommitId.value;
+  if (!oid) return;
+  commitTreePreviewPath.value = path;
+  try {
+    commitTreePreviewText.value = await invoke<string>("git_read_file_at_commit", { oid, path });
+  } catch (e) {
+    commitTreePreviewText.value = String(e);
+  }
 }
 
 export async function stagePaths(paths: string[]) {
@@ -373,16 +428,14 @@ export async function checkoutLocalBranch(name: string) {
   errorBanner.value = "";
   await invoke("git_checkout_local_branch", { name });
   await refresh();
-  selectedCommitId.value = null;
-  commitPatchText.value = "";
+  clearCommitSelection();
 }
 
 export async function checkoutDetached(oid: string) {
   errorBanner.value = "";
   await invoke("git_checkout_detached", { oid });
   await refresh();
-  selectedCommitId.value = null;
-  commitPatchText.value = "";
+  clearCommitSelection();
 }
 
 export async function createBranchAt(name: string, oid: string, checkout: boolean) {
@@ -390,8 +443,7 @@ export async function createBranchAt(name: string, oid: string, checkout: boolea
   await invoke("git_create_branch_at", { name, oid, checkout });
   await refresh();
   if (checkout) {
-    selectedCommitId.value = null;
-    commitPatchText.value = "";
+    clearCommitSelection();
   }
 }
 
@@ -411,8 +463,7 @@ export async function checkoutRemoteTrack(remoteBranchName: string) {
   errorBanner.value = "";
   await invoke("git_checkout_remote_track", { remoteBranchName });
   await refresh();
-  selectedCommitId.value = null;
-  commitPatchText.value = "";
+  clearCommitSelection();
 }
 
 export async function mergeCommit(oid: string) {
@@ -466,7 +517,6 @@ export async function submitCommit(subject: string, body: string) {
   await refresh();
   diffText.value = "";
   preview.value = null;
-  commitPatchText.value = "";
-  selectedCommitId.value = null;
+  clearCommitSelection();
 }
 

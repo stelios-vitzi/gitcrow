@@ -2,12 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useI18n } from "vue-i18n";
-import {
-  cloneDialogOpen,
-  focusChangesNav,
-  showBottomStaging,
-  showLeftPanel,
-} from "../../stores/shellUi";
+import { cloneDialogOpen, focusChangesNav, showLeftPanel } from "../../stores/shellUi";
 import {
   closeCurrentTab,
   errorBanner,
@@ -74,11 +69,6 @@ function menuToggleLeft(ev: Event) {
   showLeftPanel.value = !showLeftPanel.value;
 }
 
-function menuToggleStaging(ev: Event) {
-  closeDetails(ev);
-  showBottomStaging.value = !showBottomStaging.value;
-}
-
 function menuFocusChanges(ev: Event) {
   closeDetails(ev);
   focusChangesNav();
@@ -123,9 +113,6 @@ async function menuRemote(ev: Event, kind: "fetch" | "pull" | "push") {
       <div class="gk-menu-panel" role="menu">
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuToggleLeft($event)">
           {{ showLeftPanel ? t("menu.viewHideLeft") : t("menu.viewShowLeft") }}
-        </button>
-        <button type="button" role="menuitem" class="gk-menu-item" @click="menuToggleStaging($event)">
-          {{ showBottomStaging ? t("menu.viewHideStaging") : t("menu.viewShowStaging") }}
         </button>
         <div class="gk-menu-sep" role="separator" />
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuFocusChanges($event)">

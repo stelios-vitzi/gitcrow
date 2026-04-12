@@ -740,8 +740,11 @@ pub fn graph_commits(repo: &Repository, limit: usize) -> Result<Vec<GraphCommit>
     Ok(out)
 }
 
-/// Unified diff for a single commit vs its first parent (or empty tree for root).
-pub fn commit_patch(repo: &Repository, oid_hex: &str) -> Result<String, String> {
+fn commit_diff_against_first_parent<'a>(
+    repo: &'a Repository,
+    oid_hex: &str,
+    diff_opts: Option<&mut DiffOptions>,
+) -> Result<Diff<'a>, String> {
     let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
     let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
     let tree = commit.tree().map_err(|e| e.to_string())?;
@@ -751,15 +754,102 @@ pub fn commit_patch(repo: &Repository, oid_hex: &str) -> Result<String, String> 
     } else {
         None
     };
-    let diff = match parent_tree {
+    match parent_tree {
         Some(pt) => repo
-            .diff_tree_to_tree(Some(&pt), Some(&tree), None)
-            .map_err(|e| e.to_string())?,
+            .diff_tree_to_tree(Some(&pt), Some(&tree), diff_opts)
+            .map_err(|e| e.to_string()),
         None => repo
-            .diff_tree_to_tree(None, Some(&tree), None)
-            .map_err(|e| e.to_string())?,
-    };
+            .diff_tree_to_tree(None, Some(&tree), diff_opts)
+            .map_err(|e| e.to_string()),
+    }
+}
+
+/// Unified diff for a single commit vs its first parent (or empty tree for root).
+pub fn commit_patch(repo: &Repository, oid_hex: &str) -> Result<String, String> {
+    let diff = commit_diff_against_first_parent(repo, oid_hex, None)?;
     diff_to_string(&diff)
+}
+
+/// Paths changed in this commit vs its first parent (sorted, unique).
+pub fn commit_changed_paths(repo: &Repository, oid_hex: &str) -> Result<Vec<String>, String> {
+    let diff = commit_diff_against_first_parent(repo, oid_hex, None)?;
+    let mut paths = Vec::new();
+    diff.foreach(
+        &mut |delta, _progress| {
+            let p = delta
+                .new_file()
+                .path()
+                .or_else(|| delta.old_file().path());
+            if let Some(p) = p {
+                if let Some(s) = p.to_str() {
+                    paths.push(s.to_string());
+                }
+            }
+            true
+        },
+        None,
+        None,
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
+/// Unified diff for one path within a commit vs its first parent.
+pub fn commit_file_patch(repo: &Repository, oid_hex: &str, path: &str) -> Result<String, String> {
+    let mut opts = DiffOptions::new();
+    opts.pathspec(path);
+    let diff = commit_diff_against_first_parent(repo, oid_hex, Some(&mut opts))?;
+    diff_to_string(&diff)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitDetails {
+    pub id: String,
+    pub summary: String,
+    pub body: String,
+    pub author: String,
+    pub author_email: String,
+    pub time_unix: i64,
+}
+
+pub fn commit_details(repo: &Repository, oid_hex: &str) -> Result<CommitDetails, String> {
+    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
+    let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
+    let author = commit.author();
+    Ok(CommitDetails {
+        id: oid.to_string(),
+        summary: commit.summary().unwrap_or("").to_string(),
+        body: commit.body().unwrap_or("").to_string(),
+        author: author.name().unwrap_or("").to_string(),
+        author_email: author.email().unwrap_or("").to_string(),
+        time_unix: commit.time().seconds(),
+    })
+}
+
+pub fn commit_tree_at(repo: &Repository, oid_hex: &str) -> Result<Vec<TreeNode>, String> {
+    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
+    let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
+    let tree = commit.tree().map_err(|e| e.to_string())?;
+    let mut count = 0usize;
+    walk_tree(repo, &tree, "", &mut count)
+}
+
+pub fn read_file_at_commit(repo: &Repository, oid_hex: &str, path: &str) -> Result<String, String> {
+    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
+    let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
+    let tree = commit.tree().map_err(|e| e.to_string())?;
+    let entry = tree
+        .get_path(Path::new(path.trim()))
+        .map_err(|e| e.to_string())?;
+    let obj = entry.to_object(repo).map_err(|e| e.to_string())?;
+    let blob = obj
+        .as_blob()
+        .ok_or_else(|| "Not a regular file".to_string())?;
+    Ok(String::from_utf8_lossy(blob.content()).to_string())
 }
 
 pub fn log(repo: &Repository, limit: usize) -> Result<Vec<LogEntry>, String> {

@@ -27,7 +27,7 @@ async function setDiffMode(staged: boolean) {
 
 <template>
   <section
-    class="flex h-full min-h-0 w-[min(100%,420px)] shrink-0 flex-col bg-zinc-50 text-zinc-900 dark:bg-[#1a1f2a] dark:text-neutral-100"
+    class="flex h-full min-h-0 min-w-0 w-full shrink-0 flex-col bg-zinc-50 text-zinc-900 dark:bg-[#1a1f2a] dark:text-neutral-100"
   >
     <div
       class="flex h-9 shrink-0 items-center gap-2 border-b border-zinc-200 px-3 dark:border-white/10"
