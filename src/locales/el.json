@@ -104,6 +104,12 @@
     "menuBarAria": "Μενού εφαρμογής",
     "changesViewList": "Λίστα",
     "changesViewTree": "Δέντρο",
-    "changesViewToggle": "Τρόπος προβολής αλλαγών"
+    "changesViewToggle": "Τρόπος προβολής αλλαγών",
+    "changesViewLabel": "Αλλαγμένα αρχεία",
+    "changesPanelHintShort": "Λίστα ή δέντρο φακέλων. Κλικ για diff· διπλό κλικ για stage/unstage στη λίστα κάτω.",
+    "bottomWorkspaceTabs": "Κάτω χώρος εργασίας",
+    "bottomTabFiles": "Αρχεία",
+    "bottomTabChanges": "Αλλαγές",
+    "filesViewToggle": "Τρόπος προβολής αρχείων HEAD"
   }
 }

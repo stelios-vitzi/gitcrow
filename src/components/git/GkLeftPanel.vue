@@ -2,17 +2,7 @@
 import { Cloud, GitBranch } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import type { LeftNavTab } from "../../stores/shellUi";
-import { leftNavTab } from "../../stores/shellUi";
-import {
-  branches,
-  checkoutLocalBranch,
-  errorBanner,
-  selectFileForPreview,
-  tree,
-} from "../../stores/repoWorkspace";
-import FileTree from "./FileTree.vue";
-import GkChangesPanel from "./GkChangesPanel.vue";
+import { branches, checkoutLocalBranch, errorBanner } from "../../stores/repoWorkspace";
 
 const { t } = useI18n();
 
@@ -20,10 +10,6 @@ const busyCheckout = ref(false);
 
 const localBranches = computed(() => branches.value.filter((b) => !b.is_remote));
 const remoteBranches = computed(() => branches.value.filter((b) => b.is_remote));
-
-function setNav(tab: LeftNavTab) {
-  leftNavTab.value = tab;
-}
 
 async function onBranchClick(name: string, isRemote: boolean) {
   if (isRemote) {
@@ -40,56 +26,21 @@ async function onBranchClick(name: string, isRemote: boolean) {
     busyCheckout.value = false;
   }
 }
-
-function onTreePick(path: string) {
-  void selectFileForPreview(path);
-}
 </script>
 
 <template>
   <aside
     class="flex h-full min-h-0 w-[260px] shrink-0 flex-col border-r border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-[#1e2229]"
   >
-    <div class="grid shrink-0 grid-cols-3 gap-0.5 border-b border-zinc-200 p-1 dark:border-white/10">
-      <button
-        type="button"
-        class="min-w-0 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors sm:text-[11px]"
-        :class="
-          leftNavTab === 'branches'
-            ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/10 dark:text-white'
-            : 'text-neutral-500 hover:bg-white/50 dark:hover:bg-white/5'
-        "
-        @click="setNav('branches')"
-      >
+    <div
+      class="shrink-0 border-b border-zinc-200 px-3 py-2 dark:border-white/10"
+    >
+      <p class="text-[10px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
         {{ t("gk.branchTab") }}
-      </button>
-      <button
-        type="button"
-        class="min-w-0 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors sm:text-[11px]"
-        :class="
-          leftNavTab === 'files'
-            ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/10 dark:text-white'
-            : 'text-neutral-500 hover:bg-white/50 dark:hover:bg-white/5'
-        "
-        @click="setNav('files')"
-      >
-        {{ t("gk.filesTab") }}
-      </button>
-      <button
-        type="button"
-        class="min-w-0 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors sm:text-[11px]"
-        :class="
-          leftNavTab === 'changes'
-            ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/10 dark:text-white'
-            : 'text-neutral-500 hover:bg-white/50 dark:hover:bg-white/5'
-        "
-        @click="setNav('changes')"
-      >
-        {{ t("gk.changesTab") }}
-      </button>
+      </p>
     </div>
 
-    <div v-if="leftNavTab === 'branches'" class="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+    <div class="min-h-0 flex-1 overflow-y-auto px-2 py-3">
       <p class="mb-1.5 px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500">
         {{ t("gk.localBranches") }}
       </p>
@@ -142,14 +93,5 @@ function onTreePick(path: string) {
         </li>
       </ul>
     </div>
-
-    <div v-else-if="leftNavTab === 'files'" class="min-h-0 flex-1 overflow-y-auto px-2 py-3">
-      <p class="mb-2 px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500">
-        {{ t("git.explorerTitle") }}
-      </p>
-      <FileTree :nodes="tree" @pick="onTreePick" />
-    </div>
-
-    <GkChangesPanel v-else />
   </aside>
 </template>

@@ -104,6 +104,12 @@
     "menuBarAria": "Application menu",
     "changesViewList": "List",
     "changesViewTree": "Tree",
-    "changesViewToggle": "Changes view mode"
+    "changesViewToggle": "Changes view mode",
+    "changesViewLabel": "Changed files",
+    "changesPanelHintShort": "Flat list or folder tree. Click opens the diff; double-click stages or unstages in the list below.",
+    "bottomWorkspaceTabs": "Bottom workspace",
+    "bottomTabFiles": "Files",
+    "bottomTabChanges": "Changes",
+    "filesViewToggle": "HEAD files view mode"
   }
 }
