@@ -1,5 +1,6 @@
 use git2::{
-    build::RepoBuilder, Diff, DiffFormat, DiffOptions, FetchOptions, Repository, Signature, Status,
+    build::{CheckoutBuilder, RepoBuilder},
+    BranchType, Diff, DiffFormat, DiffOptions, FetchOptions, Oid, Repository, Signature, Sort, Status,
     StatusOptions,
 };
 use serde::Serialize;
@@ -32,6 +33,87 @@ pub struct LogEntry {
     pub body: String,
     pub author: String,
     pub time_unix: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GraphCommit {
+    pub id: String,
+    pub parents: Vec<String>,
+    pub summary: String,
+    pub author: String,
+    pub time_unix: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BranchInfo {
+    pub name: String,
+    pub is_head: bool,
+    pub is_remote: bool,
+}
+
+/// Local and remote branch names (locals first, current branch first; then remotes sorted).
+pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, String> {
+    let head_shorthand = repo
+        .head()
+        .ok()
+        .and_then(|h| h.shorthand().map(|s| s.to_string()));
+
+    let mut locals = Vec::new();
+    let mut remotes = Vec::new();
+
+    for bt in [BranchType::Local, BranchType::Remote] {
+        let branches = repo.branches(Some(bt)).map_err(|e| e.to_string())?;
+        for entry in branches {
+            let (branch, _) = entry.map_err(|e| e.to_string())?;
+            let name = branch
+                .name()
+                .map_err(|e| e.to_string())?
+                .unwrap_or("")
+                .to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let is_head = bt == BranchType::Local
+                && head_shorthand
+                    .as_ref()
+                    .map(|h| h == &name)
+                    .unwrap_or(false);
+            let info = BranchInfo {
+                name,
+                is_head,
+                is_remote: bt == BranchType::Remote,
+            };
+            if bt == BranchType::Local {
+                locals.push(info);
+            } else {
+                remotes.push(info);
+            }
+        }
+    }
+
+    locals.sort_by(|a, b| match (a.is_head, b.is_head) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.name.cmp(&b.name),
+    });
+    remotes.sort_by(|a, b| a.name.cmp(&b.name));
+    locals.extend(remotes);
+    Ok(locals)
+}
+
+pub fn checkout_local_branch(repo: &Repository, name: &str) -> Result<(), String> {
+    let branch = repo
+        .find_branch(name.trim(), BranchType::Local)
+        .map_err(|e| e.to_string())?;
+    let reference = branch.get();
+    let refname = reference
+        .name()
+        .ok_or_else(|| "Invalid branch reference".to_string())?;
+    repo.set_head(refname).map_err(|e| e.to_string())?;
+    let mut opts = CheckoutBuilder::new();
+    opts.safe();
+    repo.checkout_head(Some(&mut opts)).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]
@@ -278,6 +360,59 @@ pub fn commit(repo: &Repository, subject: String, body: Option<String>) -> Resul
     };
 
     Ok(oid.to_string())
+}
+
+/// Topological walk (newest first) with full parent pointers for graph rendering.
+pub fn graph_commits(repo: &Repository, limit: usize) -> Result<Vec<GraphCommit>, String> {
+    if repo.head().is_err() {
+        return Ok(Vec::new());
+    }
+    let mut revwalk = repo.revwalk().map_err(|e| e.to_string())?;
+    revwalk
+        .set_sorting(Sort::TOPOLOGICAL | Sort::TIME)
+        .map_err(|e| e.to_string())?;
+    revwalk.push_head().map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for (i, oid) in revwalk.enumerate() {
+        if i >= limit {
+            break;
+        }
+        let oid = oid.map_err(|e| e.to_string())?;
+        let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
+        let parents = (0..commit.parent_count())
+            .filter_map(|idx| commit.parent_id(idx).ok().map(|o| o.to_string()))
+            .collect();
+        out.push(GraphCommit {
+            id: oid.to_string(),
+            parents,
+            summary: commit.summary().unwrap_or("").to_string(),
+            author: commit.author().name().unwrap_or("").to_string(),
+            time_unix: commit.time().seconds(),
+        });
+    }
+    Ok(out)
+}
+
+/// Unified diff for a single commit vs its first parent (or empty tree for root).
+pub fn commit_patch(repo: &Repository, oid_hex: &str) -> Result<String, String> {
+    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
+    let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
+    let tree = commit.tree().map_err(|e| e.to_string())?;
+    let parent_tree = if commit.parent_count() > 0 {
+        let p = commit.parent(0).map_err(|e| e.to_string())?;
+        Some(p.tree().map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    let diff = match parent_tree {
+        Some(pt) => repo
+            .diff_tree_to_tree(Some(&pt), Some(&tree), None)
+            .map_err(|e| e.to_string())?,
+        None => repo
+            .diff_tree_to_tree(None, Some(&tree), None)
+            .map_err(|e| e.to_string())?,
+    };
+    diff_to_string(&diff)
 }
 
 pub fn log(repo: &Repository, limit: usize) -> Result<Vec<LogEntry>, String> {

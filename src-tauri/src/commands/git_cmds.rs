@@ -104,6 +104,30 @@ pub fn git_log(state: State<AppState>, limit: Option<usize>) -> Result<Vec<git::
 }
 
 #[tauri::command]
+pub fn git_commit_graph(
+    state: State<AppState>,
+    limit: Option<usize>,
+) -> Result<Vec<git::GraphCommit>, String> {
+    let lim = limit.unwrap_or(120).min(500);
+    with_repo(&state, |repo| git::graph_commits(repo, lim))
+}
+
+#[tauri::command]
+pub fn git_show_commit(state: State<AppState>, oid: String) -> Result<String, String> {
+    with_repo(&state, |repo| git::commit_patch(repo, oid.trim()))
+}
+
+#[tauri::command]
+pub fn git_list_branches(state: State<AppState>) -> Result<Vec<git::BranchInfo>, String> {
+    with_repo(&state, |repo| git::list_branches(repo))
+}
+
+#[tauri::command]
+pub fn git_checkout_local_branch(state: State<AppState>, name: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::checkout_local_branch(repo, &name))
+}
+
+#[tauri::command]
 pub fn git_tree(state: State<AppState>) -> Result<Vec<git::TreeNode>, String> {
     with_repo(&state, |repo| git::head_tree_nodes(repo))
 }

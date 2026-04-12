@@ -3,9 +3,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { errorBanner, isRepoOpen, restoreSession } from "../stores/repoWorkspace";
-import GitCenterPanel from "./git/GitCenterPanel.vue";
-import GitChangesColumn from "./git/GitChangesColumn.vue";
-import GitSidebar from "./git/GitSidebar.vue";
+import GkGraphCanvas from "./git/GkGraphCanvas.vue";
+import GkInspector from "./git/GkInspector.vue";
+import GkLanding from "./git/GkLanding.vue";
+import GkLeftPanel from "./git/GkLeftPanel.vue";
+import GkStagingBar from "./git/GkStagingBar.vue";
+import GkToolbar from "./git/GkToolbar.vue";
 import ThemeToggle from "./ThemeToggle.vue";
 
 const { t } = useI18n();
@@ -23,37 +26,55 @@ onMounted(async () => {
 
 <template>
   <div
-    class="flex h-full min-h-0 flex-col bg-neutral-100 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100"
+    class="flex h-full min-h-0 flex-col bg-zinc-50 text-zinc-900 dark:bg-[#0d1117] dark:text-neutral-100"
   >
     <header
-      class="flex shrink-0 items-center justify-between border-b border-neutral-200/80 px-4 py-2 dark:border-neutral-800/80"
+      class="app-drag flex h-10 shrink-0 select-none items-center justify-between border-b border-zinc-200 bg-white px-4 dark:border-white/10 dark:bg-[#131313]"
     >
-      <h1 class="text-lg font-semibold tracking-tight">{{ t("app.title") }}</h1>
       <div class="flex items-center gap-3">
-        <span class="text-xs text-neutral-500 dark:text-neutral-400">
-          {{ t("health.versionLabel") }}: {{ version }}
-        </span>
+        <span class="text-[13px] font-semibold tracking-tight text-zinc-900 dark:text-neutral-100">{{
+          t("app.title")
+        }}</span>
+        <span
+          v-if="isRepoOpen"
+          class="hidden font-mono text-[10px] text-zinc-500 dark:text-neutral-600 sm:inline"
+          >v{{ version }}</span
+        >
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="hidden text-[10px] text-zinc-500 dark:text-neutral-600 md:inline">{{
+          t("health.versionLabel")
+        }}</span>
+        <span class="hidden font-mono text-[10px] text-zinc-500 dark:text-neutral-500 md:inline">{{
+          version
+        }}</span>
         <ThemeToggle />
       </div>
     </header>
+
     <p
       v-if="errorBanner"
-      class="shrink-0 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-sm text-red-800 dark:text-red-200"
+      class="shrink-0 border-b border-red-500/20 bg-red-950/40 px-4 py-2 text-sm text-red-200"
     >
       {{ errorBanner }}
     </p>
-    <div class="flex min-h-0 flex-1">
-      <GitSidebar />
-      <template v-if="isRepoOpen">
-        <GitCenterPanel class="h-full min-h-0" />
-        <GitChangesColumn />
-      </template>
-      <div
-        v-else
-        class="flex flex-1 items-center justify-center p-8 text-center text-neutral-500"
-      >
-        {{ t("git.selectHint") }}
+
+    <GkLanding v-if="!isRepoOpen" />
+
+    <div v-else class="flex min-h-0 flex-1 flex-col">
+      <GkToolbar />
+      <div class="flex min-h-0 flex-1">
+        <GkLeftPanel />
+        <GkGraphCanvas />
+        <GkInspector />
       </div>
+      <GkStagingBar />
     </div>
   </div>
 </template>
+
+<style scoped>
+.app-drag {
+  -webkit-app-region: drag;
+}
+</style>

@@ -23,6 +23,21 @@ export interface LogEntry {
   time_unix: number;
 }
 
+/** Commit with parent edges for graph rendering (topological, newest first). */
+export interface GraphCommit {
+  id: string;
+  parents: string[];
+  summary: string;
+  author: string;
+  time_unix: number;
+}
+
+export interface BranchInfo {
+  name: string;
+  is_head: boolean;
+  is_remote: boolean;
+}
+
 export interface TreeNode {
   name: string;
   path: string;

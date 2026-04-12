@@ -9,7 +9,7 @@ const { preference, cycleTheme } = useTheme();
 <template>
   <button
     type="button"
-    class="rounded-md px-3 py-1.5 text-sm font-medium text-neutral-800 transition hover:bg-neutral-200 dark:text-neutral-100 dark:hover:bg-neutral-700"
+    class="no-drag rounded-md px-3 py-1.5 text-sm font-medium text-zinc-700 transition hover:bg-zinc-200 dark:text-neutral-100 dark:hover:bg-neutral-700"
     :title="t('theme.toggle')"
     @click="cycleTheme"
   >

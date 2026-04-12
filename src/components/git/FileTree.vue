@@ -29,7 +29,7 @@ const emit = defineEmits<{
       <button
         v-else
         type="button"
-        class="block w-full truncate rounded px-1 py-0.5 text-left text-neutral-800 hover:bg-neutral-300/80 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        class="block w-full truncate rounded px-1 py-0.5 text-left text-zinc-800 hover:bg-zinc-200/90 dark:text-neutral-200 dark:hover:bg-neutral-800"
         @click="emit('pick', n.path)"
       >
         {{ n.name }}

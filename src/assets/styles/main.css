@@ -1,14 +1,63 @@
 @import "tailwindcss";
 
-/* Class-based dark mode (toggle via <html class="dark">) */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: ui-sans-serif, system-ui, sans-serif;
+  --app-bg: #f4f4f5;
+  --app-bg-dark: #0e0e0e;
+  --app-panel: #fafafa;
+  --app-panel-dark: #131313;
+  --app-border: rgba(0, 0, 0, 0.08);
+  --app-border-dark: rgba(255, 255, 255, 0.08);
 }
 
 html,
 body,
 #app {
   height: 100%;
+}
+
+
+/* App chrome (Git client style) */
+.btn-primary {
+  @apply rounded-md bg-violet-600 px-3 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.btn-secondary {
+  @apply rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-800 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:bg-neutral-800;
+}
+
+.dark .btn-secondary {
+  @apply border-white/15 bg-white/5 hover:bg-white/10;
+}
+
+.input-app {
+  @apply rounded-md border border-neutral-300 bg-white px-2.5 py-2 text-sm text-neutral-900 outline-none ring-violet-500/40 transition-shadow focus:border-violet-500/50 focus:ring-2 dark:border-white/10 dark:bg-[#1a1a1a] dark:text-neutral-100;
+}
+
+.icon-btn {
+  @apply flex h-8 w-8 items-center justify-center rounded-md text-lg leading-none text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-800 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.gk-toolbar-btn {
+  @apply rounded-md px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/80 dark:text-neutral-300 dark:hover:bg-white/10;
+}
+
+.app-panel {
+  @apply text-zinc-900 dark:text-neutral-200;
+}
+
+.no-drag,
+.app-no-drag,
+.btn-primary,
+.btn-secondary,
+.input-app,
+.icon-btn,
+button {
+  -webkit-app-region: no-drag;
 }
