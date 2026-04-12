@@ -464,3 +464,4 @@ export async function submitCommit(subject: string, body: string) {
   commitPatchText.value = "";
   selectedCommitId.value = null;
 }
+

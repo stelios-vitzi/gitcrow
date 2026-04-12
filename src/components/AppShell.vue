@@ -4,7 +4,9 @@ import { onBeforeUnmount, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { showBottomStaging, showLeftPanel, userPrefsOpen } from "../stores/shellUi";
 import { errorBanner, isRepoOpen, refresh, restoreSession } from "../stores/repoWorkspace";
+import { setupRemoteProgressListener } from "../stores/remoteSync";
 import GkCloneDialog from "./git/GkCloneDialog.vue";
+import GkRemoteSyncDialog from "./git/GkRemoteSyncDialog.vue";
 import GkGraphCanvas from "./git/GkGraphCanvas.vue";
 import GkInspector from "./git/GkInspector.vue";
 import GkLanding from "./git/GkLanding.vue";
@@ -48,6 +50,7 @@ function onDocumentVisibilityChange() {
 }
 
 onMounted(async () => {
+  await setupRemoteProgressListener();
   await restoreSession();
   window.addEventListener("focus", onWindowFocus);
   document.addEventListener("visibilitychange", onDocumentVisibilityChange);
@@ -119,6 +122,7 @@ onBeforeUnmount(() => {
     </div>
 
     <GkCloneDialog />
+    <GkRemoteSyncDialog />
   </div>
 </template>
 

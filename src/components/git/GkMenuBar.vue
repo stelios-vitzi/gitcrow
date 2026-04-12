@@ -14,6 +14,7 @@ import {
   normalizeRepoPath,
   openRepository,
 } from "../../stores/repoWorkspace";
+import { runRemoteGitOp } from "../../stores/remoteSync";
 
 const { t } = useI18n();
 
@@ -83,9 +84,9 @@ function menuFocusChanges(ev: Event) {
   focusChangesNav();
 }
 
-function stubRemote(ev: Event) {
+async function menuRemote(ev: Event, kind: "fetch" | "pull" | "push") {
   closeDetails(ev);
-  errorBanner.value = t("gk.comingSoon");
+  await runRemoteGitOp(kind);
 }
 </script>
 
@@ -136,13 +137,13 @@ function stubRemote(ev: Event) {
     <details class="gk-menu" @toggle="onMenuToggle">
       <summary class="gk-menu-summary">{{ t("menu.repository") }}</summary>
       <div class="gk-menu-panel" role="menu">
-        <button type="button" role="menuitem" class="gk-menu-item" @click="stubRemote($event)">
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuRemote($event, 'fetch')">
           {{ t("gk.fetch") }}
         </button>
-        <button type="button" role="menuitem" class="gk-menu-item" @click="stubRemote($event)">
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuRemote($event, 'pull')">
           {{ t("gk.pull") }}
         </button>
-        <button type="button" role="menuitem" class="gk-menu-item" @click="stubRemote($event)">
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuRemote($event, 'push')">
           {{ t("gk.push") }}
         </button>
       </div>

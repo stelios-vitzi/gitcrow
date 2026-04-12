@@ -17,11 +17,14 @@ import {
   refresh,
   summary,
 } from "../../stores/repoWorkspace";
+import { remoteGitRunning, runRemoteGitOp } from "../../stores/remoteSync";
 
 const { t } = useI18n();
 
 const busy = ref(false);
 const recentOpen = ref(false);
+
+const toolbarBusy = computed(() => busy.value || remoteGitRunning.value);
 
 const repoLabel = computed(() => {
   const p = summary.value?.path;
@@ -30,9 +33,9 @@ const repoLabel = computed(() => {
   return parts[parts.length - 1] || p;
 });
 
-function stubRemote(kind: "fetch" | "pull" | "push") {
-  void kind;
-  errorBanner.value = t("gk.comingSoon");
+async function runRemote(kind: "fetch" | "pull" | "push") {
+  errorBanner.value = "";
+  await runRemoteGitOp(kind);
 }
 
 async function onRefresh() {
@@ -85,7 +88,8 @@ function onRecentToggle(e: Event) {
         type="button"
         class="gk-toolbar-btn"
         :title="t('gk.fetch')"
-        @click="stubRemote('fetch')"
+        :disabled="toolbarBusy"
+        @click="runRemote('fetch')"
       >
         <CloudDownload aria-hidden="true" />
         <span class="hidden sm:inline">{{ t("gk.fetch") }}</span>
@@ -94,7 +98,8 @@ function onRecentToggle(e: Event) {
         type="button"
         class="gk-toolbar-btn"
         :title="t('gk.pull')"
-        @click="stubRemote('pull')"
+        :disabled="toolbarBusy"
+        @click="runRemote('pull')"
       >
         <ArrowDownToLine aria-hidden="true" />
         <span class="hidden sm:inline">{{ t("gk.pull") }}</span>
@@ -103,7 +108,8 @@ function onRecentToggle(e: Event) {
         type="button"
         class="gk-toolbar-btn"
         :title="t('gk.push')"
-        @click="stubRemote('push')"
+        :disabled="toolbarBusy"
+        @click="runRemote('push')"
       >
         <ArrowUpFromLine aria-hidden="true" />
         <span class="hidden sm:inline">{{ t("gk.push") }}</span>
@@ -140,7 +146,7 @@ function onRecentToggle(e: Event) {
         type="button"
         class="icon-btn"
         :title="t('shell.refresh')"
-        :disabled="busy"
+        :disabled="toolbarBusy"
         @click="onRefresh"
       >
         <RotateCw

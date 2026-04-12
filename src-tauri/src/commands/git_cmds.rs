@@ -2,18 +2,22 @@ use crate::db;
 use crate::git;
 use crate::AppState;
 use git2::Repository;
+use serde::Serialize;
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 fn with_repo<T, F>(state: &AppState, f: F) -> Result<T, String>
 where
     F: FnOnce(&Repository) -> Result<T, String>,
 {
-    let path = state.current_repo.lock().map_err(|e| e.to_string())?;
-    let path = path
-        .as_ref()
-        .ok_or_else(|| "No repository open".to_string())?;
-    let repo = git::open_repo(path)?;
+    let path_buf: PathBuf = {
+        let guard = state.current_repo.lock().map_err(|e| e.to_string())?;
+        guard
+            .as_ref()
+            .ok_or_else(|| "No repository open".to_string())?
+            .clone()
+    };
+    let repo = git::open_repo(&path_buf)?;
     f(&repo)
 }
 
@@ -170,6 +174,58 @@ pub fn git_cherry_pick(state: State<AppState>, oid: String) -> Result<(), String
 #[tauri::command]
 pub fn git_rebase_onto(state: State<AppState>, onto_oid: String) -> Result<(), String> {
     with_repo(&state, |repo| git::rebase_onto_commit(repo, &onto_oid))
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteProgressEvent {
+    pub operation: String,
+    pub line: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteOutcome {
+    pub log: String,
+}
+
+fn run_remote_with_events(
+    state: &AppState,
+    app: &AppHandle,
+    op: &'static str,
+) -> Result<GitRemoteOutcome, String> {
+    let app = app.clone();
+    let op_label = op.to_string();
+    with_repo(state, |repo| {
+        git::run_git_remote_progress(repo, op, |line, pct| {
+            let _ = app.emit(
+                "git-remote-progress",
+                GitRemoteProgressEvent {
+                    operation: op_label.clone(),
+                    line: line.to_string(),
+                    percent: pct,
+                },
+            );
+        })
+        .map(|log| GitRemoteOutcome { log })
+    })
+}
+
+#[tauri::command]
+pub fn git_fetch(state: State<AppState>, app: AppHandle) -> Result<GitRemoteOutcome, String> {
+    run_remote_with_events(&state, &app, "fetch")
+}
+
+#[tauri::command]
+pub fn git_pull(state: State<AppState>, app: AppHandle) -> Result<GitRemoteOutcome, String> {
+    run_remote_with_events(&state, &app, "pull")
+}
+
+#[tauri::command]
+pub fn git_push(state: State<AppState>, app: AppHandle) -> Result<GitRemoteOutcome, String> {
+    run_remote_with_events(&state, &app, "push")
 }
 
 #[tauri::command]

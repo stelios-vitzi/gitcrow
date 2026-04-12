@@ -4,8 +4,11 @@ use git2::{
     Signature, Sort, Status, StatusOptions,
 };
 use serde::Serialize;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
 
 #[derive(Debug, Serialize)]
 pub struct RepoSummary {
@@ -301,6 +304,120 @@ pub fn rebase_onto_commit(repo: &Repository, onto_oid: &str) -> Result<(), Strin
         );
     }
     Ok(())
+}
+
+fn parse_git_progress_percent(line: &str) -> Option<u8> {
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    let mut last: Option<u8> = None;
+    while i < bytes.len() {
+        if !bytes[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b'%' {
+            if let Ok(n) = line[start..i].parse::<u16>() {
+                if n <= 100 {
+                    last = Some(n as u8);
+                }
+            }
+            i += 1;
+            continue;
+        }
+        i = start + 1;
+    }
+    last
+}
+
+/// Run fetch/pull/push with `--progress`. Reads **stdout and stderr** concurrently (avoids Windows pipe
+/// deadlocks and captures messages Git writes to stdout, e.g. "Already up to date.").
+/// Calls `on_line` for every line; stderr lines include a parsed percentage when present.
+pub fn run_git_remote_progress<F>(repo: &Repository, op: &str, mut on_line: F) -> Result<String, String>
+where
+    F: FnMut(&str, Option<u8>),
+{
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+
+    let args: &[&str] = match op {
+        "fetch" => &["fetch", "--progress"],
+        "pull" => &["pull", "--progress"],
+        "push" => &["push", "--progress"],
+        _ => return Err("Invalid remote operation".to_string()),
+    };
+
+    let mut cmd = Command::new("git");
+    cmd
+        .current_dir(wd)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Could not run git (is it installed and on PATH?): {e}"))?;
+    let stdout = child.stdout.take().ok_or_else(|| "git: no stdout pipe".to_string())?;
+    let stderr = child.stderr.take().ok_or_else(|| "git: no stderr pipe".to_string())?;
+
+    let (tx, rx) = mpsc::channel::<(bool, String)>();
+    let tx_err = tx.clone();
+    let tx_out = tx.clone();
+    drop(tx);
+    let h_stderr = thread::spawn(move || {
+        let reader = BufReader::new(stderr);
+        for line_res in reader.lines() {
+            if let Ok(line) = line_res {
+                let _ = tx_err.send((true, line));
+            }
+        }
+    });
+    let h_stdout = thread::spawn(move || {
+        let reader = BufReader::new(stdout);
+        for line_res in reader.lines() {
+            if let Ok(line) = line_res {
+                let _ = tx_out.send((false, line));
+            }
+        }
+    });
+
+    let mut full_log = String::new();
+    while let Ok((is_stderr, line)) = rx.recv() {
+        full_log.push_str(&line);
+        full_log.push('\n');
+        if is_stderr {
+            let pct = parse_git_progress_percent(&line);
+            on_line(&line, pct);
+        } else {
+            on_line(&line, None);
+        }
+    }
+
+    h_stderr.join().map_err(|_| "git stderr reader panicked".to_string())?;
+    h_stdout.join().map_err(|_| "git stdout reader panicked".to_string())?;
+
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if status.success() {
+        return Ok(full_log.trim_end().to_string());
+    }
+
+    let msg = if full_log.trim().is_empty() {
+        format!("git {} failed ({status})", args[0])
+    } else {
+        full_log.trim_end().to_string()
+    };
+    Err(msg)
 }
 
 /// Restore working tree paths to match `HEAD` (discards unstaged edits to tracked files).
