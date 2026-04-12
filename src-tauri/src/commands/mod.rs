@@ -2,7 +2,7 @@ pub mod git_cmds;
 
 use crate::db;
 use crate::AppState;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub fn get_app_version() -> String {
@@ -27,6 +27,11 @@ pub fn get_app_meta(state: State<AppState>, key: String) -> Result<Option<String
 pub fn set_app_meta(state: State<AppState>, key: String, value: String) -> Result<(), String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     db::set_meta(&conn, &key, &value).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
 }
 
 #[cfg(test)]

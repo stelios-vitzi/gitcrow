@@ -35,6 +35,7 @@ pub fn run() {
             commands::health_check,
             commands::get_app_meta,
             commands::set_app_meta,
+            commands::quit_app,
             commands::git_cmds::git_get_current_repo,
             commands::git_cmds::git_open_repo,
             commands::git_cmds::git_clone_repo,

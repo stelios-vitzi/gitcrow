@@ -8,7 +8,26 @@
     "inspector": "Details",
     "branch": "Branch",
     "refresh": "Refresh",
-    "closeRepo": "Close repository"
+    "closeRepo": "Close repository",
+    "closeTab": "Close tab"
+  },
+  "common": {
+    "cancel": "Cancel"
+  },
+  "menu": {
+    "file": "File",
+    "fileNewTab": "New repository tab…",
+    "fileOpenRepo": "Open repository…",
+    "fileClone": "Clone repository…",
+    "fileCloseTab": "Close tab",
+    "fileExit": "Exit",
+    "view": "View",
+    "viewHideLeft": "Hide left panel",
+    "viewShowLeft": "Show left panel",
+    "viewHideStaging": "Hide staging bar",
+    "viewShowStaging": "Show staging bar",
+    "viewFocusChanges": "Open changes",
+    "repository": "Repository"
   },
   "theme": {
     "light": "Light",
@@ -72,6 +91,13 @@
     "stagingWorkbench": "Staging",
     "openRecent": "Recent",
     "currentBranch": "HEAD",
-    "remoteCheckoutHint": "Checking out remote branches from the UI is not implemented yet."
+    "remoteCheckoutHint": "Checking out remote branches from the UI is not implemented yet.",
+    "changesTab": "Changes",
+    "changesPanelTitle": "Working directory",
+    "changesPanelHint": "Select a file to diff or preview in the inspector. Stage or unstage from here, or use the staging bar to commit.",
+    "tabBarAria": "Repository tabs",
+    "newProjectTab": "New repository tab",
+    "closeTab": "Close tab",
+    "menuBarAria": "Application menu"
   }
 }

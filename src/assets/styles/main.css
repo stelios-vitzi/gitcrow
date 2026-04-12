@@ -10,12 +10,53 @@
   --app-panel-dark: #131313;
   --app-border: rgba(0, 0, 0, 0.08);
   --app-border-dark: rgba(255, 255, 255, 0.08);
+  /* Scrollbars (Firefox scrollbar-color: thumb track) */
+  --scrollbar-size: 10px;
+  --scrollbar-track: #e4e4e7;
+  --scrollbar-thumb: #a1a1aa;
+  --scrollbar-thumb-hover: #71717a;
+}
+
+.dark {
+  --scrollbar-track: #14171c;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 }
 
 html,
 body,
 #app {
   height: 100%;
+}
+
+/* Themed scrollbars (WebKit + Firefox) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+*::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+  border: 2px solid var(--scrollbar-track);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
 }
 
 
@@ -37,7 +78,11 @@ body,
 }
 
 .icon-btn {
-  @apply flex h-8 w-8 items-center justify-center rounded-md text-lg leading-none text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-800 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200;
+  @apply flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-800 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200;
+}
+
+.icon-btn svg {
+  @apply h-4 w-4 shrink-0;
 }
 
 .app-no-drag {
@@ -45,7 +90,11 @@ body,
 }
 
 .gk-toolbar-btn {
-  @apply rounded-md px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/80 dark:text-neutral-300 dark:hover:bg-white/10;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/80 dark:text-neutral-300 dark:hover:bg-white/10;
+}
+
+.gk-toolbar-btn svg {
+  @apply h-3.5 w-3.5 shrink-0 opacity-90;
 }
 
 .app-panel {

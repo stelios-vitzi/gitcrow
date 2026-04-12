@@ -1,0 +1,234 @@
+<script setup lang="ts">
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { useI18n } from "vue-i18n";
+import {
+  cloneDialogOpen,
+  focusChangesNav,
+  showBottomStaging,
+  showLeftPanel,
+} from "../../stores/shellUi";
+import {
+  closeCurrentTab,
+  errorBanner,
+  normalizeRepoPath,
+  openRepository,
+} from "../../stores/repoWorkspace";
+
+const { t } = useI18n();
+
+function closeDetails(ev: Event) {
+  (ev.currentTarget as HTMLElement | null)?.closest("details")?.removeAttribute("open");
+}
+
+async function menuOpenRepo(ev: Event) {
+  closeDetails(ev);
+  const r = await open({ directory: true, multiple: false });
+  if (r === null) return;
+  const path = Array.isArray(r) ? r[0] : r;
+  errorBanner.value = "";
+  try {
+    await openRepository(normalizeRepoPath(path));
+  } catch (e) {
+    errorBanner.value = t("git.errorOpen") + ": " + String(e);
+  }
+}
+
+async function menuNewTab(ev: Event) {
+  await menuOpenRepo(ev);
+}
+
+function menuClone(ev: Event) {
+  closeDetails(ev);
+  cloneDialogOpen.value = true;
+}
+
+async function menuCloseTab(ev: Event) {
+  closeDetails(ev);
+  await closeCurrentTab();
+}
+
+async function menuQuit(ev: Event) {
+  closeDetails(ev);
+  try {
+    await invoke("quit_app");
+  } catch {
+    window.close();
+  }
+}
+
+function menuToggleLeft(ev: Event) {
+  closeDetails(ev);
+  showLeftPanel.value = !showLeftPanel.value;
+}
+
+function menuToggleStaging(ev: Event) {
+  closeDetails(ev);
+  showBottomStaging.value = !showBottomStaging.value;
+}
+
+function menuFocusChanges(ev: Event) {
+  closeDetails(ev);
+  focusChangesNav();
+}
+
+function stubRemote(ev: Event) {
+  closeDetails(ev);
+  errorBanner.value = t("gk.comingSoon");
+}
+</script>
+
+<template>
+  <nav
+    class="app-no-drag flex h-8 shrink-0 items-center gap-0.5 border-b border-zinc-200 bg-white px-1 text-[13px] dark:border-white/10 dark:bg-[#131313]"
+    :aria-label="t('gk.menuBarAria')"
+  >
+    <details class="gk-menu">
+      <summary class="gk-menu-summary">{{ t("menu.file") }}</summary>
+      <div class="gk-menu-panel" role="menu">
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuNewTab($event)">
+          {{ t("menu.fileNewTab") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuOpenRepo($event)">
+          {{ t("menu.fileOpenRepo") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuClone($event)">
+          {{ t("menu.fileClone") }}
+        </button>
+        <div class="gk-menu-sep" role="separator" />
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuCloseTab($event)">
+          {{ t("menu.fileCloseTab") }}
+        </button>
+        <div class="gk-menu-sep" role="separator" />
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuQuit($event)">
+          {{ t("menu.fileExit") }}
+        </button>
+      </div>
+    </details>
+
+    <details class="gk-menu">
+      <summary class="gk-menu-summary">{{ t("menu.view") }}</summary>
+      <div class="gk-menu-panel" role="menu">
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuToggleLeft($event)">
+          {{ showLeftPanel ? t("menu.viewHideLeft") : t("menu.viewShowLeft") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuToggleStaging($event)">
+          {{ showBottomStaging ? t("menu.viewHideStaging") : t("menu.viewShowStaging") }}
+        </button>
+        <div class="gk-menu-sep" role="separator" />
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuFocusChanges($event)">
+          {{ t("menu.viewFocusChanges") }}
+        </button>
+      </div>
+    </details>
+
+    <details class="gk-menu">
+      <summary class="gk-menu-summary">{{ t("menu.repository") }}</summary>
+      <div class="gk-menu-panel" role="menu">
+        <button type="button" role="menuitem" class="gk-menu-item" @click="stubRemote($event)">
+          {{ t("gk.fetch") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="stubRemote($event)">
+          {{ t("gk.pull") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="stubRemote($event)">
+          {{ t("gk.push") }}
+        </button>
+      </div>
+    </details>
+  </nav>
+</template>
+
+<style scoped>
+.gk-menu {
+  position: relative;
+}
+
+.gk-menu-summary {
+  list-style: none;
+  cursor: default;
+  border-radius: 4px;
+  padding: 2px 10px;
+  color: rgb(63 63 70);
+  user-select: none;
+}
+
+.dark .gk-menu-summary {
+  color: rgb(212 212 216);
+}
+
+.gk-menu-summary::-webkit-details-marker {
+  display: none;
+}
+
+.gk-menu[open] .gk-menu-summary {
+  background: rgb(244 244 245);
+}
+
+.dark .gk-menu[open] .gk-menu-summary {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.gk-menu-summary:hover {
+  background: rgb(244 244 245);
+}
+
+.dark .gk-menu-summary:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.gk-menu-panel {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  z-index: 50;
+  margin-top: 2px;
+  min-width: 220px;
+  border-radius: 6px;
+  border: 1px solid rgb(228 228 231);
+  background: white;
+  padding: 4px 0;
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 0.08),
+    0 4px 6px -4px rgb(0 0 0 / 0.08);
+}
+
+.dark .gk-menu-panel {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #252a33;
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 0.35),
+    0 4px 6px -4px rgb(0 0 0 / 0.25);
+}
+
+.gk-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: rgb(24 24 27);
+}
+
+.dark .gk-menu-item {
+  color: rgb(228 228 231);
+}
+
+.gk-menu-item:hover {
+  background: rgb(244 244 245);
+}
+
+.dark .gk-menu-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.gk-menu-sep {
+  margin: 4px 0;
+  height: 1px;
+  background: rgb(228 228 231);
+}
+
+.dark .gk-menu-sep {
+  background: rgba(255, 255, 255, 0.1);
+}
+</style>

@@ -2,11 +2,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { showBottomStaging, showLeftPanel } from "../stores/shellUi";
 import { errorBanner, isRepoOpen, restoreSession } from "../stores/repoWorkspace";
+import GkCloneDialog from "./git/GkCloneDialog.vue";
 import GkGraphCanvas from "./git/GkGraphCanvas.vue";
 import GkInspector from "./git/GkInspector.vue";
 import GkLanding from "./git/GkLanding.vue";
 import GkLeftPanel from "./git/GkLeftPanel.vue";
+import GkMenuBar from "./git/GkMenuBar.vue";
+import GkRepoTabBar from "./git/GkRepoTabBar.vue";
 import GkStagingBar from "./git/GkStagingBar.vue";
 import GkToolbar from "./git/GkToolbar.vue";
 import ThemeToggle from "./ThemeToggle.vue";
@@ -52,6 +56,10 @@ onMounted(async () => {
       </div>
     </header>
 
+    <GkMenuBar />
+
+    <GkRepoTabBar v-if="isRepoOpen" />
+
     <p
       v-if="errorBanner"
       class="shrink-0 border-b border-red-500/20 bg-red-950/40 px-4 py-2 text-sm text-red-200"
@@ -64,12 +72,14 @@ onMounted(async () => {
     <div v-else class="flex min-h-0 flex-1 flex-col">
       <GkToolbar />
       <div class="flex min-h-0 flex-1">
-        <GkLeftPanel />
+        <GkLeftPanel v-if="showLeftPanel" />
         <GkGraphCanvas />
         <GkInspector />
       </div>
-      <GkStagingBar />
+      <GkStagingBar v-if="showBottomStaging" />
     </div>
+
+    <GkCloneDialog />
   </div>
 </template>
 

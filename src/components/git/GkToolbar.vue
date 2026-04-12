@@ -1,8 +1,16 @@
 <script setup lang="ts">
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  CloudDownload,
+  History,
+  RotateCw,
+  X,
+} from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
-  closeRepository,
+  closeCurrentTab,
   errorBanner,
   openRepository,
   recentRepos,
@@ -53,11 +61,12 @@ function onRecentToggle(e: Event) {
 
 <template>
   <div
-    class="app-no-drag flex h-11 shrink-0 items-center gap-3 border-b border-zinc-200 bg-zinc-100 px-3 dark:border-white/10 dark:bg-[#1e2229]"
+    class="app-no-drag grid h-11 w-full shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-zinc-200 bg-zinc-100 px-2 sm:px-3 dark:border-white/10 dark:bg-[#1e2229]"
     role="toolbar"
     :aria-label="t('gk.toolbarAria')"
   >
-    <div class="min-w-0 flex-1">
+    <!-- Left: repo context -->
+    <div class="min-w-0 justify-self-start">
       <p class="truncate text-sm font-semibold text-zinc-900 dark:text-neutral-100" :title="summary?.path">
         {{ repoLabel }}
       </p>
@@ -70,24 +79,46 @@ function onRecentToggle(e: Event) {
       </p>
     </div>
 
-    <div class="hidden items-center gap-1 sm:flex">
-      <button type="button" class="gk-toolbar-btn" @click="stubRemote('fetch')">
-        {{ t("gk.fetch") }}
+    <!-- Center: remote actions -->
+    <div class="flex items-center justify-center gap-0.5 sm:gap-1">
+      <button
+        type="button"
+        class="gk-toolbar-btn"
+        :title="t('gk.fetch')"
+        @click="stubRemote('fetch')"
+      >
+        <CloudDownload aria-hidden="true" />
+        <span class="hidden sm:inline">{{ t("gk.fetch") }}</span>
       </button>
-      <button type="button" class="gk-toolbar-btn" @click="stubRemote('pull')">
-        {{ t("gk.pull") }}
+      <button
+        type="button"
+        class="gk-toolbar-btn"
+        :title="t('gk.pull')"
+        @click="stubRemote('pull')"
+      >
+        <ArrowDownToLine aria-hidden="true" />
+        <span class="hidden sm:inline">{{ t("gk.pull") }}</span>
       </button>
-      <button type="button" class="gk-toolbar-btn" @click="stubRemote('push')">
-        {{ t("gk.push") }}
+      <button
+        type="button"
+        class="gk-toolbar-btn"
+        :title="t('gk.push')"
+        @click="stubRemote('push')"
+      >
+        <ArrowUpFromLine aria-hidden="true" />
+        <span class="hidden sm:inline">{{ t("gk.push") }}</span>
       </button>
     </div>
 
-    <div class="relative flex shrink-0 items-center gap-1">
+    <!-- Right: recent + refresh + close -->
+    <div class="flex min-w-0 items-center justify-end gap-0.5">
       <details class="relative" :open="recentOpen" @toggle="onRecentToggle">
         <summary
           class="gk-toolbar-btn list-none cursor-pointer select-none [&::-webkit-details-marker]:hidden"
+          :title="t('gk.openRecent')"
         >
-          {{ t("gk.openRecent") }}
+          <History aria-hidden="true" />
+          <span class="hidden md:inline">{{ t("gk.openRecent") }}</span>
         </summary>
         <ul
           class="absolute right-0 z-20 mt-1 max-h-56 min-w-[240px] overflow-y-auto rounded-md border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-white/10 dark:bg-[#252a33]"
@@ -112,15 +143,19 @@ function onRecentToggle(e: Event) {
         :disabled="busy"
         @click="onRefresh"
       >
-        ↻
+        <RotateCw
+          aria-hidden="true"
+          class="motion-safe:transition-transform"
+          :class="{ 'motion-safe:animate-spin': busy }"
+        />
       </button>
       <button
         type="button"
         class="icon-btn text-red-500 hover:bg-red-500/10 dark:text-red-400"
-        :title="t('shell.closeRepo')"
-        @click="closeRepository"
+        :title="t('shell.closeTab')"
+        @click="closeCurrentTab"
       >
-        ×
+        <X aria-hidden="true" />
       </button>
     </div>
   </div>

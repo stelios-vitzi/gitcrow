@@ -3,6 +3,12 @@ export interface RepoSummary {
   branch: string;
 }
 
+/** Open repository tab (multi-project workspace). */
+export interface RepoTab {
+  id: string;
+  path: string;
+}
+
 export interface FileEntry {
   path: string;
   label: string;

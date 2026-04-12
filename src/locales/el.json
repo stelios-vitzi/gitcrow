@@ -8,7 +8,26 @@
     "inspector": "Λεπτομέρειες",
     "branch": "Κλάδος",
     "refresh": "Ανανέωση",
-    "closeRepo": "Κλείσιμο αποθετηρίου"
+    "closeRepo": "Κλείσιμο αποθετηρίου",
+    "closeTab": "Κλείσιμο καρτέλας"
+  },
+  "common": {
+    "cancel": "Άκυρο"
+  },
+  "menu": {
+    "file": "Αρχείο",
+    "fileNewTab": "Νέα καρτέλα αποθετηρίου…",
+    "fileOpenRepo": "Άνοιγμα αποθετηρίου…",
+    "fileClone": "Κλωνοποίηση αποθετηρίου…",
+    "fileCloseTab": "Κλείσιμο καρτέλας",
+    "fileExit": "Έξοδος",
+    "view": "Προβολή",
+    "viewHideLeft": "Απόκρυψη αριστερού πάνελ",
+    "viewShowLeft": "Εμφάνιση αριστερού πάνελ",
+    "viewHideStaging": "Απόκρυψη γραμμής staging",
+    "viewShowStaging": "Εμφάνιση γραμμής staging",
+    "viewFocusChanges": "Άνοιγμα αλλαγών",
+    "repository": "Αποθετήριο"
   },
   "theme": {
     "light": "Φωτεινό",
@@ -72,6 +91,13 @@
     "stagingWorkbench": "Staging",
     "openRecent": "Πρόσφατα",
     "currentBranch": "HEAD",
-    "remoteCheckoutHint": "Το checkout απομακρυσμένων κλάδων από το UI δεν έχει υλοποιηθεί ακόμη."
+    "remoteCheckoutHint": "Το checkout απομακρυσμένων κλάδων από το UI δεν έχει υλοποιηθεί ακόμη.",
+    "changesTab": "Αλλαγές",
+    "changesPanelTitle": "Κατάλογος εργασίας",
+    "changesPanelHint": "Επιλέξτε αρχείο για diff ή προεπισκόπηση στον επιθεωρητή. Stage/unstage από εδώ ή από τη γραμμή staging.",
+    "tabBarAria": "Καρτέλες αποθετηρίων",
+    "newProjectTab": "Νέα καρτέλα αποθετηρίου",
+    "closeTab": "Κλείσιμο καρτέλας",
+    "menuBarAria": "Μενού εφαρμογής"
   }
 }
