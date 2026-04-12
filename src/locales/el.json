@@ -101,6 +101,9 @@
     "tabBarAria": "Καρτέλες αποθετηρίων",
     "newProjectTab": "Νέα καρτέλα αποθετηρίου",
     "closeTab": "Κλείσιμο καρτέλας",
-    "menuBarAria": "Μενού εφαρμογής"
+    "menuBarAria": "Μενού εφαρμογής",
+    "changesViewList": "Λίστα",
+    "changesViewTree": "Δέντρο",
+    "changesViewToggle": "Τρόπος προβολής αλλαγών"
   }
 }

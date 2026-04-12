@@ -101,6 +101,9 @@
     "tabBarAria": "Repository tabs",
     "newProjectTab": "New repository tab",
     "closeTab": "Close tab",
-    "menuBarAria": "Application menu"
+    "menuBarAria": "Application menu",
+    "changesViewList": "List",
+    "changesViewTree": "Tree",
+    "changesViewToggle": "Changes view mode"
   }
 }

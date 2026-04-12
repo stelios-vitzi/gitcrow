@@ -21,6 +21,18 @@ index 1234567..89abcde 100644
     ]);
   });
 
+  it("strips legacy git2 F/H line noise", () => {
+    const patch = `Fdiff --git a/x b/x
+H@@ -1 +1 @@
+-a
++b
+`;
+    expect(parseUnifiedDiffForDisplay(patch)).toEqual([
+      { kind: "remove", text: "a" },
+      { kind: "add", text: "b" },
+    ]);
+  });
+
   it("keeps binary notice as context", () => {
     const patch = `Binary files a/bin and b/bin differ
 `;

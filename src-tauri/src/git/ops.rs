@@ -269,9 +269,16 @@ fn diff_to_string(diff: &Diff) -> Result<String, String> {
     let mut buf = String::new();
     diff.print(DiffFormat::Patch, |_delta, _hunk, line| {
         let origin = line.origin();
-        let content = line.content();
-        buf.push(origin);
-        buf.push_str(std::str::from_utf8(content).unwrap_or(""));
+        let content = std::str::from_utf8(line.content()).unwrap_or("");
+        // libgit2 uses origin 'F' (file hdr) and 'H' (hunk hdr); content already has the full line text.
+        // Pushing origin again would produce "Fdiff --git" / "H@@ ..." garbage in the UI.
+        match origin {
+            'F' | 'H' => buf.push_str(content),
+            _ => {
+                buf.push(origin);
+                buf.push_str(content);
+            }
+        }
         true
     })
     .map_err(|e| e.to_string())?;
