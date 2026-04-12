@@ -33,6 +33,14 @@ export const preview = ref<FilePreview | null>(null);
 export const commitPatchText = ref("");
 export const errorBanner = ref("");
 
+const WORKSPACE_SESSION_KEY = "workspace_session_v1";
+
+type PersistedWorkspaceV1 = {
+  v: 1;
+  tabPaths: string[];
+  activePath: string | null;
+};
+
 export const isRepoOpen = computed(() => currentPath.value !== null);
 
 export const activeTab = computed(() => tabs.value.find((t) => t.id === activeTabId.value) ?? null);
@@ -51,6 +59,67 @@ export function pathsEqualRepo(a: string, b: string): boolean {
   const na = normalizeRepoPath(a).replace(/\\/g, "/").toLowerCase();
   const nb = normalizeRepoPath(b).replace(/\\/g, "/").toLowerCase();
   return na === nb;
+}
+
+function uniqueRepoPathsPreserveOrder(paths: string[]): string[] {
+  const out: string[] = [];
+  for (const p of paths) {
+    const n = normalizeRepoPath(p);
+    if (!out.some((x) => pathsEqualRepo(x, n))) out.push(n);
+  }
+  return out;
+}
+
+function orderPathsForRestore(paths: string[], activePath: string | null): string[] {
+  const uniq = uniqueRepoPathsPreserveOrder(paths);
+  if (uniq.length === 0) return [];
+  if (!activePath) return uniq;
+  const na = normalizeRepoPath(activePath);
+  const first = uniq.find((p) => pathsEqualRepo(p, na));
+  if (!first) return uniq;
+  const rest = uniq.filter((p) => !pathsEqualRepo(p, first));
+  return [first, ...rest];
+}
+
+function parsePersistedWorkspace(raw: string | null): PersistedWorkspaceV1 | null {
+  if (!raw) return null;
+  try {
+    const o = JSON.parse(raw) as unknown;
+    if (!o || typeof o !== "object") return null;
+    const rec = o as Record<string, unknown>;
+    if (rec.v !== 1) return null;
+    if (!Array.isArray(rec.tabPaths) || !rec.tabPaths.every((p) => typeof p === "string")) {
+      return null;
+    }
+    const ap = rec.activePath;
+    if (ap != null && typeof ap !== "string") return null;
+    return {
+      v: 1,
+      tabPaths: rec.tabPaths as string[],
+      activePath: ap == null ? null : ap,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function persistWorkspaceSession() {
+  try {
+    const tabPaths = tabs.value.map((t) => normalizeRepoPath(t.path));
+    const active = activeTab.value;
+    const activePath = active ? normalizeRepoPath(active.path) : null;
+    const payload: PersistedWorkspaceV1 = {
+      v: 1,
+      tabPaths,
+      activePath,
+    };
+    await invoke("set_app_meta", {
+      key: WORKSPACE_SESSION_KEY,
+      value: JSON.stringify(payload),
+    });
+  } catch {
+    /* Web preview or storage unavailable */
+  }
 }
 
 function resetWorkspaceView() {
@@ -116,6 +185,7 @@ export async function switchToTab(tabId: string) {
   resetWorkspaceView();
   await invoke<RepoSummary>("git_open_repo", { path: tab.path });
   await syncAfterOpen();
+  await persistWorkspaceSession();
 }
 
 export async function openRepository(path: string) {
@@ -132,6 +202,7 @@ export async function openRepository(path: string) {
   activeTabId.value = id;
   resetWorkspaceView();
   await syncAfterOpen();
+  await persistWorkspaceSession();
 }
 
 export async function cloneRepository(url: string, parentDir: string) {
@@ -152,6 +223,7 @@ export async function cloneRepository(url: string, parentDir: string) {
   activeTabId.value = id;
   resetWorkspaceView();
   await syncAfterOpen();
+  await persistWorkspaceSession();
 }
 
 export async function closeTab(tabId: string) {
@@ -168,6 +240,7 @@ export async function closeTab(tabId: string) {
     graphCommits.value = [];
     branches.value = [];
     resetWorkspaceView();
+    await persistWorkspaceSession();
     return;
   }
   const nextIdx = idx >= tabs.value.length ? tabs.value.length - 1 : idx;
@@ -176,6 +249,7 @@ export async function closeTab(tabId: string) {
   resetWorkspaceView();
   await invoke<RepoSummary>("git_open_repo", { path: next.path });
   await syncAfterOpen();
+  await persistWorkspaceSession();
 }
 
 /** Close the active repository tab (GitKraken-style). */
@@ -186,22 +260,54 @@ export async function closeCurrentTab() {
 
 export async function restoreSession() {
   await loadRecentList();
-  await refresh();
-  const p = currentPath.value;
-  if (!p) {
+
+  let raw: string | null = null;
+  try {
+    raw = await invoke<string | null>("get_app_meta", { key: WORKSPACE_SESSION_KEY });
+  } catch {
+    raw = null;
+  }
+
+  const parsed = parsePersistedWorkspace(raw);
+  if (!parsed || parsed.tabPaths.length === 0) {
     tabs.value = [];
     activeTabId.value = null;
+    await refresh();
     return;
   }
-  const normalized = normalizeRepoPath(p);
-  const match = tabs.value.find((t) => pathsEqualRepo(t.path, normalized));
-  if (match) {
-    activeTabId.value = match.id;
+
+  const ordered = orderPathsForRestore(parsed.tabPaths, parsed.activePath);
+  let openedPath: string | null = null;
+  for (const path of ordered) {
+    try {
+      await invoke<RepoSummary>("git_open_repo", { path });
+      openedPath = path;
+      break;
+    } catch {
+      continue;
+    }
+  }
+
+  if (!openedPath) {
+    tabs.value = [];
+    activeTabId.value = null;
+    try {
+      await invoke("git_close_repo");
+    } catch {
+      /* noop */
+    }
+    await persistWorkspaceSession();
+    await refresh();
     return;
   }
-  const id = newTabId();
-  tabs.value = [...tabs.value, { id, path: normalized }];
-  activeTabId.value = id;
+
+  const allPaths = uniqueRepoPathsPreserveOrder(parsed.tabPaths);
+  tabs.value = allPaths.map((p) => ({ id: newTabId(), path: p }));
+  const active = tabs.value.find((t) => pathsEqualRepo(t.path, openedPath));
+  activeTabId.value = active?.id ?? tabs.value[0]!.id;
+
+  await syncAfterOpen();
+  await persistWorkspaceSession();
 }
 
 export async function selectFileForPreview(path: string) {
