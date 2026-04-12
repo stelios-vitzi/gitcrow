@@ -9,6 +9,7 @@ import {
   collectVisibleFilePaths,
   flattenChangeTree,
 } from "../../utils/changePathsToTree";
+import { showConfirmDialog } from "../../stores/confirmDialog";
 import {
   anchorIndexStaged,
   anchorIndexWorking,
@@ -388,8 +389,11 @@ async function onCtxSelect(id: string) {
       } else if (id === "discard-all") {
         const paths = refs.filter((r) => r.group === "unstaged").map((r) => r.path);
         if (paths.length === 0) return;
-        if (!window.confirm(t("ctx.file.confirmDiscardFolder", { path, count: paths.length })))
-          return;
+        const ok = await showConfirmDialog({
+          title: t("ctx.file.discardDialogTitle"),
+          message: t("ctx.file.confirmDiscardFolder", { path, count: paths.length }),
+        });
+        if (!ok) return;
         await discardWorkdirPaths(paths);
       } else if (id === "delete-untracked-all") {
         const paths = refs.filter((r) => r.group === "untracked").map((r) => r.path);
@@ -413,7 +417,11 @@ async function onCtxSelect(id: string) {
     } else if (id === "stage") {
       await stagePaths([path]);
     } else if (id === "discard") {
-      if (!window.confirm(t("ctx.file.confirmDiscard", { path }))) return;
+      const ok = await showConfirmDialog({
+        title: t("ctx.file.discardDialogTitle"),
+        message: t("ctx.file.confirmDiscard", { path }),
+      });
+      if (!ok) return;
       await discardWorkdirPaths([path]);
     } else if (id === "delete") {
       if (!window.confirm(t("ctx.file.confirmDeleteUntracked", { path }))) return;

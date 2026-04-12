@@ -12,7 +12,11 @@
     "closeTab": "Close tab"
   },
   "common": {
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "confirm": "Confirm"
+  },
+  "dialog": {
+    "confirmAria": "Confirm"
   },
   "menu": {
     "file": "File",
@@ -156,6 +160,7 @@
       "confirmRebase": "Rebase the current branch onto this commit? Uncommitted changes may cause the rebase to fail."
     },
     "file": {
+      "discardDialogTitle": "Are you sure?",
       "copyPath": "Copy file path",
       "copyFolderPath": "Copy folder path",
       "unstageAllInFolder": "Unstage all in folder",

@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import { showBottomStaging, showLeftPanel, userPrefsOpen } from "../stores/shellUi";
 import { errorBanner, isRepoOpen, refresh, restoreSession } from "../stores/repoWorkspace";
 import { setupRemoteProgressListener } from "../stores/remoteSync";
+import GkConfirmDialog from "./GkConfirmDialog.vue";
 import GkCloneDialog from "./git/GkCloneDialog.vue";
 import GkRemoteSyncDialog from "./git/GkRemoteSyncDialog.vue";
 import GkGraphCanvas from "./git/GkGraphCanvas.vue";
@@ -99,6 +100,7 @@ onBeforeUnmount(() => {
     </header>
 
     <UserPreferencesDialog />
+    <GkConfirmDialog />
 
     <GkRepoTabBar v-if="isRepoOpen" />
 

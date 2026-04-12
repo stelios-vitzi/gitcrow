@@ -13,6 +13,7 @@ import {
   workingTreePathList,
   workingTreeRows as buildWorkingRows,
 } from "../../stores/changesSelection";
+import { showConfirmDialog } from "../../stores/confirmDialog";
 import {
   deleteUntrackedPath,
   discardWorkdirPaths,
@@ -220,7 +221,11 @@ async function onCtxSelect(id: string) {
     } else if (id === "stage") {
       await stagePaths([path]);
     } else if (id === "discard") {
-      if (!window.confirm(t("ctx.file.confirmDiscard", { path }))) return;
+      const ok = await showConfirmDialog({
+        title: t("ctx.file.discardDialogTitle"),
+        message: t("ctx.file.confirmDiscard", { path }),
+      });
+      if (!ok) return;
       await discardWorkdirPaths([path]);
     } else if (id === "delete") {
       if (!window.confirm(t("ctx.file.confirmDeleteUntracked", { path }))) return;
