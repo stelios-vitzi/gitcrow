@@ -11,6 +11,7 @@ import {
   selectedPath,
   selectFileForDiff,
 } from "../../stores/repoWorkspace";
+import GkDiffContent from "./GkDiffContent.vue";
 
 const { t } = useI18n();
 
@@ -84,10 +85,7 @@ async function setDiffMode(staged: boolean) {
         {{ t("git.selectCommitHint") }}
       </p>
       <template v-else-if="centerMode === 'diff' && selectedPath">
-        <pre
-          class="font-mono text-[12px] leading-relaxed text-zinc-800 selection:bg-violet-500/20 dark:text-neutral-200"
-          >{{ diffText || "—" }}</pre
-        >
+        <GkDiffContent :text="diffText || ''" />
       </template>
       <template v-else-if="centerMode === 'preview' && preview">
         <p class="mb-2 text-[11px] text-zinc-500 dark:text-neutral-500">
@@ -99,11 +97,7 @@ async function setDiffMode(staged: boolean) {
         >
       </template>
       <template v-else-if="centerMode === 'commit'">
-        <pre
-          v-if="commitPatchText"
-          class="font-mono text-[12px] leading-relaxed text-zinc-800 selection:bg-violet-500/20 dark:text-neutral-200"
-          >{{ commitPatchText }}</pre
-        >
+        <GkDiffContent v-if="commitPatchText" :text="commitPatchText" />
         <p v-else class="text-xs text-zinc-500 dark:text-neutral-500">{{ t("git.commitEmptyPatch") }}</p>
       </template>
     </div>
