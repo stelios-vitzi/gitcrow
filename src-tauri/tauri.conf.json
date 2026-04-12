@@ -12,9 +12,10 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Vijigit",
-        "width": 1024,
-        "height": 700
+        "width": 1280,
+        "height": 800
       }
     ],
     "security": {

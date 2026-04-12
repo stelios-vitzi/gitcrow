@@ -1,0 +1,149 @@
+use crate::db;
+use crate::git;
+use crate::AppState;
+use git2::Repository;
+use std::path::PathBuf;
+use tauri::State;
+
+fn with_repo<T, F>(state: &AppState, f: F) -> Result<T, String>
+where
+    F: FnOnce(&Repository) -> Result<T, String>,
+{
+    let path = state.current_repo.lock().map_err(|e| e.to_string())?;
+    let path = path
+        .as_ref()
+        .ok_or_else(|| "No repository open".to_string())?;
+    let repo = git::open_repo(path)?;
+    f(&repo)
+}
+
+fn set_current(state: &AppState, path: PathBuf) -> Result<(), String> {
+    let mut cur = state.current_repo.lock().map_err(|e| e.to_string())?;
+    *cur = Some(path);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn git_get_current_repo(state: State<AppState>) -> Result<Option<String>, String> {
+    let cur = state.current_repo.lock().map_err(|e| e.to_string())?;
+    Ok(cur.as_ref().map(|p| p.to_string_lossy().to_string()))
+}
+
+#[tauri::command]
+pub fn git_open_repo(state: State<AppState>, path: String) -> Result<git::RepoSummary, String> {
+    let path = PathBuf::from(path.trim());
+    let repo = git::open_repo(&path)?;
+    let summary = git::repo_summary(&repo)?;
+    set_current(&state, path.clone())?;
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::touch_recent_repo(&conn, &path.to_string_lossy()).map_err(|e| e.to_string())?;
+    Ok(summary)
+}
+
+#[tauri::command]
+pub fn git_clone_repo(
+    state: State<AppState>,
+    url: String,
+    parent_dir: String,
+) -> Result<git::RepoSummary, String> {
+    let parent = PathBuf::from(parent_dir.trim());
+    if !parent.is_dir() {
+        return Err("Parent folder does not exist".to_string());
+    }
+    let dest = git::clone_repo(&url, &parent)?;
+    let repo = git::open_repo(&dest)?;
+    let summary = git::repo_summary(&repo)?;
+    set_current(&state, dest.clone())?;
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::touch_recent_repo(&conn, &dest.to_string_lossy()).map_err(|e| e.to_string())?;
+    Ok(summary)
+}
+
+#[tauri::command]
+pub fn git_recent_repos(state: State<AppState>, limit: Option<i64>) -> Result<Vec<String>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let lim = limit.unwrap_or(20).max(1) as usize;
+    db::list_recent_repos(&conn, lim).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn git_close_repo(state: State<AppState>) -> Result<(), String> {
+    let mut cur = state.current_repo.lock().map_err(|e| e.to_string())?;
+    *cur = None;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn git_status(state: State<AppState>) -> Result<git::GitStatusSnapshot, String> {
+    with_repo(&state, |repo| git::status_snapshot(repo))
+}
+
+#[tauri::command]
+pub fn git_stage(state: State<AppState>, paths: Vec<String>) -> Result<(), String> {
+    with_repo(&state, |repo| git::stage_paths(repo, &paths))
+}
+
+#[tauri::command]
+pub fn git_unstage(state: State<AppState>, paths: Vec<String>) -> Result<(), String> {
+    with_repo(&state, |repo| git::unstage_paths(repo, &paths))
+}
+
+#[tauri::command]
+pub fn git_commit(
+    state: State<AppState>,
+    subject: String,
+    body: Option<String>,
+) -> Result<String, String> {
+    with_repo(&state, |repo| git::commit(repo, subject, body))
+}
+
+#[tauri::command]
+pub fn git_log(state: State<AppState>, limit: Option<usize>) -> Result<Vec<git::LogEntry>, String> {
+    let lim = limit.unwrap_or(50).min(500);
+    with_repo(&state, |repo| git::log(repo, lim))
+}
+
+#[tauri::command]
+pub fn git_tree(state: State<AppState>) -> Result<Vec<git::TreeNode>, String> {
+    with_repo(&state, |repo| git::head_tree_nodes(repo))
+}
+
+#[tauri::command]
+pub fn git_diff(
+    state: State<AppState>,
+    path: String,
+    staged: bool,
+) -> Result<String, String> {
+    with_repo(&state, |repo| {
+        if staged {
+            git::diff_staged(repo, &path)
+        } else {
+            git::diff_unstaged(repo, &path)
+        }
+    })
+}
+
+#[derive(serde::Serialize)]
+pub struct FilePreview {
+    pub text: String,
+    pub source: String,
+}
+
+#[tauri::command]
+pub fn git_preview_file(state: State<AppState>, path: String) -> Result<FilePreview, String> {
+    with_repo(&state, |repo| {
+        match git::read_workdir_file(repo, &path) {
+            Ok(text) => Ok(FilePreview {
+                text,
+                source: "workdir".to_string(),
+            }),
+            Err(_) => {
+                let head = git::read_head_file(repo, &path)?.unwrap_or_default();
+                Ok(FilePreview {
+                    text: head,
+                    source: "head".to_string(),
+                })
+            }
+        }
+    })
+}

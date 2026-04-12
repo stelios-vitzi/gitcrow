@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS recent_repos (
+  path TEXT PRIMARY KEY NOT NULL,
+  last_opened_ms INTEGER NOT NULL
+);

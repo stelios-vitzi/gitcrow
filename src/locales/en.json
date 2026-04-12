@@ -5,7 +5,10 @@
   "shell": {
     "sidebar": "Repositories",
     "main": "Workspace",
-    "inspector": "Details"
+    "inspector": "Details",
+    "branch": "Branch",
+    "refresh": "Refresh",
+    "closeRepo": "Close repository"
   },
   "theme": {
     "light": "Light",
@@ -15,6 +18,38 @@
   },
   "health": {
     "versionLabel": "App version",
-    "statusOk": "Connected"
+    "statusOk": "Ready"
+  },
+  "git": {
+    "welcomeTitle": "Open or clone a repository",
+    "cloneUrl": "Remote URL",
+    "cloneUrlPlaceholder": "https://github.com/org/repo.git",
+    "clonePickParent": "Choose parent folder",
+    "cloneRun": "Clone",
+    "openRepo": "Open existing…",
+    "recent": "Recent",
+    "noRecent": "No recent repositories yet.",
+    "treeTitle": "Files (HEAD)",
+    "selectHint": "Choose a repository from the left to get started.",
+    "centerDiff": "Diff",
+    "centerPreview": "Preview",
+    "noFileSelected": "Select a file from the tree or changes list.",
+    "staged": "Staged",
+    "unstaged": "Changes",
+    "untracked": "Untracked",
+    "stage": "Stage",
+    "unstage": "Unstage",
+    "commitSubject": "Commit title",
+    "commitSubjectPlaceholder": "Short summary",
+    "commitBody": "Description",
+    "commitBodyPlaceholder": "Optional detailed message",
+    "commitRun": "Commit",
+    "historyTitle": "History",
+    "historyEmpty": "No commits yet.",
+    "diffStaged": "Staged diff",
+    "diffWorkdir": "Working tree diff",
+    "previewSource": "Source: {source}",
+    "errorClone": "Clone failed. Check the URL and parent folder.",
+    "errorOpen": "Could not open this folder as a Git repository."
   }
 }

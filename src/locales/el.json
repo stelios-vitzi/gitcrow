@@ -5,7 +5,10 @@
   "shell": {
     "sidebar": "Αποθετήρια",
     "main": "Χώρος εργασίας",
-    "inspector": "Λεπτομέρειες"
+    "inspector": "Λεπτομέρειες",
+    "branch": "Κλάδος",
+    "refresh": "Ανανέωση",
+    "closeRepo": "Κλείσιμο αποθετηρίου"
   },
   "theme": {
     "light": "Φωτεινό",
@@ -15,6 +18,38 @@
   },
   "health": {
     "versionLabel": "Έκδοση εφαρμογής",
-    "statusOk": "Συνδεδεμένο"
+    "statusOk": "Έτοιμο"
+  },
+  "git": {
+    "welcomeTitle": "Άνοιγμα ή κλωνοποίηση αποθετηρίου",
+    "cloneUrl": "Απομακρυσμένο URL",
+    "cloneUrlPlaceholder": "https://github.com/org/repo.git",
+    "clonePickParent": "Επιλογή γονικού φακέλου",
+    "cloneRun": "Κλωνοποίηση",
+    "openRepo": "Άνοιγμα υπάρχοντος…",
+    "recent": "Πρόσφατα",
+    "noRecent": "Δεν υπάρχουν πρόσφατα αποθετήρια.",
+    "treeTitle": "Αρχεία (HEAD)",
+    "selectHint": "Επιλέξτε αποθετήριο από τα αριστερά για να ξεκινήσετε.",
+    "centerDiff": "Διαφορές",
+    "centerPreview": "Προεπισκόπηση",
+    "noFileSelected": "Επιλέξτε αρχείο από το δέντρο ή τη λίστα αλλαγών.",
+    "staged": "Σταδιακά",
+    "unstaged": "Αλλαγές",
+    "untracked": "Μη παρακολουθούμενα",
+    "stage": "Στάδιο",
+    "unstage": "Αναίρεση σταδίου",
+    "commitSubject": "Τίτλος commit",
+    "commitSubjectPlaceholder": "Σύντομη περιγραφή",
+    "commitBody": "Περιγραφή",
+    "commitBodyPlaceholder": "Προαιρετικό μακροσκελές μήνυμα",
+    "commitRun": "Commit",
+    "historyTitle": "Ιστορικό",
+    "historyEmpty": "Δεν υπάρχουν ακόμα commits.",
+    "diffStaged": "Διαφορές staged",
+    "diffWorkdir": "Διαφορές working tree",
+    "previewSource": "Πηγή: {source}",
+    "errorClone": "Η κλωνοποίηση απέτυχε. Ελέγξτε το URL και τον γονικό φάκελο.",
+    "errorOpen": "Δεν ήταν δυνατό το άνοιγμα του φακέλου ως αποθετήριο Git."
   }
 }

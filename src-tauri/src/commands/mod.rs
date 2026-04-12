@@ -1,3 +1,5 @@
+pub mod git_cmds;
+
 use crate::db;
 use crate::AppState;
 use tauri::State;
@@ -36,10 +38,15 @@ mod tests {
 
     fn test_state() -> AppState {
         let conn = Connection::open_in_memory().expect("memory");
-        conn.execute_batch(include_str!("../../migrations/001_init.sql"))
-            .expect("migrate");
+        for sql in [
+            include_str!("../../migrations/001_init.sql"),
+            include_str!("../../migrations/002_recent_repos.sql"),
+        ] {
+            conn.execute_batch(sql).expect("migrate");
+        }
         AppState {
             db: Mutex::new(conn),
+            current_repo: std::sync::Mutex::new(None),
         }
     }
 

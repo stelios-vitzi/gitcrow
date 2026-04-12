@@ -1,0 +1,36 @@
+export interface RepoSummary {
+  path: string;
+  branch: string;
+}
+
+export interface FileEntry {
+  path: string;
+  label: string;
+}
+
+export interface GitStatusSnapshot {
+  branch: string;
+  staged: FileEntry[];
+  unstaged: FileEntry[];
+  untracked: FileEntry[];
+}
+
+export interface LogEntry {
+  id: string;
+  summary: string;
+  body: string;
+  author: string;
+  time_unix: number;
+}
+
+export interface TreeNode {
+  name: string;
+  path: string;
+  kind: string;
+  children?: TreeNode[];
+}
+
+export interface FilePreview {
+  text: string;
+  source: string;
+}

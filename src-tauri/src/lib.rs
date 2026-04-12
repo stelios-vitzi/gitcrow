@@ -1,19 +1,21 @@
 mod commands;
 mod db;
-#[allow(dead_code)]
 mod git;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
 
 pub struct AppState {
     pub db: Mutex<rusqlite::Connection>,
+    pub current_repo: Mutex<Option<PathBuf>>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let resolver = app.path();
             let app_data = resolver.app_data_dir()?;
@@ -24,6 +26,7 @@ pub fn run() {
             })?;
             app.manage(AppState {
                 db: Mutex::new(conn),
+                current_repo: Mutex::new(None),
             });
             Ok(())
         })
@@ -32,6 +35,19 @@ pub fn run() {
             commands::health_check,
             commands::get_app_meta,
             commands::set_app_meta,
+            commands::git_cmds::git_get_current_repo,
+            commands::git_cmds::git_open_repo,
+            commands::git_cmds::git_clone_repo,
+            commands::git_cmds::git_recent_repos,
+            commands::git_cmds::git_close_repo,
+            commands::git_cmds::git_status,
+            commands::git_cmds::git_stage,
+            commands::git_cmds::git_unstage,
+            commands::git_cmds::git_commit,
+            commands::git_cmds::git_log,
+            commands::git_cmds::git_tree,
+            commands::git_cmds::git_diff,
+            commands::git_cmds::git_preview_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

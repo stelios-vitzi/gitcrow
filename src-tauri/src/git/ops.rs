@@ -1,0 +1,397 @@
+use git2::{
+    build::RepoBuilder, Diff, DiffFormat, DiffOptions, FetchOptions, Repository, Signature, Status,
+    StatusOptions,
+};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Serialize)]
+pub struct RepoSummary {
+    pub path: String,
+    pub branch: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FileEntry {
+    pub path: String,
+    pub label: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitStatusSnapshot {
+    pub branch: String,
+    pub staged: Vec<FileEntry>,
+    pub unstaged: Vec<FileEntry>,
+    pub untracked: Vec<FileEntry>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LogEntry {
+    pub id: String,
+    pub summary: String,
+    pub body: String,
+    pub author: String,
+    pub time_unix: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TreeNode {
+    pub name: String,
+    pub path: String,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub children: Option<Vec<TreeNode>>,
+}
+
+pub fn open_repo(path: &Path) -> Result<Repository, String> {
+    Repository::open(path).map_err(|e| e.to_string())
+}
+
+pub fn repo_name_from_url(url: &str) -> String {
+    let url = url.trim();
+    let without_git = url.strip_suffix(".git").unwrap_or(url);
+    without_git
+        .rsplit('/')
+        .next()
+        .unwrap_or("repo")
+        .to_string()
+}
+
+pub fn clone_repo(url: &str, parent: &Path) -> Result<PathBuf, String> {
+    let name = repo_name_from_url(url);
+    let dest = parent.join(&name);
+    if dest.exists() {
+        return Err(format!("Path already exists: {}", dest.display()));
+    }
+    let fetch = FetchOptions::new();
+    let mut builder = RepoBuilder::new();
+    builder.fetch_options(fetch);
+    builder.clone(url, &dest).map_err(|e| e.to_string())?;
+    Ok(dest)
+}
+
+pub fn repo_summary(repo: &Repository) -> Result<RepoSummary, String> {
+    let path = repo
+        .workdir()
+        .ok_or_else(|| "Bare repositories are not supported".to_string())?;
+    let branch = head_branch(repo);
+    Ok(RepoSummary {
+        path: path.to_string_lossy().to_string(),
+        branch,
+    })
+}
+
+fn head_branch(repo: &Repository) -> String {
+    repo.head()
+        .ok()
+        .and_then(|h| h.shorthand().map(|s| s.to_string()))
+        .unwrap_or_else(|| "(no commits)".to_string())
+}
+
+fn label_index(st: Status) -> String {
+    if st.is_index_new() {
+        return "A".to_string();
+    }
+    if st.is_index_deleted() {
+        return "D".to_string();
+    }
+    if st.is_index_renamed() {
+        return "R".to_string();
+    }
+    if st.is_index_modified() {
+        return "M".to_string();
+    }
+    "·".to_string()
+}
+
+fn label_wt(st: Status) -> String {
+    if st.is_wt_new() {
+        return "A".to_string();
+    }
+    if st.is_wt_deleted() {
+        return "D".to_string();
+    }
+    if st.is_wt_renamed() {
+        return "R".to_string();
+    }
+    if st.is_wt_modified() {
+        return "M".to_string();
+    }
+    "·".to_string()
+}
+
+fn has_index_change(st: Status) -> bool {
+    st.is_index_new()
+        || st.is_index_modified()
+        || st.is_index_deleted()
+        || st.is_index_renamed()
+        || st.is_index_typechange()
+}
+
+fn has_wt_change(st: Status) -> bool {
+    st.is_wt_modified()
+        || st.is_wt_deleted()
+        || st.is_wt_renamed()
+        || st.is_wt_typechange()
+}
+
+pub fn status_snapshot(repo: &Repository) -> Result<GitStatusSnapshot, String> {
+    let branch = head_branch(repo);
+    let mut opts = StatusOptions::new();
+    opts.include_untracked(true);
+    opts.include_ignored(false);
+    opts.include_unmodified(false);
+
+    let statuses = repo.statuses(Some(&mut opts)).map_err(|e| e.to_string())?;
+
+    let mut staged = Vec::new();
+    let mut unstaged = Vec::new();
+    let mut untracked = Vec::new();
+
+    for entry in statuses.iter() {
+        let path = entry.path().unwrap_or("").to_string();
+        let st = entry.status();
+
+        if st == Status::WT_NEW {
+            untracked.push(FileEntry {
+                path,
+                label: "??".to_string(),
+            });
+            continue;
+        }
+
+        if has_index_change(st) {
+            staged.push(FileEntry {
+                path: path.clone(),
+                label: label_index(st),
+            });
+        }
+
+        if has_wt_change(st) {
+            unstaged.push(FileEntry {
+                path,
+                label: label_wt(st),
+            });
+        }
+    }
+
+    Ok(GitStatusSnapshot {
+        branch,
+        staged,
+        unstaged,
+        untracked,
+    })
+}
+
+fn diff_to_string(diff: &Diff) -> Result<String, String> {
+    let mut buf = String::new();
+    diff.print(DiffFormat::Patch, |_delta, _hunk, line| {
+        let origin = line.origin();
+        let content = line.content();
+        buf.push(origin);
+        buf.push_str(std::str::from_utf8(content).unwrap_or(""));
+        true
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(buf)
+}
+
+pub fn diff_unstaged(repo: &Repository, path: &str) -> Result<String, String> {
+    let mut opts = DiffOptions::new();
+    opts.pathspec(path);
+    let diff = repo
+        .diff_index_to_workdir(None, Some(&mut opts))
+        .map_err(|e| e.to_string())?;
+    diff_to_string(&diff)
+}
+
+pub fn diff_staged(repo: &Repository, path: &str) -> Result<String, String> {
+    let mut opts = DiffOptions::new();
+    opts.pathspec(path);
+    let head_tree = match repo.head() {
+        Ok(h) => Some(h.peel_to_tree().map_err(|e| e.to_string())?),
+        Err(_) => None,
+    };
+    let diff = match head_tree {
+        Some(tree) => repo
+            .diff_tree_to_index(Some(&tree), None, Some(&mut opts))
+            .map_err(|e| e.to_string())?,
+        None => repo
+            .diff_tree_to_index(None, None, Some(&mut opts))
+            .map_err(|e| e.to_string())?,
+    };
+    diff_to_string(&diff)
+}
+
+pub fn stage_paths(repo: &Repository, paths: &[String]) -> Result<(), String> {
+    let mut index = repo.index().map_err(|e| e.to_string())?;
+    for p in paths {
+        index
+            .add_path(Path::new(p))
+            .map_err(|e| format!("stage {p}: {e}"))?;
+    }
+    index.write().map_err(|e| e.to_string())
+}
+
+pub fn unstage_paths(repo: &Repository, paths: &[String]) -> Result<(), String> {
+    if repo.head().is_err() {
+        let mut index = repo.index().map_err(|e| e.to_string())?;
+        for p in paths {
+            index.remove_path(Path::new(p)).map_err(|e| e.to_string())?;
+        }
+        return index.write().map_err(|e| e.to_string());
+    }
+
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let obj = head.peel(git2::ObjectType::Commit).map_err(|e| e.to_string())?;
+    for p in paths {
+        repo
+            .reset_default(Some(&obj), [p.as_str()])
+            .map_err(|e| format!("unstage {p}: {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn commit(repo: &Repository, subject: String, body: Option<String>) -> Result<String, String> {
+    let message = match body {
+        Some(b) if !b.trim().is_empty() => format!("{subject}\n\n{b}"),
+        _ => subject,
+    };
+    if message.trim().is_empty() {
+        return Err("Commit message is empty".to_string());
+    }
+
+    let mut index = repo.index().map_err(|e| e.to_string())?;
+    let tree_id = index.write_tree().map_err(|e| e.to_string())?;
+    let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
+    let sig = Signature::now("Vijigit", "vijigit@localhost").map_err(|e| e.to_string())?;
+
+    let oid = if let Ok(head) = repo.head() {
+        let tip = head.peel_to_commit().map_err(|e| e.to_string())?;
+        repo
+            .commit(Some("HEAD"), &sig, &sig, &message, &tree, &[&tip])
+            .map_err(|e| e.to_string())?
+    } else {
+        repo
+            .commit(Some("HEAD"), &sig, &sig, &message, &tree, &[])
+            .map_err(|e| e.to_string())?
+    };
+
+    Ok(oid.to_string())
+}
+
+pub fn log(repo: &Repository, limit: usize) -> Result<Vec<LogEntry>, String> {
+    if repo.head().is_err() {
+        return Ok(Vec::new());
+    }
+    let mut revwalk = repo.revwalk().map_err(|e| e.to_string())?;
+    revwalk.push_head().map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for (i, oid) in revwalk.enumerate() {
+        if i >= limit {
+            break;
+        }
+        let oid = oid.map_err(|e| e.to_string())?;
+        let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
+        out.push(LogEntry {
+            id: oid.to_string(),
+            summary: commit.summary().unwrap_or("").to_string(),
+            body: commit.body().unwrap_or("").to_string(),
+            author: commit.author().name().unwrap_or("").to_string(),
+            time_unix: commit.time().seconds(),
+        });
+    }
+    Ok(out)
+}
+
+const MAX_TREE_NODES: usize = 4000;
+
+pub fn head_tree_nodes(repo: &Repository) -> Result<Vec<TreeNode>, String> {
+    let head = match repo.head() {
+        Err(_) => return Ok(Vec::new()),
+        Ok(h) => h,
+    };
+    let tree = head.peel_to_tree().map_err(|e| e.to_string())?;
+    let mut count = 0usize;
+    walk_tree(repo, &tree, "", &mut count)
+}
+
+fn walk_tree(
+    repo: &Repository,
+    tree: &git2::Tree,
+    prefix: &str,
+    budget: &mut usize,
+) -> Result<Vec<TreeNode>, String> {
+    if *budget >= MAX_TREE_NODES {
+        return Ok(Vec::new());
+    }
+    let mut nodes = Vec::new();
+    for entry in tree.iter() {
+        if *budget >= MAX_TREE_NODES {
+            break;
+        }
+        let name = entry.name().unwrap_or("");
+        let full = if prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let obj = entry.to_object(repo).map_err(|e| e.to_string())?;
+        if let Some(sub) = obj.as_tree() {
+            let children = walk_tree(repo, sub, &full, budget)?;
+            nodes.push(TreeNode {
+                name: name.to_string(),
+                path: full.clone(),
+                kind: "dir".to_string(),
+                children: Some(children),
+            });
+        } else {
+            *budget += 1;
+            nodes.push(TreeNode {
+                name: name.to_string(),
+                path: full,
+                kind: "file".to_string(),
+                children: None,
+            });
+        }
+    }
+    Ok(nodes)
+}
+
+pub fn read_workdir_file(repo: &Repository, path: &str) -> Result<String, String> {
+    let root = repo
+        .workdir()
+        .ok_or_else(|| "No working directory".to_string())?;
+    let p = root.join(path);
+    std::fs::read_to_string(&p).map_err(|e| e.to_string())
+}
+
+pub fn read_head_file(repo: &Repository, path: &str) -> Result<Option<String>, String> {
+    let head = match repo.head() {
+        Ok(h) => h,
+        Err(_) => return Ok(None),
+    };
+    let tree = head.peel_to_tree().map_err(|e| e.to_string())?;
+    let entry = match tree.get_path(Path::new(path)) {
+        Ok(e) => e,
+        Err(_) => return Ok(None),
+    };
+    let obj = entry.to_object(repo).map_err(|e| e.to_string())?;
+    let blob = obj.as_blob().ok_or_else(|| "Not a file".to_string())?;
+    Ok(Some(
+        String::from_utf8_lossy(blob.content()).into_owned(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repo_name_from_https_url() {
+        assert_eq!(
+            repo_name_from_url("https://github.com/foo/bar.git"),
+            "bar"
+        );
+    }
+}

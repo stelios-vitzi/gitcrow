@@ -2,6 +2,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { errorBanner, isRepoOpen, restoreSession } from "../stores/repoWorkspace";
+import GitCenterPanel from "./git/GitCenterPanel.vue";
+import GitChangesColumn from "./git/GitChangesColumn.vue";
+import GitSidebar from "./git/GitSidebar.vue";
 import ThemeToggle from "./ThemeToggle.vue";
 
 const { t } = useI18n();
@@ -13,6 +17,7 @@ onMounted(async () => {
   } catch {
     version.value = "—";
   }
+  await restoreSession();
 });
 </script>
 
@@ -31,29 +36,24 @@ onMounted(async () => {
         <ThemeToggle />
       </div>
     </header>
+    <p
+      v-if="errorBanner"
+      class="shrink-0 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-sm text-red-800 dark:text-red-200"
+    >
+      {{ errorBanner }}
+    </p>
     <div class="flex min-h-0 flex-1">
-      <aside
-        class="w-56 shrink-0 bg-neutral-200/60 px-3 py-4 text-sm dark:bg-neutral-900/60"
+      <GitSidebar />
+      <template v-if="isRepoOpen">
+        <GitCenterPanel class="h-full min-h-0" />
+        <GitChangesColumn />
+      </template>
+      <div
+        v-else
+        class="flex flex-1 items-center justify-center p-8 text-center text-neutral-500"
       >
-        <p class="font-medium text-neutral-600 dark:text-neutral-300">
-          {{ t("shell.sidebar") }}
-        </p>
-        <p class="mt-6 text-neutral-500 dark:text-neutral-500">
-          {{ t("health.statusOk") }}
-        </p>
-      </aside>
-      <main class="min-w-0 flex-1 bg-neutral-50 px-4 py-4 dark:bg-neutral-950">
-        <p class="text-sm text-neutral-600 dark:text-neutral-400">
-          {{ t("shell.main") }}
-        </p>
-      </main>
-      <aside
-        class="hidden w-48 shrink-0 bg-neutral-200/40 px-3 py-4 text-sm lg:block dark:bg-neutral-900/40"
-      >
-        <p class="font-medium text-neutral-600 dark:text-neutral-300">
-          {{ t("shell.inspector") }}
-        </p>
-      </aside>
+        {{ t("git.selectHint") }}
+      </div>
     </div>
   </div>
 </template>

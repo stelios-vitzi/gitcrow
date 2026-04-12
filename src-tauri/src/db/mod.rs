@@ -1,7 +1,10 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
-const MIGRATION_SQL: &str = include_str!("../../migrations/001_init.sql");
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/001_init.sql"),
+    include_str!("../../migrations/002_recent_repos.sql"),
+];
 
 /// Opens a SQLite database file, creates parent directories, and applies migrations.
 pub fn open_and_migrate(db_path: &Path) -> Result<Connection, String> {
@@ -11,7 +14,9 @@ pub fn open_and_migrate(db_path: &Path) -> Result<Connection, String> {
         }
     }
     let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
-    conn.execute_batch(MIGRATION_SQL).map_err(|e| e.to_string())?;
+    for sql in MIGRATIONS {
+        conn.execute_batch(sql).map_err(|e| e.to_string())?;
+    }
     Ok(conn)
 }
 
@@ -27,6 +32,27 @@ pub fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<(), rusqlit
         params![key, value],
     )?;
     Ok(())
+}
+
+pub fn touch_recent_repo(conn: &Connection, path: &str) -> Result<(), rusqlite::Error> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    conn.execute(
+        "INSERT INTO recent_repos (path, last_opened_ms) VALUES (?1, ?2)
+         ON CONFLICT(path) DO UPDATE SET last_opened_ms = excluded.last_opened_ms",
+        params![path, now],
+    )?;
+    Ok(())
+}
+
+pub fn list_recent_repos(conn: &Connection, limit: usize) -> Result<Vec<String>, rusqlite::Error> {
+    let mut stmt = conn.prepare(
+        "SELECT path FROM recent_repos ORDER BY last_opened_ms DESC LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![limit as i64], |row| row.get(0))?;
+    rows.collect()
 }
 
 #[cfg(test)]
@@ -51,5 +77,15 @@ mod tests {
             get_meta(&conn, "theme").expect("get"),
             Some("dark".into())
         );
+    }
+
+    #[test]
+    fn recent_repos_order() {
+        let conn = open_and_migrate(Path::new(":memory:")).expect("open");
+        touch_recent_repo(&conn, "a").expect("a");
+        touch_recent_repo(&conn, "b").expect("b");
+        touch_recent_repo(&conn, "a").expect("a again");
+        let list = list_recent_repos(&conn, 10).expect("list");
+        assert_eq!(list, vec!["a", "b"]);
     }
 }
