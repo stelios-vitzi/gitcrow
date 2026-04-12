@@ -80,7 +80,7 @@ function stubRemote(ev: Event) {
 
 <template>
   <nav
-    class="app-no-drag flex h-8 shrink-0 items-center gap-0.5 border-b border-zinc-200 bg-white px-1 text-[13px] dark:border-white/10 dark:bg-[#131313]"
+    class="app-no-drag flex min-w-0 items-center gap-0.5 text-[13px]"
     :aria-label="t('gk.menuBarAria')"
   >
     <details class="gk-menu">

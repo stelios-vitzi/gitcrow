@@ -3,6 +3,7 @@ import { ref } from "vue";
 export const showLeftPanel = ref(true);
 export const showBottomStaging = ref(true);
 export const cloneDialogOpen = ref(false);
+export const userPrefsOpen = ref(false);
 
 /** Bottom panel: HEAD file explorer vs staging/changes. */
 export type BottomWorkspaceTab = "files" | "changes";

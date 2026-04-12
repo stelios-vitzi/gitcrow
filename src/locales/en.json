@@ -39,6 +39,17 @@
     "versionLabel": "App version",
     "statusOk": "Ready"
   },
+  "prefs": {
+    "title": "Preferences",
+    "openAria": "Open preferences",
+    "appearance": "Appearance"
+  },
+  "window": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore down",
+    "close": "Close"
+  },
   "git": {
     "welcomeTitle": "Open or clone a repository",
     "cloneUrl": "Remote URL",
