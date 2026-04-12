@@ -85,7 +85,11 @@ async function setDiffMode(staged: boolean) {
         {{ t("git.selectCommitHint") }}
       </p>
       <template v-else-if="centerMode === 'diff' && selectedPath">
-        <GkDiffContent :text="diffText || ''" />
+        <GkDiffContent
+          :text="diffText || ''"
+          :file-path="selectedPath"
+          :diff-staged="diffStaged"
+        />
       </template>
       <template v-else-if="centerMode === 'preview' && preview">
         <p class="mb-2 text-[11px] text-zinc-500 dark:text-neutral-500">

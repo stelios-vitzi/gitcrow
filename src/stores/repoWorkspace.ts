@@ -23,6 +23,8 @@ export const tree = ref<TreeNode[]>([]);
 export const graphCommits = ref<GraphCommit[]>([]);
 export const branches = ref<BranchInfo[]>([]);
 export const recentRepos = ref<string[]>([]);
+/** Full OIDs of commits in `@{u}..HEAD` (local, not pushed). Empty if no upstream. */
+export const unpushedCommitOids = ref<string[]>([]);
 
 export const selectedPath = ref<string | null>(null);
 export const selectedCommitId = ref<string | null>(null);
@@ -151,20 +153,23 @@ export async function refresh() {
     tree.value = [];
     graphCommits.value = [];
     branches.value = [];
+    unpushedCommitOids.value = [];
     clearChangesSelection();
     return;
   }
   try {
-    const [st, tr, gc, br] = await Promise.all([
+    const [st, tr, gc, br, unp] = await Promise.all([
       invoke<GitStatusSnapshot>("git_status"),
       invoke<TreeNode[]>("git_tree"),
       invoke<GraphCommit[]>("git_commit_graph", { limit: 150 }),
       invoke<BranchInfo[]>("git_list_branches"),
+      invoke<string[]>("git_unpushed_commits"),
     ]);
     status.value = st;
     tree.value = tr;
     graphCommits.value = gc;
     branches.value = br;
+    unpushedCommitOids.value = unp;
     summary.value = { path: p, branch: st.branch };
     clearChangesSelection();
   } catch (e) {

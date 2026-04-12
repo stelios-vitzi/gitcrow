@@ -282,3 +282,13 @@ pub fn git_preview_file(state: State<AppState>, path: String) -> Result<FilePrev
         }
     })
 }
+
+#[tauri::command]
+pub fn git_unpushed_commits(state: State<AppState>) -> Result<Vec<String>, String> {
+    with_repo(&state, |repo| git::unpushed_commit_oids(repo))
+}
+
+#[tauri::command]
+pub fn git_apply_patch_cached(state: State<AppState>, patch: String, reverse: bool) -> Result<(), String> {
+    with_repo(&state, |repo| git::apply_patch_fragment_cached(repo, &patch, reverse))
+}

@@ -62,6 +62,7 @@
     "explorerTitle": "Explorer",
     "graphTitle": "Commit graph",
     "graphEmpty": "No commits to display.",
+    "unpushedLocal": "Local only — not on remote",
     "sourceControlTitle": "Source control",
     "sectionEmpty": "—",
     "selectHint": "Clone into a folder or open an existing repository. Your recent repositories appear below.",
@@ -83,6 +84,8 @@
     "commitRun": "Commit",
     "diffStaged": "Staged diff",
     "diffWorkdir": "Working tree diff",
+    "stageHunk": "Stage hunk",
+    "unstageHunk": "Unstage hunk",
     "previewSource": "Source: {source}",
     "errorClone": "Clone failed. Check the URL and parent folder.",
     "errorOpen": "Could not open this folder as a Git repository."
@@ -91,6 +94,7 @@
     "fetch": "Fetch",
     "pull": "Pull",
     "push": "Push",
+    "pushUnpushedHint": "{count} local commit(s) not on remote",
     "remoteSyncTitle": "Remote — {op}",
     "remoteSyncProgressLabel": "Progress",
     "remoteSyncOutputLabel": "Output",
@@ -153,10 +157,17 @@
     },
     "file": {
       "copyPath": "Copy file path",
+      "copyFolderPath": "Copy folder path",
+      "unstageAllInFolder": "Unstage all in folder",
+      "stageAllInFolder": "Stage all in folder",
+      "discardAllInFolder": "Discard all changes in folder",
+      "deleteUntrackedAllInFolder": "Delete all untracked in folder",
       "discardChanges": "Discard changes",
       "deleteUntracked": "Delete file",
       "confirmDiscard": "Discard unstaged changes to “{path}”?",
-      "confirmDeleteUntracked": "Permanently delete “{path}”?"
+      "confirmDeleteUntracked": "Permanently delete “{path}”?",
+      "confirmDiscardFolder": "Discard unstaged changes for {count} file(s) under “{path}”?",
+      "confirmDeleteUntrackedFolder": "Permanently delete {count} untracked file(s) under “{path}”?"
     }
   }
 }

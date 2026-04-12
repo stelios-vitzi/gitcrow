@@ -90,18 +90,80 @@ export function buildChangeTree(files: ChangeFileRef[]): ChangeTreeNode[] {
 }
 
 export type FlatChangeRow =
-  | { type: "dir"; depth: number; name: string }
+  | { type: "dir"; depth: number; name: string; path: string }
   | { type: "file"; depth: number; file: ChangeFileRef };
 
-export function flattenChangeTree(nodes: ChangeTreeNode[], depth = 0): FlatChangeRow[] {
+/** Depth-first list of file paths as shown when dirs in `collapsedDirPaths` are folded (children hidden). */
+export function collectVisibleFilePaths(nodes: ChangeTreeNode[], collapsedDirPaths: Set<string>): string[] {
+  const out: string[] = [];
+  for (const n of nodes) {
+    if (n.kind === "file" && n.file) {
+      out.push(n.file.path);
+    } else if (n.kind === "dir" && n.children?.length && !collapsedDirPaths.has(n.path)) {
+      out.push(...collectVisibleFilePaths(n.children, collapsedDirPaths));
+    }
+  }
+  return out;
+}
+
+/** Flatten tree for display. Directories in `collapsedDirPaths` do not list their children. */
+export function flattenChangeTree(
+  nodes: ChangeTreeNode[],
+  collapsedDirPaths: Set<string>,
+  depth = 0,
+): FlatChangeRow[] {
   const out: FlatChangeRow[] = [];
   for (const n of nodes) {
     if (n.kind === "dir") {
-      out.push({ type: "dir", depth, name: n.name });
-      if (n.children?.length) out.push(...flattenChangeTree(n.children, depth + 1));
+      out.push({ type: "dir", depth, name: n.name, path: n.path });
+      if (!collapsedDirPaths.has(n.path) && n.children?.length) {
+        out.push(...flattenChangeTree(n.children, collapsedDirPaths, depth + 1));
+      }
     } else if (n.file) {
       out.push({ type: "file", depth, file: n.file });
     }
+  }
+  return out;
+}
+
+function normPath(p: string): string {
+  return p.replace(/\\/g, "/");
+}
+
+/** Find a directory node by its repo-relative path. */
+export function findDirNode(nodes: ChangeTreeNode[], dirPath: string): ChangeTreeNode | null {
+  const target = normPath(dirPath);
+  for (const n of nodes) {
+    if (n.kind === "dir" && normPath(n.path) === target) {
+      return n;
+    }
+    if (n.kind === "dir" && n.children?.length) {
+      const inner = findDirNode(n.children, dirPath);
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+/** All changed files under a directory (recursive), with group from the change list. */
+export function collectDescendantFileRefs(roots: ChangeTreeNode[], dirPath: string): ChangeFileRef[] {
+  const dir = findDirNode(roots, dirPath);
+  if (!dir || dir.kind !== "dir" || !dir.children?.length) {
+    return [];
+  }
+  const out: ChangeFileRef[] = [];
+  function walk(n: ChangeTreeNode) {
+    if (n.kind === "file" && n.file) {
+      out.push(n.file);
+    }
+    if (n.children?.length) {
+      for (const c of n.children) {
+        walk(c);
+      }
+    }
+  }
+  for (const c of dir.children) {
+    walk(c);
   }
   return out;
 }

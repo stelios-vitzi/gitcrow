@@ -15,7 +15,6 @@ import {
 import { flattenTreeFilePaths } from "../../utils/flattenHeadTree";
 import {
   errorBanner,
-  selectFileForDiff,
   selectFileForPreview,
   status,
   submitCommit,
@@ -40,16 +39,6 @@ const workingTree = computed(() =>
 );
 
 const headFileRows = computed(() => flattenTreeFilePaths(tree.value));
-
-async function onTreePick(path: string, group: "staged" | "unstaged" | "untracked") {
-  if (group === "staged") {
-    await selectFileForDiff(path, true);
-  } else if (group === "untracked") {
-    await selectFileForPreview(path);
-  } else {
-    await selectFileForDiff(path, false);
-  }
-}
 
 async function onHeadPick(path: string) {
   await selectFileForPreview(path);
@@ -262,12 +251,7 @@ async function onCommit() {
                 {{ t("git.staged") }}
               </p>
               <div class="min-h-0 flex-1 overflow-y-auto p-2">
-                <GkChangeTreeView
-                  v-if="stagedTree.length"
-                  :nodes="stagedTree"
-                  tone="staged"
-                  @pick-file="onTreePick"
-                />
+                <GkChangeTreeView v-if="stagedTree.length" :nodes="stagedTree" variant="staged" />
                 <p v-else class="py-2 text-center text-[10px] text-neutral-500">{{ t("git.sectionEmpty") }}</p>
               </div>
             </div>
@@ -278,12 +262,7 @@ async function onCommit() {
                 {{ t("gk.changesWorkingTree") }}
               </p>
               <div class="min-h-0 flex-1 overflow-y-auto p-2">
-                <GkChangeTreeView
-                  v-if="workingTree.length"
-                  :nodes="workingTree"
-                  tone="working"
-                  @pick-file="onTreePick"
-                />
+                <GkChangeTreeView v-if="workingTree.length" :nodes="workingTree" variant="working" />
                 <p v-else class="py-2 text-center text-[10px] text-neutral-500">{{ t("git.sectionEmpty") }}</p>
               </div>
             </div>

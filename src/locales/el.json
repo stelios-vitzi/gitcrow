@@ -62,6 +62,7 @@
     "explorerTitle": "Εξερεύνηση",
     "graphTitle": "Γράφημα commit",
     "graphEmpty": "Δεν υπάρχουν commits προς εμφάνιση.",
+    "unpushedLocal": "Τοπικό μόνο — όχι στο remote",
     "sourceControlTitle": "Έλεγχος πηγής",
     "sectionEmpty": "—",
     "selectHint": "Κλωνοποιήστε σε φάκελο ή ανοίξτε ένα υπάρχον αποθετήριο. Τα πρόσφατα εμφανίζονται παρακάτω.",
@@ -83,6 +84,8 @@
     "commitRun": "Commit",
     "diffStaged": "Διαφορές staged",
     "diffWorkdir": "Διαφορές working tree",
+    "stageHunk": "Stage hunk",
+    "unstageHunk": "Unstage hunk",
     "previewSource": "Πηγή: {source}",
     "errorClone": "Η κλωνοποίηση απέτυχε. Ελέγξτε το URL και τον γονικό φάκελο.",
     "errorOpen": "Δεν ήταν δυνατό το άνοιγμα του φακέλου ως αποθετήριο Git."
@@ -91,6 +94,7 @@
     "fetch": "Λήψη",
     "pull": "Pull",
     "push": "Push",
+    "pushUnpushedHint": "{count} τοπικά commit όχι στο remote",
     "remoteSyncTitle": "Απομακρυσμένα — {op}",
     "remoteSyncProgressLabel": "Πρόοδος",
     "remoteSyncOutputLabel": "Έξοδος",
@@ -153,10 +157,17 @@
     },
     "file": {
       "copyPath": "Αντιγραφή διαδρομής αρχείου",
+      "copyFolderPath": "Αντιγραφή διαδρομής φακέλου",
+      "unstageAllInFolder": "Unstage όλων στον φάκελο",
+      "stageAllInFolder": "Stage όλων στον φάκελο",
+      "discardAllInFolder": "Απόρριψη όλων των αλλαγών στον φάκελο",
+      "deleteUntrackedAllInFolder": "Διαγραφή όλων των μη tracked στον φάκελο",
       "discardChanges": "Απόρριψη αλλαγών",
       "deleteUntracked": "Διαγραφή αρχείου",
       "confirmDiscard": "Απόρριψη μη staged αλλαγών στο «{path}»;",
-      "confirmDeleteUntracked": "Οριστική διαγραφή του «{path}»;"
+      "confirmDeleteUntracked": "Οριστική διαγραφή του «{path}»;",
+      "confirmDiscardFolder": "Απόρριψη μη staged αλλαγών για {count} αρχείο/α κάτω από το «{path}»;",
+      "confirmDeleteUntrackedFolder": "Οριστική διαγραφή {count} μη tracked αρχείου/ων κάτω από το «{path}»;"
     }
   }
 }

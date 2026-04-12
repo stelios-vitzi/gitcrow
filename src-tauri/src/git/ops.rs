@@ -4,7 +4,7 @@ use git2::{
     Signature, Sort, Status, StatusOptions,
 };
 use serde::Serialize;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -863,6 +863,78 @@ pub fn read_head_file(repo: &Repository, path: &str) -> Result<Option<String>, S
     Ok(Some(
         String::from_utf8_lossy(blob.content()).into_owned(),
     ))
+}
+
+/// Commits reachable from `HEAD` but not from `@{u}` (local-only / not pushed). Empty if no upstream.
+pub fn unpushed_commit_oids(repo: &Repository) -> Result<Vec<String>, String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let upstream_ok = Command::new("git")
+        .current_dir(wd)
+        .args(["rev-parse", "-q", "--verify", "@{u}"])
+        .output()
+        .map_err(|e| format!("Could not run git: {e}"))?;
+    if !upstream_ok.status.success() {
+        return Ok(vec![]);
+    }
+    let out = Command::new("git")
+        .current_dir(wd)
+        .args(["rev-list", "@{u}..HEAD"])
+        .output()
+        .map_err(|e| format!("Could not run git: {e}"))?;
+    if !out.status.success() {
+        return Ok(vec![]);
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect())
+}
+
+/// Apply a unified diff fragment to the index (`git apply --cached`). Use `reverse` to unstage a hunk from the staged diff.
+pub fn apply_patch_fragment_cached(repo: &Repository, patch: &str, reverse: bool) -> Result<(), String> {
+    if patch.trim().is_empty() {
+        return Err("Empty patch".to_string());
+    }
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let mut cmd = Command::new("git");
+    cmd.current_dir(wd).args(["apply", "--cached", "-"]);
+    if reverse {
+        cmd.arg("--reverse");
+    }
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Could not run git apply: {e}"))?;
+    if let Some(mut sin) = child.stdin.take() {
+        sin.write_all(patch.as_bytes())
+            .map_err(|e| e.to_string())?;
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let detail = if !stderr.trim().is_empty() {
+        stderr.trim().to_string()
+    } else if !stdout.trim().is_empty() {
+        stdout.trim().to_string()
+    } else {
+        "git apply failed".to_string()
+    };
+    Err(detail)
 }
 
 #[cfg(test)]

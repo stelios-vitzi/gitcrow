@@ -4,10 +4,15 @@ import { useI18n } from "vue-i18n";
 import { DOT_R, layoutCommitGraph, ROW_H } from "../../git/commitGraphLayout";
 import type { GraphCommit } from "../../types/git";
 
-const props = defineProps<{
-  commits: GraphCommit[];
-  selectedId: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    commits: GraphCommit[];
+    selectedId: string | null;
+    /** Full OIDs of local commits not yet on upstream (`@{u}..HEAD`). */
+    unpushedIds?: string[];
+  }>(),
+  { unpushedIds: () => [] },
+);
 
 const emit = defineEmits<{
   select: [oid: string];
@@ -17,6 +22,8 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const layout = computed(() => layoutCommitGraph(props.commits));
+
+const unpushedSet = computed(() => new Set(props.unpushedIds ?? []));
 
 function shortId(id: string) {
   return id.slice(0, 7);
@@ -60,6 +67,18 @@ function formatTime(sec: number) {
       />
       <circle
         v-for="n in layout.nodes"
+        :key="'u' + n.commit.id"
+        v-show="unpushedSet.has(n.commit.id)"
+        :cx="n.cx"
+        :cy="n.cy"
+        :r="DOT_R + 4"
+        fill="none"
+        stroke="#f97316"
+        stroke-width="2"
+        opacity="0.95"
+      />
+      <circle
+        v-for="n in layout.nodes"
         :key="'d' + n.commit.id"
         :cx="n.cx"
         :cy="n.cy"
@@ -88,7 +107,14 @@ function formatTime(sec: number) {
           n.commit.summary || "(no message)"
         }}</span>
         <span class="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-neutral-500">
-          <span class="font-mono">{{ shortId(n.commit.id) }}</span>
+          <span class="inline-flex items-center gap-1 font-mono">
+            {{ shortId(n.commit.id) }}
+            <span
+              v-if="unpushedSet.has(n.commit.id)"
+              class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-orange-500"
+              :title="t('git.unpushedLocal')"
+            />
+          </span>
           <span class="truncate">{{ n.commit.author }}</span>
           <span class="shrink-0 opacity-80">{{ formatTime(n.commit.time_unix) }}</span>
         </span>

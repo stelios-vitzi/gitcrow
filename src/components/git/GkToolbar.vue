@@ -16,6 +16,7 @@ import {
   recentRepos,
   refresh,
   summary,
+  unpushedCommitOids,
 } from "../../stores/repoWorkspace";
 import { remoteGitRunning, runRemoteGitOp } from "../../stores/remoteSync";
 
@@ -25,6 +26,8 @@ const busy = ref(false);
 const recentOpen = ref(false);
 
 const toolbarBusy = computed(() => busy.value || remoteGitRunning.value);
+
+const unpushedCount = computed(() => unpushedCommitOids.value.length);
 
 const repoLabel = computed(() => {
   const p = summary.value?.path;
@@ -104,16 +107,25 @@ function onRecentToggle(e: Event) {
         <ArrowDownToLine aria-hidden="true" />
         <span class="hidden sm:inline">{{ t("gk.pull") }}</span>
       </button>
-      <button
-        type="button"
-        class="gk-toolbar-btn"
-        :title="t('gk.push')"
-        :disabled="toolbarBusy"
-        @click="runRemote('push')"
-      >
-        <ArrowUpFromLine aria-hidden="true" />
-        <span class="hidden sm:inline">{{ t("gk.push") }}</span>
-      </button>
+      <span class="relative inline-flex">
+        <button
+          type="button"
+          class="gk-toolbar-btn"
+          :title="unpushedCount ? t('gk.pushUnpushedHint', { count: unpushedCount }) : t('gk.push')"
+          :disabled="toolbarBusy"
+          @click="runRemote('push')"
+        >
+          <ArrowUpFromLine aria-hidden="true" />
+          <span class="hidden sm:inline">{{ t("gk.push") }}</span>
+        </button>
+        <span
+          v-if="unpushedCount > 0"
+          class="pointer-events-none absolute -right-1 -top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-bold leading-none text-white shadow"
+          aria-hidden="true"
+        >
+          {{ unpushedCount > 9 ? "9+" : unpushedCount }}
+        </span>
+      </span>
     </div>
 
     <!-- Right: recent + refresh + close -->

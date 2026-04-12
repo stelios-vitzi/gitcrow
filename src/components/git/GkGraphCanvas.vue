@@ -11,6 +11,7 @@ import {
   selectCommitView,
   selectedCommitId,
   checkoutDetached,
+  unpushedCommitOids,
 } from "../../stores/repoWorkspace";
 import CommitGraphView from "./CommitGraphView.vue";
 import type { GkMenuItem } from "../../types/contextMenu";
@@ -91,6 +92,7 @@ async function onCtxSelect(id: string) {
       <CommitGraphView
         :commits="graphCommits"
         :selected-id="selectedCommitId"
+        :unpushed-ids="unpushedCommitOids"
         @select="onSelect"
         @open-context="onOpenContext"
       />
