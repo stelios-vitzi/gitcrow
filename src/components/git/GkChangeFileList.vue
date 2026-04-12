@@ -24,6 +24,7 @@ import {
   status,
   unstagePaths,
 } from "../../stores/repoWorkspace";
+import GkChangeFileKindIcon from "./GkChangeFileKindIcon.vue";
 import GkContextMenu from "./GkContextMenu.vue";
 
 const props = withDefaults(
@@ -277,14 +278,14 @@ async function onCtxSelect(id: string) {
       <li
         v-for="(e, index) in status?.staged ?? []"
         :key="'s-' + e.path"
-        class="group flex cursor-default select-none items-center gap-1 rounded-md px-1.5 py-1 text-[12px]"
+        class="group flex cursor-default select-none items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px]"
         :class="isRowHighlighted(e.path) ? 'bg-white/15 ring-1 ring-white/10' : 'hover:bg-white/5'"
         @click="onRowClick($event, e.path, index, false)"
         @dblclick="onRowDblClick(e.path)"
         @contextmenu.prevent.stop="onRowContext($event, e.path, index, false)"
       >
+        <GkChangeFileKindIcon :label="e.label" group="staged" :path-hint="e.path" />
         <span class="min-w-0 flex-1 truncate text-left text-neutral-800 dark:text-neutral-200">
-          <span class="mr-1 font-mono text-[10px] text-violet-500">{{ e.label }}</span>
           {{ e.path }}
         </span>
         <button
@@ -305,21 +306,21 @@ async function onCtxSelect(id: string) {
       <li
         v-for="(row, index) in workingEntries"
         :key="'w-' + row.path"
-        class="group flex cursor-default select-none items-center gap-1 rounded-md px-1.5 py-1 text-[12px]"
+        class="group flex cursor-default select-none items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px]"
         :class="isRowHighlighted(row.path) ? 'bg-white/15 ring-1 ring-white/10' : 'hover:bg-white/5'"
         @click="onRowClick($event, row.path, index, row.isUntracked)"
         @dblclick="onRowDblClick(row.path)"
         @contextmenu.prevent.stop="onRowContext($event, row.path, index, row.isUntracked)"
       >
+        <GkChangeFileKindIcon
+          :label="row.label"
+          :group="row.isUntracked ? 'untracked' : 'unstaged'"
+          :path-hint="row.path"
+        />
         <span
           class="min-w-0 flex-1 truncate text-left"
           :class="row.isUntracked ? 'text-neutral-600 dark:text-neutral-400' : 'text-neutral-800 dark:text-neutral-200'"
         >
-          <span
-            class="mr-1 font-mono text-[10px]"
-            :class="row.isUntracked ? 'text-neutral-500' : 'text-amber-500'"
-            >{{ row.label }}</span
-          >
           {{ row.path }}
         </span>
         <button

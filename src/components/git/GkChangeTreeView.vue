@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { File, Folder } from "lucide-vue-next";
+import { Folder } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { GkMenuItem } from "../../types/contextMenu";
@@ -12,6 +12,7 @@ import {
   stagePaths,
   unstagePaths,
 } from "../../stores/repoWorkspace";
+import GkChangeFileKindIcon from "./GkChangeFileKindIcon.vue";
 import GkContextMenu from "./GkContextMenu.vue";
 
 const props = withDefaults(
@@ -128,16 +129,11 @@ async function onCtxSelect(id: string) {
         @click="onPickFile(row.file.path, row.file.group)"
         @contextmenu.prevent.stop="onRowContext($event, row.file.path, row.file.group)"
       >
-        <File
-          class="h-3 w-3 shrink-0 opacity-90"
-          :class="
-            tone === 'staged'
-              ? 'text-violet-500 dark:text-violet-400'
-              : 'text-amber-500 dark:text-amber-400/80'
-          "
-          aria-hidden="true"
+        <GkChangeFileKindIcon
+          :label="row.file.label"
+          :group="row.file.group"
+          :path-hint="row.file.path"
         />
-        <span class="shrink-0 font-mono text-[9px] text-neutral-500">{{ row.file.label }}</span>
         <span class="min-w-0 truncate text-neutral-700 dark:text-neutral-300">{{ row.file.path }}</span>
       </button>
     </li>
