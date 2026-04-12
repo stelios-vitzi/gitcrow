@@ -23,10 +23,6 @@
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 }
 
-html {
-  scrollbar-gutter: stable;
-}
-
 html,
 body,
 #app {
