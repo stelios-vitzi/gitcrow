@@ -2,28 +2,117 @@
 import { Cloud, GitBranch } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { branches, checkoutLocalBranch, errorBanner } from "../../stores/repoWorkspace";
+import type { GkMenuItem } from "../../types/contextMenu";
+import {
+  branches,
+  checkoutLocalBranch,
+  checkoutRemoteTrack,
+  deleteLocalBranch,
+  errorBanner,
+  renameLocalBranch,
+} from "../../stores/repoWorkspace";
+import GkContextMenu from "./GkContextMenu.vue";
 
 const { t } = useI18n();
 
 const busyCheckout = ref(false);
 
+const ctxOpen = ref(false);
+const ctxX = ref(0);
+const ctxY = ref(0);
+const ctxBranchName = ref<string | null>(null);
+const ctxIsRemote = ref(false);
+const ctxIsHead = ref(false);
+
 const localBranches = computed(() => branches.value.filter((b) => !b.is_remote));
 const remoteBranches = computed(() => branches.value.filter((b) => b.is_remote));
 
 async function onBranchClick(name: string, isRemote: boolean) {
-  if (isRemote) {
-    errorBanner.value = t("gk.remoteCheckoutHint");
-    return;
-  }
   busyCheckout.value = true;
   errorBanner.value = "";
   try {
-    await checkoutLocalBranch(name);
+    if (isRemote) {
+      await checkoutRemoteTrack(name);
+    } else {
+      await checkoutLocalBranch(name);
+    }
   } catch (e) {
     errorBanner.value = String(e);
   } finally {
     busyCheckout.value = false;
+  }
+}
+
+function openBranchContext(
+  ev: MouseEvent,
+  name: string,
+  isRemote: boolean,
+  isHead: boolean,
+) {
+  ctxBranchName.value = name;
+  ctxIsRemote.value = isRemote;
+  ctxIsHead.value = isHead;
+  ctxX.value = ev.clientX;
+  ctxY.value = ev.clientY;
+  ctxOpen.value = true;
+}
+
+const ctxItems = computed((): GkMenuItem[] => {
+  const name = ctxBranchName.value;
+  if (!name) return [];
+  if (ctxIsRemote.value) {
+    return [
+      { id: "checkout", label: t("ctx.branch.checkoutTrack") },
+      { id: "copy", label: t("ctx.branch.copyName") },
+    ];
+  }
+  return [
+    {
+      id: "checkout",
+      label: t("ctx.branch.checkout"),
+      disabled: ctxIsHead.value || busyCheckout.value,
+    },
+    { id: "rename", label: t("ctx.branch.rename"), disabled: ctxIsHead.value },
+    {
+      id: "delete",
+      label: t("ctx.branch.delete"),
+      disabled: ctxIsHead.value,
+      danger: true,
+    },
+    { id: "copy", label: t("ctx.branch.copyName") },
+  ];
+});
+
+async function onCtxSelect(id: string) {
+  const name = ctxBranchName.value;
+  if (!name) return;
+  errorBanner.value = "";
+  try {
+    if (id === "checkout") {
+      busyCheckout.value = true;
+      try {
+        if (ctxIsRemote.value) {
+          await checkoutRemoteTrack(name);
+        } else {
+          await checkoutLocalBranch(name);
+        }
+      } finally {
+        busyCheckout.value = false;
+      }
+    } else if (id === "copy") {
+      await navigator.clipboard.writeText(name);
+    } else if (id === "rename" && !ctxIsRemote.value) {
+      const next = window.prompt(t("ctx.branchRenamePrompt"), name);
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (!trimmed || trimmed === name) return;
+      await renameLocalBranch(name, trimmed);
+    } else if (id === "delete" && !ctxIsRemote.value) {
+      if (!window.confirm(t("ctx.branch.confirmDelete", { name }))) return;
+      await deleteLocalBranch(name);
+    }
+  } catch (e) {
+    errorBanner.value = String(e);
   }
 }
 </script>
@@ -56,6 +145,7 @@ async function onBranchClick(name: string, isRemote: boolean) {
                 : 'text-zinc-800 hover:bg-zinc-200/80 dark:text-neutral-200 dark:hover:bg-white/5'
             "
             @click="onBranchClick(b.name, b.is_remote)"
+            @contextmenu.prevent.stop="openBranchContext($event, b.name, false, b.is_head)"
           >
             <GitBranch
               class="h-3.5 w-3.5 shrink-0 opacity-90"
@@ -81,8 +171,9 @@ async function onBranchClick(name: string, isRemote: boolean) {
           <button
             type="button"
             class="flex w-full items-center gap-1.5 truncate rounded-md px-1.5 py-1 text-left text-[11px] text-neutral-500 hover:bg-white/5"
-            :title="t('gk.remoteCheckoutHint')"
+            :title="t('ctx.branch.checkoutTrack')"
             @click="onBranchClick(b.name, true)"
+            @contextmenu.prevent.stop="openBranchContext($event, b.name, true, false)"
           >
             <Cloud class="h-3.5 w-3.5 shrink-0 text-sky-500/70 dark:text-sky-400/70" aria-hidden="true" />
             <span class="min-w-0 truncate">{{ b.name }}</span>
@@ -93,5 +184,13 @@ async function onBranchClick(name: string, isRemote: boolean) {
         </li>
       </ul>
     </div>
+    <GkContextMenu
+      :open="ctxOpen"
+      :x="ctxX"
+      :y="ctxY"
+      :items="ctxItems"
+      @close="ctxOpen = false"
+      @select="onCtxSelect"
+    />
   </aside>
 </template>

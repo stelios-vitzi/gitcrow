@@ -11,6 +11,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [oid: string];
+  openContext: [oid: string, ev: MouseEvent];
 }>();
 
 const { t } = useI18n();
@@ -81,6 +82,7 @@ function formatTime(sec: number) {
         "
         :style="{ minHeight: ROW_H + 'px' }"
         @click="emit('select', n.commit.id)"
+        @contextmenu.prevent.stop="emit('openContext', n.commit.id, $event)"
       >
         <span class="truncate text-[13px] font-medium leading-tight text-zinc-900 dark:text-neutral-100">{{
           n.commit.summary || "(no message)"

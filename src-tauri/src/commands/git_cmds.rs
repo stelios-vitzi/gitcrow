@@ -128,6 +128,61 @@ pub fn git_checkout_local_branch(state: State<AppState>, name: String) -> Result
 }
 
 #[tauri::command]
+pub fn git_checkout_detached(state: State<AppState>, oid: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::checkout_detached(repo, &oid))
+}
+
+#[tauri::command]
+pub fn git_create_branch_at(
+    state: State<AppState>,
+    name: String,
+    oid: String,
+    checkout: bool,
+) -> Result<(), String> {
+    with_repo(&state, |repo| git::create_branch_at(repo, &name, &oid, checkout))
+}
+
+#[tauri::command]
+pub fn git_delete_local_branch(state: State<AppState>, name: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::delete_local_branch(repo, &name))
+}
+
+#[tauri::command]
+pub fn git_rename_local_branch(state: State<AppState>, old_name: String, new_name: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::rename_local_branch(repo, &old_name, &new_name))
+}
+
+#[tauri::command]
+pub fn git_checkout_remote_track(state: State<AppState>, remote_branch_name: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::checkout_remote_track(repo, &remote_branch_name))
+}
+
+#[tauri::command]
+pub fn git_merge_commit(state: State<AppState>, oid: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::merge_commit_into_head(repo, &oid))
+}
+
+#[tauri::command]
+pub fn git_cherry_pick(state: State<AppState>, oid: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::cherry_pick_commit(repo, &oid))
+}
+
+#[tauri::command]
+pub fn git_rebase_onto(state: State<AppState>, onto_oid: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::rebase_onto_commit(repo, &onto_oid))
+}
+
+#[tauri::command]
+pub fn git_discard_workdir(state: State<AppState>, paths: Vec<String>) -> Result<(), String> {
+    with_repo(&state, |repo| git::discard_workdir_paths(repo, &paths))
+}
+
+#[tauri::command]
+pub fn git_delete_untracked_path(state: State<AppState>, path: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::delete_untracked_path(repo, &path))
+}
+
+#[tauri::command]
 pub fn git_tree(state: State<AppState>) -> Result<Vec<git::TreeNode>, String> {
     with_repo(&state, |repo| git::head_tree_nodes(repo))
 }

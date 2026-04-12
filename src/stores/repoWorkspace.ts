@@ -372,6 +372,87 @@ export async function checkoutLocalBranch(name: string) {
   commitPatchText.value = "";
 }
 
+export async function checkoutDetached(oid: string) {
+  errorBanner.value = "";
+  await invoke("git_checkout_detached", { oid });
+  await refresh();
+  selectedCommitId.value = null;
+  commitPatchText.value = "";
+}
+
+export async function createBranchAt(name: string, oid: string, checkout: boolean) {
+  errorBanner.value = "";
+  await invoke("git_create_branch_at", { name, oid, checkout });
+  await refresh();
+  if (checkout) {
+    selectedCommitId.value = null;
+    commitPatchText.value = "";
+  }
+}
+
+export async function deleteLocalBranch(name: string) {
+  errorBanner.value = "";
+  await invoke("git_delete_local_branch", { name });
+  await refresh();
+}
+
+export async function renameLocalBranch(oldName: string, newName: string) {
+  errorBanner.value = "";
+  await invoke("git_rename_local_branch", { oldName, newName });
+  await refresh();
+}
+
+export async function checkoutRemoteTrack(remoteBranchName: string) {
+  errorBanner.value = "";
+  await invoke("git_checkout_remote_track", { remoteBranchName });
+  await refresh();
+  selectedCommitId.value = null;
+  commitPatchText.value = "";
+}
+
+export async function mergeCommit(oid: string) {
+  errorBanner.value = "";
+  await invoke("git_merge_commit", { oid });
+  await refresh();
+}
+
+export async function cherryPickCommit(oid: string) {
+  errorBanner.value = "";
+  await invoke("git_cherry_pick", { oid });
+  await refresh();
+}
+
+export async function rebaseOnto(ontoOid: string) {
+  errorBanner.value = "";
+  await invoke("git_rebase_onto", { ontoOid });
+  await refresh();
+}
+
+export async function discardWorkdirPaths(paths: string[]) {
+  if (paths.length === 0) return;
+  errorBanner.value = "";
+  await invoke("git_discard_workdir", { paths });
+  await refresh();
+  if (selectedPath.value && paths.includes(selectedPath.value)) {
+    try {
+      await selectFileForDiff(selectedPath.value, false);
+    } catch {
+      await selectFileForPreview(selectedPath.value);
+    }
+  }
+}
+
+export async function deleteUntrackedPath(path: string) {
+  errorBanner.value = "";
+  await invoke("git_delete_untracked_path", { path });
+  await refresh();
+  if (selectedPath.value === path) {
+    selectedPath.value = null;
+    preview.value = null;
+    diffText.value = "";
+  }
+}
+
 export async function submitCommit(subject: string, body: string) {
   await invoke<string>("git_commit", {
     subject,

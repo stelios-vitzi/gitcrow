@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import type { GkMenuItem } from "../../types/contextMenu";
 import {
   anchorIndexStaged,
   anchorIndexWorking,
@@ -13,6 +14,9 @@ import {
   workingTreeRows as buildWorkingRows,
 } from "../../stores/changesSelection";
 import {
+  deleteUntrackedPath,
+  discardWorkdirPaths,
+  errorBanner,
   selectFileForDiff,
   selectFileForPreview,
   selectedPath,
@@ -20,6 +24,7 @@ import {
   status,
   unstagePaths,
 } from "../../stores/repoWorkspace";
+import GkContextMenu from "./GkContextMenu.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -154,6 +159,78 @@ async function bulkUnstage() {
 }
 
 const pad = computed(() => (props.density === "bar" ? "p-2" : "px-2 py-1"));
+
+const ctxOpen = ref(false);
+const ctxX = ref(0);
+const ctxY = ref(0);
+const ctxPath = ref<string | null>(null);
+const ctxUntracked = ref(false);
+
+function onRowContext(
+  ev: MouseEvent,
+  path: string,
+  index: number,
+  isUntracked: boolean,
+) {
+  if (props.variant === "staged") {
+    changesSelStaged.value = new Set([path]);
+    setAnchorStaged(index);
+  } else {
+    changesSelWorking.value = new Set([path]);
+    setAnchorWorking(index);
+  }
+  ctxPath.value = path;
+  ctxUntracked.value = isUntracked;
+  ctxX.value = ev.clientX;
+  ctxY.value = ev.clientY;
+  ctxOpen.value = true;
+}
+
+const ctxItems = computed((): GkMenuItem[] => {
+  const path = ctxPath.value;
+  if (!path) return [];
+  if (props.variant === "staged") {
+    return [
+      { id: "unstage", label: t("git.unstage") },
+      { id: "copy", label: t("ctx.file.copyPath") },
+    ];
+  }
+  if (ctxUntracked.value) {
+    return [
+      { id: "stage", label: t("git.stage") },
+      { id: "delete", label: t("ctx.file.deleteUntracked"), danger: true },
+      { id: "copy", label: t("ctx.file.copyPath") },
+    ];
+  }
+  return [
+    { id: "stage", label: t("git.stage") },
+    { id: "discard", label: t("ctx.file.discardChanges"), danger: true },
+    { id: "copy", label: t("ctx.file.copyPath") },
+  ];
+});
+
+async function onCtxSelect(id: string) {
+  const path = ctxPath.value;
+  if (!path) return;
+  errorBanner.value = "";
+  try {
+    if (id === "unstage") {
+      await unstagePaths([path]);
+    } else if (id === "stage") {
+      await stagePaths([path]);
+    } else if (id === "discard") {
+      if (!window.confirm(t("ctx.file.confirmDiscard", { path }))) return;
+      await discardWorkdirPaths([path]);
+    } else if (id === "delete") {
+      if (!window.confirm(t("ctx.file.confirmDeleteUntracked", { path }))) return;
+      await deleteUntrackedPath(path);
+    } else if (id === "copy") {
+      await navigator.clipboard.writeText(path);
+    }
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
 </script>
 
 <template>
@@ -204,6 +281,7 @@ const pad = computed(() => (props.density === "bar" ? "p-2" : "px-2 py-1"));
         :class="isRowHighlighted(e.path) ? 'bg-white/15 ring-1 ring-white/10' : 'hover:bg-white/5'"
         @click="onRowClick($event, e.path, index, false)"
         @dblclick="onRowDblClick(e.path)"
+        @contextmenu.prevent.stop="onRowContext($event, e.path, index, false)"
       >
         <span class="min-w-0 flex-1 truncate text-left text-neutral-800 dark:text-neutral-200">
           <span class="mr-1 font-mono text-[10px] text-violet-500">{{ e.label }}</span>
@@ -231,6 +309,7 @@ const pad = computed(() => (props.density === "bar" ? "p-2" : "px-2 py-1"));
         :class="isRowHighlighted(row.path) ? 'bg-white/15 ring-1 ring-white/10' : 'hover:bg-white/5'"
         @click="onRowClick($event, row.path, index, row.isUntracked)"
         @dblclick="onRowDblClick(row.path)"
+        @contextmenu.prevent.stop="onRowContext($event, row.path, index, row.isUntracked)"
       >
         <span
           class="min-w-0 flex-1 truncate text-left"
@@ -255,5 +334,14 @@ const pad = computed(() => (props.density === "bar" ? "p-2" : "px-2 py-1"));
         {{ t("git.sectionEmpty") }}
       </li>
     </ul>
+
+    <GkContextMenu
+      :open="ctxOpen"
+      :x="ctxX"
+      :y="ctxY"
+      :items="ctxItems"
+      @close="ctxOpen = false"
+      @select="onCtxSelect"
+    />
   </div>
 </template>

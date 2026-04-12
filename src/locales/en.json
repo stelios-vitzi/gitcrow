@@ -102,7 +102,6 @@
     "stagingWorkbench": "Staging",
     "openRecent": "Recent",
     "currentBranch": "HEAD",
-    "remoteCheckoutHint": "Checking out remote branches from the UI is not implemented yet.",
     "changesTab": "Changes",
     "changesPanelTitle": "Working directory",
     "changesPanelHint": "Click to preview or diff in the inspector. Double-click to stage or unstage. Ctrl/Cmd+click toggles selection; Shift+click selects a range. Use the header actions to stage or unstage in bulk.",
@@ -122,5 +121,34 @@
     "bottomTabFiles": "Files",
     "bottomTabChanges": "Changes",
     "filesViewToggle": "HEAD files view mode"
+  },
+  "ctx": {
+    "branchNamePrompt": "New branch name",
+    "branchRenamePrompt": "Rename branch to",
+    "branch": {
+      "checkout": "Check out branch",
+      "checkoutTrack": "Check out tracking branch",
+      "rename": "Rename branch…",
+      "delete": "Delete branch",
+      "copyName": "Copy branch name",
+      "confirmDelete": "Delete local branch “{name}”?"
+    },
+    "commit": {
+      "viewPatch": "View commit details",
+      "copyOid": "Copy commit hash",
+      "createBranch": "Create branch here…",
+      "checkoutDetached": "Check out this commit (detached)",
+      "rebaseOnto": "Rebase current branch onto this commit",
+      "mergeIntoHead": "Merge into current branch",
+      "cherryPick": "Cherry-pick this commit",
+      "confirmRebase": "Rebase the current branch onto this commit? Uncommitted changes may cause the rebase to fail."
+    },
+    "file": {
+      "copyPath": "Copy file path",
+      "discardChanges": "Discard changes",
+      "deleteUntracked": "Delete file",
+      "confirmDiscard": "Discard unstaged changes to “{path}”?",
+      "confirmDeleteUntracked": "Permanently delete “{path}”?"
+    }
   }
 }

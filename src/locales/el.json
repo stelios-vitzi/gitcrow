@@ -102,7 +102,6 @@
     "stagingWorkbench": "Staging",
     "openRecent": "Πρόσφατα",
     "currentBranch": "HEAD",
-    "remoteCheckoutHint": "Το checkout απομακρυσμένων κλάδων από το UI δεν έχει υλοποιηθεί ακόμη.",
     "changesTab": "Αλλαγές",
     "changesPanelTitle": "Κατάλογος εργασίας",
     "changesPanelHint": "Κλικ για προεπισκόπηση ή diff. Διπλό κλικ για stage/unstage. Ctrl/Cmd+κλικ εναλλαγή επιλογής· Shift+κλικ εύρος. Χρησιμοποιήστε τις ενέργειες κεφαλίδας για μαζικό stage/unstage.",
@@ -122,5 +121,34 @@
     "bottomTabFiles": "Αρχεία",
     "bottomTabChanges": "Αλλαγές",
     "filesViewToggle": "Τρόπος προβολής αρχείων HEAD"
+  },
+  "ctx": {
+    "branchNamePrompt": "Όνομα νέου κλάδου",
+    "branchRenamePrompt": "Μετονομασία κλάδου σε",
+    "branch": {
+      "checkout": "Αλλαγή σε αυτόν τον κλάδο",
+      "checkoutTrack": "Checkout ιχνηλάτησης (tracking)",
+      "rename": "Μετονομασία κλάδου…",
+      "delete": "Διαγραφή κλάδου",
+      "copyName": "Αντιγραφή ονόματος κλάδου",
+      "confirmDelete": "Διαγραφή τοπικού κλάδου «{name}»;"
+    },
+    "commit": {
+      "viewPatch": "Προβολή λεπτομερειών commit",
+      "copyOid": "Αντιγραφή hash commit",
+      "createBranch": "Δημιουργία κλάδου εδώ…",
+      "checkoutDetached": "Checkout αυτού του commit (detached)",
+      "rebaseOnto": "Rebase τρέχοντος κλάδου πάνω σε αυτό το commit",
+      "mergeIntoHead": "Συγχώνευση στον τρέχοντα κλάδο",
+      "cherryPick": "Cherry-pick αυτού του commit",
+      "confirmRebase": "Rebase του τρέχοντος κλάδου πάνω σε αυτό το commit; Μη δεσμευμένες αλλαγές μπορεί να αποτύχουν."
+    },
+    "file": {
+      "copyPath": "Αντιγραφή διαδρομής αρχείου",
+      "discardChanges": "Απόρριψη αλλαγών",
+      "deleteUntracked": "Διαγραφή αρχείου",
+      "confirmDiscard": "Απόρριψη μη staged αλλαγών στο «{path}»;",
+      "confirmDeleteUntracked": "Οριστική διαγραφή του «{path}»;"
+    }
   }
 }

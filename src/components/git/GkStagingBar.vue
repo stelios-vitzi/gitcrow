@@ -2,6 +2,7 @@
 import { FolderTree, List } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import type { GkMenuItem } from "../../types/contextMenu";
 import {
   bottomWorkspaceTab,
   changesViewMode,
@@ -13,6 +14,7 @@ import {
 } from "../../utils/changePathsToTree";
 import { flattenTreeFilePaths } from "../../utils/flattenHeadTree";
 import {
+  errorBanner,
   selectFileForDiff,
   selectFileForPreview,
   status,
@@ -22,6 +24,7 @@ import {
 import FileTree from "./FileTree.vue";
 import GkChangeFileList from "./GkChangeFileList.vue";
 import GkChangeTreeView from "./GkChangeTreeView.vue";
+import GkContextMenu from "./GkContextMenu.vue";
 
 const { t } = useI18n();
 
@@ -50,6 +53,29 @@ async function onTreePick(path: string, group: "staged" | "unstaged" | "untracke
 
 async function onHeadPick(path: string) {
   await selectFileForPreview(path);
+}
+
+const headCtxOpen = ref(false);
+const headCtxX = ref(0);
+const headCtxY = ref(0);
+const headCtxPath = ref<string | null>(null);
+
+function onHeadFileContext(path: string, ev: MouseEvent) {
+  headCtxPath.value = path;
+  headCtxX.value = ev.clientX;
+  headCtxY.value = ev.clientY;
+  headCtxOpen.value = true;
+}
+
+const headCtxItems = computed((): GkMenuItem[] => [{ id: "copy", label: t("ctx.file.copyPath") }]);
+
+async function onHeadCtxSelect(id: string) {
+  if (id !== "copy" || !headCtxPath.value) return;
+  try {
+    await navigator.clipboard.writeText(headCtxPath.value);
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
 }
 
 async function onCommit() {
@@ -153,13 +179,14 @@ async function onCommit() {
         </div>
       </header>
       <div class="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
-        <FileTree v-if="filesViewMode === 'tree'" :nodes="tree" @pick="onHeadPick" />
+        <FileTree v-if="filesViewMode === 'tree'" :nodes="tree" @pick="onHeadPick" @file-context="onHeadFileContext" />
         <ul v-else class="space-y-0.5">
           <li v-for="row in headFileRows" :key="row.path">
             <button
               type="button"
               class="flex w-full truncate rounded px-1.5 py-1 text-left font-mono text-[11px] text-zinc-800 hover:bg-zinc-200/90 dark:text-neutral-200 dark:hover:bg-neutral-800"
               @click="onHeadPick(row.path)"
+              @contextmenu.prevent.stop="onHeadFileContext(row.path, $event)"
             >
               {{ row.path }}
             </button>
@@ -295,5 +322,14 @@ async function onCommit() {
         </div>
       </div>
     </template>
+
+    <GkContextMenu
+      :open="headCtxOpen"
+      :x="headCtxX"
+      :y="headCtxY"
+      :items="headCtxItems"
+      @close="headCtxOpen = false"
+      @select="onHeadCtxSelect"
+    />
   </div>
 </template>

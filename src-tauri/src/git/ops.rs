@@ -1,10 +1,11 @@
 use git2::{
     build::{CheckoutBuilder, RepoBuilder},
-    BranchType, Diff, DiffFormat, DiffOptions, FetchOptions, Oid, Repository, Signature, Sort, Status,
-    StatusOptions,
+    BranchType, CherrypickOptions, Diff, DiffFormat, DiffOptions, FetchOptions, Oid, Repository,
+    Signature, Sort, Status, StatusOptions,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 #[derive(Debug, Serialize)]
 pub struct RepoSummary {
@@ -113,6 +114,228 @@ pub fn checkout_local_branch(repo: &Repository, name: &str) -> Result<(), String
     let mut opts = CheckoutBuilder::new();
     opts.safe();
     repo.checkout_head(Some(&mut opts)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Check out a specific commit (detached HEAD).
+pub fn checkout_detached(repo: &Repository, oid_hex: &str) -> Result<(), String> {
+    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
+    let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
+    repo.set_head_detached(commit.id())
+        .map_err(|e| e.to_string())?;
+    let mut opts = CheckoutBuilder::new();
+    opts.safe();
+    repo.checkout_head(Some(&mut opts)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Create a branch at `oid_hex`. Optionally check it out.
+pub fn create_branch_at(
+    repo: &Repository,
+    branch_name: &str,
+    oid_hex: &str,
+    checkout: bool,
+) -> Result<(), String> {
+    let name = branch_name.trim();
+    if name.is_empty() {
+        return Err("Branch name is empty".to_string());
+    }
+    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
+    let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
+    repo.branch(name, &commit, false).map_err(|e| e.to_string())?;
+    if checkout {
+        checkout_local_branch(repo, name)?;
+    }
+    Ok(())
+}
+
+pub fn delete_local_branch(repo: &Repository, name: &str) -> Result<(), String> {
+    let mut branch = repo
+        .find_branch(name.trim(), BranchType::Local)
+        .map_err(|e| e.to_string())?;
+    branch.delete().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Rename `refs/heads/old` to `refs/heads/new` (updates HEAD if needed).
+pub fn rename_local_branch(repo: &Repository, old_name: &str, new_name: &str) -> Result<(), String> {
+    let old = old_name.trim();
+    let new_n = new_name.trim();
+    if new_n.is_empty() {
+        return Err("New branch name is empty".to_string());
+    }
+    let mut reference = repo
+        .find_reference(&format!("refs/heads/{old}"))
+        .map_err(|e| e.to_string())?;
+    reference
+        .rename(
+            &format!("refs/heads/{new_n}"),
+            true,
+            "branch rename",
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Create or switch to a local branch tracking `remote_branch_name` (e.g. `origin/main`).
+pub fn checkout_remote_track(repo: &Repository, remote_branch_name: &str) -> Result<(), String> {
+    let full = remote_branch_name.trim();
+    let mut parts = full.splitn(2, '/');
+    let remote = parts.next().unwrap_or("");
+    let branch_only = parts.next().ok_or_else(|| {
+        "Remote branch must look like remote/name (e.g. origin/main)".to_string()
+    })?;
+    if remote.is_empty() || branch_only.is_empty() {
+        return Err("Invalid remote branch name".to_string());
+    }
+
+    let rb = repo
+        .find_branch(full, BranchType::Remote)
+        .map_err(|e| e.to_string())?;
+    let commit = rb.get().peel_to_commit().map_err(|e| e.to_string())?;
+
+    if repo
+        .find_branch(branch_only, BranchType::Local)
+        .is_ok()
+    {
+        checkout_local_branch(repo, branch_only)?;
+        let mut local = repo
+            .find_branch(branch_only, BranchType::Local)
+            .map_err(|e| e.to_string())?;
+        local.set_upstream(Some(full)).map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+
+    repo
+        .branch(branch_only, &commit, false)
+        .map_err(|e| e.to_string())?;
+    let mut local = repo
+        .find_branch(branch_only, BranchType::Local)
+        .map_err(|e| e.to_string())?;
+    local.set_upstream(Some(full)).map_err(|e| e.to_string())?;
+    repo
+        .set_head(&format!("refs/heads/{branch_only}"))
+        .map_err(|e| e.to_string())?;
+    let mut opts = CheckoutBuilder::new();
+    opts.safe();
+    repo.checkout_head(Some(&mut opts)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Merge `their` commit into the current branch (two-parent merge commit if needed).
+pub fn merge_commit_into_head(repo: &Repository, oid_hex: &str) -> Result<(), String> {
+    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
+    let their = repo.find_commit(oid).map_err(|e| e.to_string())?;
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let our = head.peel_to_commit().map_err(|e| e.to_string())?;
+    let mut index = repo
+        .merge_commits(&our, &their, None)
+        .map_err(|e| e.to_string())?;
+    if index.has_conflicts() {
+        return Err(
+            "Merge has conflicts. Resolve them in a terminal or abort with git merge --abort."
+                .to_string(),
+        );
+    }
+    let tree_id = index.write_tree_to(repo).map_err(|e| e.to_string())?;
+    let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
+    let sig = Signature::now("Vijigit", "vijigit@localhost").map_err(|e| e.to_string())?;
+    let short = oid_hex.trim();
+    let short7 = short.chars().take(7).collect::<String>();
+    let msg = format!("Merge commit {short7}");
+    repo.commit(
+        Some("HEAD"),
+        &sig,
+        &sig,
+        &msg,
+        &tree,
+        &[&our, &their],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Cherry-pick a single commit onto the current branch.
+pub fn cherry_pick_commit(repo: &Repository, oid_hex: &str) -> Result<(), String> {
+    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
+    let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
+    let mut opts = CherrypickOptions::new();
+    repo
+        .cherrypick(&commit, Some(&mut opts))
+        .map_err(|e| e.to_string())?;
+    let mut index = repo.index().map_err(|e| e.to_string())?;
+    if index.has_conflicts() {
+        return Err(
+            "Cherry-pick has conflicts. Resolve them in a terminal or abort with git cherry-pick --abort."
+                .to_string(),
+        );
+    }
+    let tree_id = index.write_tree_to(repo).map_err(|e| e.to_string())?;
+    let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let parent = head.peel_to_commit().map_err(|e| e.to_string())?;
+    let sig = Signature::now("Vijigit", "vijigit@localhost").map_err(|e| e.to_string())?;
+    let msg = format!(
+        "{}",
+        commit.message().unwrap_or("cherry-pick").trim()
+    );
+    repo.commit(Some("HEAD"), &sig, &sig, &msg, &tree, &[&parent])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Rebase the current branch onto `onto_oid` (requires `git` on PATH).
+pub fn rebase_onto_commit(repo: &Repository, onto_oid: &str) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository".to_string())?;
+    let st = Command::new("git")
+        .current_dir(wd)
+        .args(["rebase", onto_oid.trim()])
+        .status()
+        .map_err(|e| format!("Could not run git rebase (is Git installed?): {e}"))?;
+    if !st.success() {
+        return Err(
+            "Rebase failed. If conflicts appeared, fix them or run git rebase --abort in a terminal."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// Restore working tree paths to match `HEAD` (discards unstaged edits to tracked files).
+pub fn discard_workdir_paths(repo: &Repository, paths: &[String]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let tree = head.peel_to_tree().map_err(|e| e.to_string())?;
+    let mut co = CheckoutBuilder::new();
+    co.force();
+    for p in paths {
+        co.path(Path::new(p));
+    }
+    repo.checkout_tree(tree.as_object(), Some(&mut co))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Delete an untracked file or empty directory from the working tree (caller must ensure it is untracked).
+pub fn delete_untracked_path(repo: &Repository, path: &str) -> Result<(), String> {
+    let root = repo
+        .workdir()
+        .ok_or_else(|| "No working directory".to_string())?;
+    let p = root.join(path.trim());
+    if !p.starts_with(root) {
+        return Err("Invalid path".to_string());
+    }
+    if p.is_file() {
+        std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+    } else if p.is_dir() {
+        std::fs::remove_dir_all(&p).map_err(|e| e.to_string())?;
+    } else {
+        return Err("Path is not a file or directory".to_string());
+    }
     Ok(())
 }
 
