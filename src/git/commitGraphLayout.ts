@@ -25,12 +25,23 @@ function hashLane(id: string): number {
   return Math.abs(h) % BRANCH_COLORS.length;
 }
 
-/** First-parent chain from current HEAD — drawn on lane 0 (main). */
+/**
+ * Trunk for lane-0 / “main” coloring — **not** tied to `HEAD`, so the graph geometry stays the
+ * same when you switch branches; only labels highlight the checkout elsewhere.
+ */
+function mainlineStartId(commits: GraphCommit[]): string | undefined {
+  if (!commits.length) return undefined;
+  const tip = (name: string) => commits.find((c) => c.ref_names.includes(name))?.id;
+  return tip("main") ?? tip("master") ?? commits[0].id;
+}
+
+/** First-parent chain from stable trunk (see `mainlineStartId`). */
 function mainlineIds(commits: GraphCommit[]): Set<string> {
   const set = new Set<string>();
   if (!commits.length) return set;
   const byId = new Map(commits.map((c) => [c.id, c] as const));
-  const start = commits.find((c) => c.is_head)?.id ?? commits[0].id;
+  const start = mainlineStartId(commits);
+  if (!start) return set;
   let id: string | undefined = start;
   while (id) {
     set.add(id);

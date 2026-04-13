@@ -23,6 +23,7 @@ import {
   selectedCommitDiffPath,
   selectedCommitId,
   checkoutDetached,
+  status,
   unpushedCommitOids,
 } from "../../stores/repoWorkspace";
 import CommitGraphView from "./CommitGraphView.vue";
@@ -115,6 +116,7 @@ async function onPickChangedPath(path: string) {
           :commits="graphCommits"
           :selected-id="selectedCommitId"
           :unpushed-ids="unpushedCommitOids"
+          :checkout-branch="status?.branch ?? null"
           @select="onSelect"
           @open-context="onOpenContext"
         />

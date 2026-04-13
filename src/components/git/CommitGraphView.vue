@@ -10,8 +10,10 @@ const props = withDefaults(
     selectedId: string | null;
     /** Full OIDs of local commits not yet on upstream (`@{u}..HEAD`). */
     unpushedIds?: string[];
+    /** Current branch name (`status.branch`) — used to highlight that ref in the list only. */
+    checkoutBranch?: string | null;
   }>(),
-  { unpushedIds: () => [] },
+  { unpushedIds: () => [], checkoutBranch: null },
 );
 
 const emit = defineEmits<{
@@ -34,6 +36,16 @@ function formatTime(sec: number) {
     dateStyle: "short",
     timeStyle: "short",
   }).format(new Date(sec * 1000));
+}
+
+/** Matches `main` / `origin/main` when checkout is `main`. */
+function refMatchesCheckout(refName: string): boolean {
+  const b = props.checkoutBranch?.trim();
+  if (!b) return false;
+  if (refName === b) return true;
+  const i = refName.lastIndexOf("/");
+  if (i >= 0 && refName.slice(i + 1) === b) return true;
+  return false;
 }
 </script>
 
@@ -129,14 +141,14 @@ function formatTime(sec: number) {
               >{{ n.commit.summary || "(no message)" }}</span
             >
             <span
-              v-if="n.commit.is_head"
-              class="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-200"
-              >{{ t("git.graphHeadBadge") }}</span
-            >
-            <span
               v-for="r in n.commit.ref_names"
               :key="r"
-              class="max-w-[9rem] shrink-0 truncate rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-px font-mono text-[10px] font-medium text-sky-900 dark:text-sky-100"
+              class="max-w-[9rem] shrink-0 truncate rounded border px-1.5 py-px font-mono text-[10px] font-medium"
+              :class="
+                refMatchesCheckout(r)
+                  ? 'border-violet-500/70 bg-violet-500/20 text-violet-950 ring-1 ring-inset ring-violet-400/50 dark:border-violet-400/60 dark:bg-violet-500/20 dark:text-violet-100 dark:ring-violet-400/35'
+                  : 'border-sky-500/35 bg-sky-500/10 text-sky-900 dark:border-sky-500/35 dark:bg-sky-500/10 dark:text-sky-100'
+              "
               :title="r"
               >{{ r }}</span
             >
