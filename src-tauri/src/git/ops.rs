@@ -61,7 +61,8 @@ pub struct BranchInfo {
     pub is_remote: bool,
 }
 
-/// Local and remote branch names (locals first, current branch first; then remotes sorted).
+/// Local and remote branch names (locals first, then remotes; each group sorted by name only so
+/// order stays stable when `HEAD` changes).
 pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, String> {
     let head_shorthand = repo
         .head()
@@ -101,11 +102,7 @@ pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, String> {
         }
     }
 
-    locals.sort_by(|a, b| match (a.is_head, b.is_head) {
-        (true, false) => std::cmp::Ordering::Less,
-        (false, true) => std::cmp::Ordering::Greater,
-        _ => a.name.cmp(&b.name),
-    });
+    locals.sort_by(|a, b| a.name.cmp(&b.name));
     remotes.sort_by(|a, b| a.name.cmp(&b.name));
     locals.extend(remotes);
     Ok(locals)

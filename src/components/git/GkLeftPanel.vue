@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Cloud, GitBranch } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { GkMenuItem } from "../../types/contextMenu";
 import { leftPanelWorkspace } from "../../stores/shellUi";
@@ -11,12 +11,38 @@ import {
   deleteLocalBranch,
   errorBanner,
   renameLocalBranch,
+  status,
 } from "../../stores/repoWorkspace";
 import GkContextMenu from "./GkContextMenu.vue";
 
 const { t } = useI18n();
 
 const busyCheckout = ref(false);
+
+/** Single-click selection (double-click checks out). */
+type BranchSel = { name: string; isRemote: boolean };
+const selectedBranch = ref<BranchSel | null>(null);
+
+function isBranchSelected(name: string, isRemote: boolean): boolean {
+  const s = selectedBranch.value;
+  return s !== null && s.name === name && s.isRemote === isRemote;
+}
+
+function selectBranch(name: string, isRemote: boolean) {
+  selectedBranch.value = { name, isRemote };
+}
+
+watch(
+  branches,
+  (list) => {
+    if (selectedBranch.value !== null) return;
+    const head = list.find((b) => !b.is_remote && b.is_head);
+    if (head) {
+      selectedBranch.value = { name: head.name, isRemote: false };
+    }
+  },
+  { immediate: true },
+);
 
 const ctxOpen = ref(false);
 const ctxX = ref(0);
@@ -28,20 +54,31 @@ const ctxIsHead = ref(false);
 const localBranches = computed(() => branches.value.filter((b) => !b.is_remote));
 const remoteBranches = computed(() => branches.value.filter((b) => b.is_remote));
 
-async function onBranchClick(name: string, isRemote: boolean) {
+async function checkoutBranch(name: string, isRemote: boolean) {
+  if (busyCheckout.value) return;
   busyCheckout.value = true;
   errorBanner.value = "";
   try {
     if (isRemote) {
       await checkoutRemoteTrack(name);
     } else {
+      const local = localBranches.value.find((b) => b.name === name);
+      if (local?.is_head) return;
       await checkoutLocalBranch(name);
+    }
+    const br = status.value?.branch;
+    if (br) {
+      selectedBranch.value = { name: br, isRemote: false };
     }
   } catch (e) {
     errorBanner.value = String(e);
   } finally {
     busyCheckout.value = false;
   }
+}
+
+function onBranchDoubleClick(name: string, isRemote: boolean) {
+  void checkoutBranch(name, isRemote);
 }
 
 function openBranchContext(
@@ -90,16 +127,7 @@ async function onCtxSelect(id: string) {
   errorBanner.value = "";
   try {
     if (id === "checkout") {
-      busyCheckout.value = true;
-      try {
-        if (ctxIsRemote.value) {
-          await checkoutRemoteTrack(name);
-        } else {
-          await checkoutLocalBranch(name);
-        }
-      } finally {
-        busyCheckout.value = false;
-      }
+      await checkoutBranch(name, ctxIsRemote.value);
     } else if (id === "copy") {
       await navigator.clipboard.writeText(name);
     } else if (id === "rename" && !ctxIsRemote.value) {
@@ -175,14 +203,19 @@ async function onCtxSelect(id: string) {
         <li v-for="b in localBranches" :key="'l-' + b.name">
           <button
             type="button"
-            class="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] transition-colors"
-            :disabled="busyCheckout || b.is_head"
-            :class="
+            class="flex w-full select-none items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] transition-colors"
+            :disabled="busyCheckout"
+            :class="[
               b.is_head
                 ? 'bg-emerald-500/15 font-medium text-emerald-800 dark:text-emerald-200'
-                : 'text-zinc-800 hover:bg-zinc-200/80 dark:text-neutral-200 dark:hover:bg-white/5'
-            "
-            @click="onBranchClick(b.name, b.is_remote)"
+                : 'text-zinc-800 hover:bg-zinc-200/80 dark:text-neutral-200 dark:hover:bg-white/5',
+              isBranchSelected(b.name, false)
+                ? 'ring-1 ring-inset ring-violet-400/70 ring-offset-0 dark:ring-violet-400/50'
+                : '',
+            ]"
+            :aria-selected="isBranchSelected(b.name, false)"
+            @click="selectBranch(b.name, false)"
+            @dblclick="onBranchDoubleClick(b.name, false)"
             @contextmenu.prevent.stop="openBranchContext($event, b.name, false, b.is_head)"
           >
             <GitBranch
@@ -208,9 +241,17 @@ async function onCtxSelect(id: string) {
         <li v-for="b in remoteBranches" :key="'r-' + b.name">
           <button
             type="button"
-            class="flex w-full items-center gap-1.5 truncate rounded-md px-1.5 py-1 text-left text-[11px] text-neutral-500 hover:bg-white/5"
+            class="flex w-full select-none items-center gap-1.5 truncate rounded-md px-1.5 py-1 text-left text-[11px] text-neutral-500 hover:bg-white/5"
+            :disabled="busyCheckout"
+            :class="
+              isBranchSelected(b.name, true)
+                ? 'ring-1 ring-inset ring-violet-400/70 ring-offset-0 dark:text-neutral-200 dark:ring-violet-400/50'
+                : ''
+            "
             :title="t('ctx.branch.checkoutTrack')"
-            @click="onBranchClick(b.name, true)"
+            :aria-selected="isBranchSelected(b.name, true)"
+            @click="selectBranch(b.name, true)"
+            @dblclick="onBranchDoubleClick(b.name, true)"
             @contextmenu.prevent.stop="openBranchContext($event, b.name, true, false)"
           >
             <Cloud class="h-3.5 w-3.5 shrink-0 text-sky-500/70 dark:text-sky-400/70" aria-hidden="true" />
