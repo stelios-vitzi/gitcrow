@@ -91,6 +91,17 @@
       "shortcutsOpenPrefs": "Άνοιγμα προτιμήσεων: Ctrl/Cmd + ,",
       "versionLabel": "Έκδοση εφαρμογής"
     },
+    "git": {
+      "hostTesterTitle": "Έλεγχος αντιστοίχισης host",
+      "hostTesterHint": "Χρησιμοποιήστε το για να ελέγξετε αν το Host λογαριασμού ταιριάζει με το host του origin remote.",
+      "originHost": "Host origin",
+      "originHostPlaceholder": "π.χ. github.com ή https://github.com",
+      "accountHost": "Host λογαριασμού",
+      "accountHostPlaceholder": "π.χ. github.com",
+      "hostMatchIdle": "Συμπληρώστε και τα δύο hosts για σύγκριση.",
+      "hostMatchYes": "Τα hosts ταιριάζουν. Αυτό το host λογαριασμού μπορεί να ταιριάξει με το origin.",
+      "hostMatchNo": "Τα hosts δεν ταιριάζουν."
+    },
     "menu": {
       "general": "Γενικά",
       "appearance": "Εμφάνιση",

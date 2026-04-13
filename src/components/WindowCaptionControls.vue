@@ -17,6 +17,14 @@ const selectedPrefsMenu = ref<(typeof prefsMenuKeys)[number]>("general");
 const selectedPrefsLabel = computed(() => t(`windowPrefs.menu.${selectedPrefsMenu.value}`));
 const { preference, setPreference } = useTheme();
 const appVersion = ref("—");
+const gitTestOriginHost = ref("");
+const gitTestAccountHost = ref("");
+const normalizedOriginHost = computed(() => normalizeHost(gitTestOriginHost.value));
+const normalizedAccountHost = computed(() => normalizeHost(gitTestAccountHost.value));
+const gitHostMatchState = computed<"idle" | "match" | "mismatch">(() => {
+  if (!normalizedOriginHost.value || !normalizedAccountHost.value) return "idle";
+  return normalizedOriginHost.value === normalizedAccountHost.value ? "match" : "mismatch";
+});
 
 watch(windowPrefsModalOpen, (open) => {
   if (!open) return;
@@ -66,6 +74,10 @@ function closePrefsModal() {
 function onThemeChange(ev: Event) {
   const next = (ev.target as HTMLSelectElement).value as ThemePreference;
   void setPreference(next);
+}
+
+function normalizeHost(raw: string): string {
+  return raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
 }
 
 async function onToggleMaximize() {
@@ -255,6 +267,56 @@ function onClose() {
               <p class="mt-2 text-sm leading-6 text-zinc-600 dark:text-neutral-300">
                 {{ t("prefs.hostedAccountsHint") }}
               </p>
+              <div class="mt-4 rounded-md border border-zinc-200 bg-zinc-50 p-4 dark:border-white/10 dark:bg-white/5">
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
+                  {{ t("windowPrefs.git.hostTesterTitle") }}
+                </p>
+                <p class="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-neutral-300">
+                  {{ t("windowPrefs.git.hostTesterHint") }}
+                </p>
+                <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label class="block">
+                    <span class="text-[11px] font-medium text-zinc-600 dark:text-neutral-400">{{
+                      t("windowPrefs.git.originHost")
+                    }}</span>
+                    <input
+                      v-model="gitTestOriginHost"
+                      type="text"
+                      class="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                      :placeholder="t('windowPrefs.git.originHostPlaceholder')"
+                    />
+                  </label>
+                  <label class="block">
+                    <span class="text-[11px] font-medium text-zinc-600 dark:text-neutral-400">{{
+                      t("windowPrefs.git.accountHost")
+                    }}</span>
+                    <input
+                      v-model="gitTestAccountHost"
+                      type="text"
+                      class="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                      :placeholder="t('windowPrefs.git.accountHostPlaceholder')"
+                    />
+                  </label>
+                </div>
+                <p
+                  class="mt-3 text-xs font-medium"
+                  :class="
+                    gitHostMatchState === 'match'
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : gitHostMatchState === 'mismatch'
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : 'text-zinc-600 dark:text-neutral-300'
+                  "
+                >
+                  {{
+                    gitHostMatchState === "match"
+                      ? t("windowPrefs.git.hostMatchYes")
+                      : gitHostMatchState === "mismatch"
+                        ? t("windowPrefs.git.hostMatchNo")
+                        : t("windowPrefs.git.hostMatchIdle")
+                  }}
+                </p>
+              </div>
             </div>
 
             <p v-else class="mt-3 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-neutral-300">

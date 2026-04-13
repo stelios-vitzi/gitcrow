@@ -91,6 +91,17 @@
       "shortcutsOpenPrefs": "Open preferences: Ctrl/Cmd + ,",
       "versionLabel": "Application version"
     },
+    "git": {
+      "hostTesterTitle": "Host match tester",
+      "hostTesterHint": "Use this to verify if an account Host will match your origin remote host.",
+      "originHost": "Origin host",
+      "originHostPlaceholder": "e.g. github.com or https://github.com",
+      "accountHost": "Account host",
+      "accountHostPlaceholder": "e.g. github.com",
+      "hostMatchIdle": "Enter both hosts to compare.",
+      "hostMatchYes": "Hosts match. This account host can match origin.",
+      "hostMatchNo": "Hosts do not match."
+    },
     "menu": {
       "general": "General",
       "appearance": "Appearance",
