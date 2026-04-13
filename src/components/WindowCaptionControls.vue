@@ -248,6 +248,15 @@ function onClose() {
               </div>
             </div>
 
+            <div v-else-if="selectedPrefsMenu === 'git'" class="mt-5 max-w-2xl">
+              <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
+                {{ t("prefs.hostedAccounts") }}
+              </p>
+              <p class="mt-2 text-sm leading-6 text-zinc-600 dark:text-neutral-300">
+                {{ t("prefs.hostedAccountsHint") }}
+              </p>
+            </div>
+
             <p v-else class="mt-3 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-neutral-300">
               {{ t(`windowPrefs.content.${selectedPrefsMenu}`) }}
             </p>
