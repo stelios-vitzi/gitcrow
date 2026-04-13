@@ -41,6 +41,52 @@ function mainlineIds(commits: GraphCommit[]): Set<string> {
   return set;
 }
 
+/**
+ * Orthogonal path with rounded elbows (VS Code / GitLens–style): vertical → smooth corner →
+ * horizontal → smooth corner → vertical. Falls back to a soft cubic if there is not enough room.
+ */
+function edgePathMetroRounded(x1: number, yStart: number, x2: number, yEnd: number): string {
+  if (Math.abs(x1 - x2) < 1) {
+    return `M ${x1} ${yStart} L ${x2} ${yEnd}`;
+  }
+
+  const dy = yEnd - yStart;
+  const dx = Math.abs(x2 - x1);
+  // Corner “radius” (quadratic control offset) — tuned to match compact lane spacing.
+  let r = Math.min(10, LANE_W * 0.55, dy * 0.22, dx * 0.45);
+  r = Math.max(3.5, r);
+  if (dy < 3 * r) {
+    r = Math.max(2.5, dy / 3.2);
+  }
+
+  const y_h = yStart + dy * 0.5;
+  if (y_h - r <= yStart || y_h + r >= yEnd || dx < 2 * r) {
+    const midY = yStart + dy * 0.5;
+    return `M ${x1} ${yStart} C ${x1} ${midY} ${x2} ${midY} ${x2} ${yEnd}`;
+  }
+
+  // Quadratic corners: control at the inner bend (x, y_h) so tangents line up with vertical/horizontal legs.
+  if (x2 > x1) {
+    return [
+      `M ${x1} ${yStart}`,
+      `L ${x1} ${y_h - r}`,
+      `Q ${x1} ${y_h} ${x1 + r} ${y_h}`,
+      `L ${x2 - r} ${y_h}`,
+      `Q ${x2} ${y_h} ${x2} ${y_h + r}`,
+      `L ${x2} ${yEnd}`,
+    ].join(" ");
+  }
+
+  return [
+    `M ${x1} ${yStart}`,
+    `L ${x1} ${y_h - r}`,
+    `Q ${x1} ${y_h} ${x1 - r} ${y_h}`,
+    `L ${x2 + r} ${y_h}`,
+    `Q ${x2} ${y_h} ${x2} ${y_h + r}`,
+    `L ${x2} ${yEnd}`,
+  ].join(" ");
+}
+
 export interface LayoutNode {
   commit: GraphCommit;
   row: number;
@@ -131,13 +177,9 @@ export function layoutCommitGraph(commits: GraphCommit[]): CommitGraphLayout {
       const x2 = PAD_X + (lane.get(pid) ?? 0) * LANE_W + LANE_W / 2;
       const stroke = color.get(c.id) ?? MAIN_COLOR;
 
-      let d: string;
-      if (Math.abs(x1 - x2) < 1) {
-        d = `M ${x1} ${y1 + DOT_R} L ${x2} ${y2 - DOT_R}`;
-      } else {
-        const yMid = (y1 + y2) / 2;
-        d = `M ${x1} ${y1 + DOT_R} L ${x1} ${yMid} L ${x2} ${yMid} L ${x2} ${y2 - DOT_R}`;
-      }
+      const yStart = y1 + DOT_R;
+      const yEnd = y2 - DOT_R;
+      const d = edgePathMetroRounded(x1, yStart, x2, yEnd);
       edges.push({ d, stroke });
     }
   }
