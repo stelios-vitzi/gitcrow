@@ -4,7 +4,14 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useTheme, type ThemePreference } from "../composables/useTheme";
-import { loadUserProfile, userProfile, gitAccounts } from "../stores/userProfile";
+import { loadCommitIdentityPreview } from "../stores/repoWorkspace";
+import {
+  addGitAccount,
+  gitAccounts,
+  loadUserProfile,
+  persistGitAccounts,
+  userProfile,
+} from "../stores/userProfile";
 import {
   closeWindowPrefsModal,
   openWindowPrefsModal,
@@ -23,6 +30,9 @@ const gitTestAccountHost = ref("");
 const gitReadLoading = ref(false);
 const gitReadError = ref("");
 const gitReadLoaded = ref(false);
+const gitSaveLoading = ref(false);
+const gitSaveMessage = ref("");
+const gitSaveError = ref("");
 const normalizedOriginHost = computed(() => normalizeHost(gitTestOriginHost.value));
 const normalizedAccountHost = computed(() => normalizeHost(gitTestAccountHost.value));
 const gitAccountsCount = computed(() => gitAccounts.value.length);
@@ -37,6 +47,8 @@ watch(windowPrefsModalOpen, (open) => {
   void loadAppVersion();
   gitReadLoaded.value = false;
   gitReadError.value = "";
+  gitSaveMessage.value = "";
+  gitSaveError.value = "";
 });
 
 watch(selectedPrefsMenu, (next) => {
@@ -103,6 +115,33 @@ async function loadGitReadOnlyData() {
     gitReadError.value = String(e);
   } finally {
     gitReadLoading.value = false;
+  }
+}
+
+function onAddGitAccount() {
+  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) return;
+  gitSaveMessage.value = "";
+  gitSaveError.value = "";
+  try {
+    addGitAccount();
+  } catch (e) {
+    gitSaveError.value = String(e);
+  }
+}
+
+async function onSaveGitAccounts() {
+  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) return;
+  gitSaveLoading.value = true;
+  gitSaveMessage.value = "";
+  gitSaveError.value = "";
+  try {
+    await persistGitAccounts();
+    await loadCommitIdentityPreview();
+    gitSaveMessage.value = t("windowPrefs.git.accountsSaved");
+  } catch (e) {
+    gitSaveError.value = String(e);
+  } finally {
+    gitSaveLoading.value = false;
   }
 }
 
@@ -302,6 +341,47 @@ function onClose() {
                   <p>{{ t("windowPrefs.git.accountsCount", { count: gitAccountsCount }) }}</p>
                   <p class="mt-1">{{ t("windowPrefs.git.profileName", { value: userProfile.name || "—" }) }}</p>
                   <p class="mt-1">{{ t("windowPrefs.git.profileEmail", { value: userProfile.email || "—" }) }}</p>
+                  <p v-if="gitSaveError" class="mt-2 text-red-700 dark:text-red-300">{{ gitSaveError }}</p>
+                  <p
+                    v-if="gitSaveMessage"
+                    class="mt-2 text-emerald-700 dark:text-emerald-300"
+                  >
+                    {{ gitSaveMessage }}
+                  </p>
+                  <ul
+                    v-if="gitAccounts.length"
+                    class="mt-3 space-y-1.5 border-t border-zinc-200 pt-3 dark:border-white/10"
+                  >
+                    <li
+                      v-for="(acc, idx) in gitAccounts"
+                      :key="acc.id || `acc-${idx}`"
+                      class="font-mono text-[11px] text-zinc-600 dark:text-neutral-400"
+                    >
+                      {{ acc.provider }} · {{ acc.host || "—" }} · @{{ acc.username || "—" }}
+                    </li>
+                  </ul>
+                  <div class="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      class="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:hover:bg-white/10"
+                      :disabled="gitReadLoading || gitSaveLoading"
+                      @click="onAddGitAccount"
+                    >
+                      {{ t("prefs.addAccount") }}
+                    </button>
+                    <button
+                      type="button"
+                      class="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
+                      :disabled="gitReadLoading || gitSaveLoading"
+                      @click="onSaveGitAccounts"
+                    >
+                      {{
+                        gitSaveLoading
+                          ? t("windowPrefs.git.accountsSaving")
+                          : t("windowPrefs.git.saveAccounts")
+                      }}
+                    </button>
+                  </div>
                 </template>
               </div>
               <div class="mt-4 rounded-md border border-zinc-200 bg-zinc-50 p-4 dark:border-white/10 dark:bg-white/5">

@@ -102,6 +102,9 @@
       "accountsCount": "Αποθηκευμένοι λογαριασμοί: {count}",
       "profileName": "Όνομα προφίλ: {value}",
       "profileEmail": "Email προφίλ: {value}",
+      "saveAccounts": "Αποθήκευση λογαριασμών",
+      "accountsSaving": "Αποθήκευση...",
+      "accountsSaved": "Οι λογαριασμοί αποθηκεύτηκαν.",
       "hostMatchIdle": "Συμπληρώστε και τα δύο hosts για σύγκριση.",
       "hostMatchYes": "Τα hosts ταιριάζουν. Αυτό το host λογαριασμού μπορεί να ταιριάξει με το origin.",
       "hostMatchNo": "Τα hosts δεν ταιριάζουν."

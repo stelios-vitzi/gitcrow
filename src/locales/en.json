@@ -102,6 +102,9 @@
       "accountsCount": "Stored accounts: {count}",
       "profileName": "Profile name: {value}",
       "profileEmail": "Profile email: {value}",
+      "saveAccounts": "Save accounts",
+      "accountsSaving": "Saving...",
+      "accountsSaved": "Accounts saved.",
       "hostMatchIdle": "Enter both hosts to compare.",
       "hostMatchYes": "Hosts match. This account host can match origin.",
       "hostMatchNo": "Hosts do not match."
