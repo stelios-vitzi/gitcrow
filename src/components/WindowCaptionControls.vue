@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();
 const maximized = ref(false);
+const prefsModalOpen = ref(false);
+const prefsMenuKeys = ["general", "appearance", "git", "advanced"] as const;
+const selectedPrefsMenu = ref<(typeof prefsMenuKeys)[number]>("general");
+const selectedPrefsLabel = computed(() => t(`windowPrefs.menu.${selectedPrefsMenu.value}`));
 
 const win = getCurrentWindow();
 
@@ -29,6 +33,15 @@ function onMinimize() {
   void win.minimize();
 }
 
+function openPrefsModal() {
+  selectedPrefsMenu.value = "general";
+  prefsModalOpen.value = true;
+}
+
+function closePrefsModal() {
+  prefsModalOpen.value = false;
+}
+
 async function onToggleMaximize() {
   await win.toggleMaximize();
   await syncMaximized();
@@ -41,6 +54,20 @@ function onClose() {
 
 <template>
   <div class="flex h-full shrink-0 items-stretch text-zinc-600 dark:text-neutral-400">
+    <button
+      type="button"
+      class="flex h-full w-[46px] shrink-0 items-center justify-center border-0 bg-transparent transition-colors hover:bg-zinc-200/90 dark:hover:bg-white/10"
+      :title="t('windowPrefs.open')"
+      :aria-label="t('windowPrefs.open')"
+      @click="openPrefsModal"
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M19.43 12.98a7.94 7.94 0 0 0 .05-.98a7.94 7.94 0 0 0-.05-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.6-.22l-2.49 1a7.28 7.28 0 0 0-1.69-.98l-.38-2.65a.5.5 0 0 0-.5-.42h-4a.5.5 0 0 0-.49.42l-.38 2.65a7.28 7.28 0 0 0-1.69.98l-2.49-1a.5.5 0 0 0-.6.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65A7.94 7.94 0 0 0 4.52 12a7.94 7.94 0 0 0 .05.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46a.5.5 0 0 0 .6.22l2.49-1c.53.4 1.1.73 1.69.98l.38 2.65a.5.5 0 0 0 .49.42h4a.5.5 0 0 0 .5-.42l.38-2.65c.59-.25 1.16-.58 1.69-.98l2.49 1a.5.5 0 0 0 .6-.22l2-3.46a.5.5 0 0 0-.12-.64zm-7.43 2.52a3.5 3.5 0 1 1 0-7a3.5 3.5 0 0 1 0 7"
+        />
+      </svg>
+    </button>
     <button
       type="button"
       class="flex h-full w-[46px] shrink-0 items-center justify-center border-0 bg-transparent transition-colors hover:bg-zinc-200/90 dark:hover:bg-white/10"
@@ -107,4 +134,57 @@ function onClose() {
       </svg>
     </button>
   </div>
+
+  <Teleport to="body">
+    <div
+      v-if="prefsModalOpen"
+      class="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 px-4 py-6"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="t('windowPrefs.title')"
+      @click.self="closePrefsModal"
+    >
+      <div class="flex h-[min(84vh,620px)] w-[min(920px,94vw)] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#171c23]">
+        <div class="flex h-12 shrink-0 items-center justify-between border-b border-zinc-200 px-4 dark:border-white/10">
+          <h2 class="text-sm font-semibold text-zinc-900 dark:text-neutral-100">
+            {{ t("windowPrefs.title") }}
+          </h2>
+          <button
+            type="button"
+            class="rounded-md px-2 py-1 text-sm text-zinc-600 transition-colors hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+            :aria-label="t('windowPrefs.close')"
+            @click="closePrefsModal"
+          >
+            {{ t("windowPrefs.close") }}
+          </button>
+        </div>
+        <div class="flex min-h-0 flex-1">
+          <aside class="flex w-56 shrink-0 flex-col gap-1 border-r border-zinc-200 bg-zinc-50 p-2 dark:border-white/10 dark:bg-[#121720]">
+            <button
+              v-for="menuKey in prefsMenuKeys"
+              :key="menuKey"
+              type="button"
+              class="rounded-md px-3 py-2 text-left text-sm transition-colors"
+              :class="
+                selectedPrefsMenu === menuKey
+                  ? 'bg-zinc-200 text-zinc-900 dark:bg-white/15 dark:text-neutral-100'
+                  : 'text-zinc-700 hover:bg-zinc-200/75 dark:text-neutral-300 dark:hover:bg-white/10'
+              "
+              @click="selectedPrefsMenu = menuKey"
+            >
+              {{ t(`windowPrefs.menu.${menuKey}`) }}
+            </button>
+          </aside>
+          <section class="min-w-0 flex-1 overflow-auto p-6">
+            <h3 class="text-lg font-semibold text-zinc-900 dark:text-neutral-100">
+              {{ selectedPrefsLabel }}
+            </h3>
+            <p class="mt-3 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-neutral-300">
+              {{ t(`windowPrefs.content.${selectedPrefsMenu}`) }}
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>

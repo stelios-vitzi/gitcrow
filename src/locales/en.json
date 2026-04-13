@@ -80,6 +80,23 @@
     "restore": "Restore down",
     "close": "Close"
   },
+  "windowPrefs": {
+    "open": "Open preferences",
+    "title": "Preferences",
+    "close": "Close",
+    "menu": {
+      "general": "General",
+      "appearance": "Appearance",
+      "git": "Git",
+      "advanced": "Advanced"
+    },
+    "content": {
+      "general": "General app preferences will be shown here.",
+      "appearance": "Appearance and theme preferences will be shown here.",
+      "git": "Git behavior and identity preferences will be shown here.",
+      "advanced": "Advanced preferences and diagnostics will be shown here."
+    }
+  },
   "git": {
     "welcomeTitle": "Open or clone a repository",
     "cloneUrl": "Remote URL",
