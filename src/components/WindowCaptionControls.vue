@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import {
+  closeWindowPrefsModal,
+  openWindowPrefsModal,
+  windowPrefsModalOpen,
+} from "../stores/windowPrefsModal";
 
 const { t } = useI18n();
 const maximized = ref(false);
-const prefsModalOpen = ref(false);
 const prefsMenuKeys = ["general", "appearance", "git", "advanced"] as const;
 const selectedPrefsMenu = ref<(typeof prefsMenuKeys)[number]>("general");
 const selectedPrefsLabel = computed(() => t(`windowPrefs.menu.${selectedPrefsMenu.value}`));
+
+watch(windowPrefsModalOpen, (open) => {
+  if (open) selectedPrefsMenu.value = "general";
+});
 
 const win = getCurrentWindow();
 
@@ -34,12 +42,11 @@ function onMinimize() {
 }
 
 function openPrefsModal() {
-  selectedPrefsMenu.value = "general";
-  prefsModalOpen.value = true;
+  openWindowPrefsModal();
 }
 
 function closePrefsModal() {
-  prefsModalOpen.value = false;
+  closeWindowPrefsModal();
 }
 
 async function onToggleMaximize() {
@@ -137,7 +144,7 @@ function onClose() {
 
   <Teleport to="body">
     <div
-      v-if="prefsModalOpen"
+      v-if="windowPrefsModalOpen"
       class="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 px-4 py-6"
       role="dialog"
       aria-modal="true"

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { nextTick } from "vue";
 import { useI18n } from "vue-i18n";
-import { openPreferencesModal } from "../../stores/appModal";
 import { focusChangesNav, shellModals, showLeftPanel } from "../../stores/shellUi";
+import { openWindowPrefsModal } from "../../stores/windowPrefsModal";
 import {
   closeCurrentTab,
   errorBanner,
@@ -59,9 +58,7 @@ async function menuCloseTab(ev: Event) {
 
 function menuPreferences(ev: Event) {
   closeDetails(ev);
-  void nextTick(() => {
-    openPreferencesModal();
-  });
+  openWindowPrefsModal();
 }
 
 async function menuQuit(ev: Event) {
