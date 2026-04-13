@@ -89,7 +89,7 @@ async function menuRemote(ev: Event, kind: "fetch" | "pull" | "push") {
 
 async function menuNewBranch(ev: Event) {
   closeDetails(ev);
-  const oid = graphCommits.value[0]?.id;
+  const oid = graphCommits.value.find((c) => c.is_head)?.id ?? graphCommits.value[0]?.id;
   if (!oid) {
     errorBanner.value = t("gk.newBranchNoCommits");
     return;

@@ -48,6 +48,10 @@ pub struct GraphCommit {
     pub summary: String,
     pub author: String,
     pub time_unix: i64,
+    /// Branch ref names (local or remote) whose tip is this commit, e.g. `main`, `origin/main`.
+    pub ref_names: Vec<String>,
+    /// Whether this commit is the current `HEAD` (checked out).
+    pub is_head: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -792,16 +796,58 @@ pub fn commit(
     Ok(oid.to_string())
 }
 
-/// Topological walk (newest first) with full parent pointers for graph rendering.
-pub fn graph_commits(repo: &Repository, limit: usize) -> Result<Vec<GraphCommit>, String> {
-    if repo.head().is_err() {
-        return Ok(Vec::new());
+/// Map each tip OID to branch display names (locals + remotes).
+fn ref_tips_to_names(repo: &Repository) -> Result<std::collections::HashMap<Oid, Vec<String>>, String> {
+    use std::collections::HashMap;
+    let mut m: HashMap<Oid, Vec<String>> = HashMap::new();
+    for bt in [BranchType::Local, BranchType::Remote] {
+        let branches = repo.branches(Some(bt)).map_err(|e| e.to_string())?;
+        for entry in branches {
+            let (b, _) = entry.map_err(|e| e.to_string())?;
+            let name = b.name().map_err(|e| e.to_string())?.unwrap_or("");
+            if name.is_empty() {
+                continue;
+            }
+            let oid = b
+                .get()
+                .peel_to_commit()
+                .map_err(|e| e.to_string())?
+                .id();
+            m.entry(oid).or_default().push(name.to_string());
+        }
     }
+    for v in m.values_mut() {
+        v.sort();
+        v.dedup();
+    }
+    Ok(m)
+}
+
+/// Topological walk (newest first) over the **union** of all branch histories, with full parent
+/// edges and ref tips — the graph stays consistent when switching branches; only `is_head` moves.
+pub fn graph_commits(repo: &Repository, limit: usize) -> Result<Vec<GraphCommit>, String> {
+    let ref_names_by_tip = ref_tips_to_names(repo)?;
+    let head_oid = repo.head().ok().and_then(|h| h.target());
+
     let mut revwalk = repo.revwalk().map_err(|e| e.to_string())?;
     revwalk
         .set_sorting(Sort::TOPOLOGICAL | Sort::TIME)
         .map_err(|e| e.to_string())?;
-    revwalk.push_head().map_err(|e| e.to_string())?;
+
+    let mut any_root = false;
+    if let Some(oid) = head_oid {
+        revwalk.push(oid).map_err(|e| e.to_string())?;
+        any_root = true;
+    }
+    for oid in ref_names_by_tip.keys() {
+        revwalk.push(*oid).map_err(|e| e.to_string())?;
+        any_root = true;
+    }
+
+    if !any_root {
+        return Ok(Vec::new());
+    }
+
     let mut out = Vec::new();
     for (i, oid) in revwalk.enumerate() {
         if i >= limit {
@@ -812,12 +858,19 @@ pub fn graph_commits(repo: &Repository, limit: usize) -> Result<Vec<GraphCommit>
         let parents = (0..commit.parent_count())
             .filter_map(|idx| commit.parent_id(idx).ok().map(|o| o.to_string()))
             .collect();
+        let ref_names = ref_names_by_tip
+            .get(&oid)
+            .cloned()
+            .unwrap_or_default();
+        let is_head = head_oid.map(|h| h == oid).unwrap_or(false);
         out.push(GraphCommit {
             id: oid.to_string(),
             parents,
             summary: commit.summary().unwrap_or("").to_string(),
             author: commit.author().name().unwrap_or("").to_string(),
             time_unix: commit.time().seconds(),
+            ref_names,
+            is_head,
         });
     }
     Ok(out)

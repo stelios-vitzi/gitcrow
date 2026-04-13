@@ -25,12 +25,13 @@ function hashLane(id: string): number {
   return Math.abs(h) % BRANCH_COLORS.length;
 }
 
-/** First-parent chain from HEAD — drawn on lane 0 (main). */
+/** First-parent chain from current HEAD — drawn on lane 0 (main). */
 function mainlineIds(commits: GraphCommit[]): Set<string> {
   const set = new Set<string>();
   if (!commits.length) return set;
   const byId = new Map(commits.map((c) => [c.id, c] as const));
-  let id: string | undefined = commits[0].id;
+  const start = commits.find((c) => c.is_head)?.id ?? commits[0].id;
+  let id: string | undefined = start;
   while (id) {
     set.add(id);
     const c = byId.get(id);

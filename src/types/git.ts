@@ -36,6 +36,10 @@ export interface GraphCommit {
   summary: string;
   author: string;
   time_unix: number;
+  /** Branch ref names (local or remote) pointing at this commit. */
+  ref_names: string[];
+  /** Current checked-out commit (`HEAD`). */
+  is_head: boolean;
 }
 
 export interface CommitDetails {

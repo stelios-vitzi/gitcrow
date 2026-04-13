@@ -136,6 +136,8 @@
     "explorerTitle": "Explorer",
     "graphTitle": "Commit graph",
     "graphEmpty": "No commits to display.",
+    "graphHeadBadge": "HEAD",
+    "graphBranchTipsTitle": "Branch tips: {names}",
     "unpushedLocal": "Local only — not on remote",
     "sourceControlTitle": "Source control",
     "sectionEmpty": "—",

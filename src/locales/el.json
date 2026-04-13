@@ -136,6 +136,8 @@
     "explorerTitle": "Εξερεύνηση",
     "graphTitle": "Γράφημα commit",
     "graphEmpty": "Δεν υπάρχουν commits προς εμφάνιση.",
+    "graphHeadBadge": "HEAD",
+    "graphBranchTipsTitle": "Άκρα κλάδων: {names}",
     "unpushedLocal": "Τοπικό μόνο — όχι στο remote",
     "sourceControlTitle": "Έλεγχος πηγής",
     "sectionEmpty": "—",

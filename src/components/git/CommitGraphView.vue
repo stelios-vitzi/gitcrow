@@ -67,6 +67,17 @@ function formatTime(sec: number) {
       />
       <circle
         v-for="n in layout.nodes"
+        :key="'b' + n.commit.id"
+        v-show="n.commit.ref_names.length > 0"
+        :cx="n.cx"
+        :cy="n.cy"
+        :r="DOT_R + 3.5"
+        fill="none"
+        stroke="rgb(14 165 233 / 0.55)"
+        stroke-width="1.5"
+      />
+      <circle
+        v-for="n in layout.nodes"
         :key="'u' + n.commit.id"
         v-show="unpushedSet.has(n.commit.id)"
         :cx="n.cx"
@@ -103,11 +114,34 @@ function formatTime(sec: number) {
         @click="emit('select', n.commit.id)"
         @contextmenu.prevent.stop="emit('openContext', n.commit.id, $event)"
       >
-        <span
-          class="min-w-0 flex-1 truncate text-[13px] font-medium leading-snug text-zinc-900 dark:text-neutral-100"
-          :title="n.commit.summary || undefined"
-          >{{ n.commit.summary || "(no message)" }}</span
+        <div
+          class="min-w-0 flex-1"
+          :title="
+            n.commit.ref_names.length
+              ? t('git.graphBranchTipsTitle', { names: n.commit.ref_names.join(', ') })
+              : undefined
+          "
         >
+          <div class="flex min-w-0 flex-wrap items-center gap-1">
+            <span
+              class="min-w-0 flex-1 truncate text-[13px] font-medium leading-snug text-zinc-900 dark:text-neutral-100"
+              :title="n.commit.summary || undefined"
+              >{{ n.commit.summary || "(no message)" }}</span
+            >
+            <span
+              v-if="n.commit.is_head"
+              class="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-200"
+              >{{ t("git.graphHeadBadge") }}</span
+            >
+            <span
+              v-for="r in n.commit.ref_names"
+              :key="r"
+              class="max-w-[9rem] shrink-0 truncate rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-px font-mono text-[10px] font-medium text-sky-900 dark:text-sky-100"
+              :title="r"
+              >{{ r }}</span
+            >
+          </div>
+        </div>
         <!-- Fixed-width columns: same every row so alignment never depends on content length -->
         <div
           class="flex shrink-0 items-center gap-2 text-[11px] text-zinc-500 dark:text-neutral-500"
