@@ -98,6 +98,10 @@
       "originHostPlaceholder": "π.χ. github.com ή https://github.com",
       "accountHost": "Host λογαριασμού",
       "accountHostPlaceholder": "π.χ. github.com",
+      "readLoading": "Φόρτωση στιγμιότυπου λογαριασμών Git...",
+      "accountsCount": "Αποθηκευμένοι λογαριασμοί: {count}",
+      "profileName": "Όνομα προφίλ: {value}",
+      "profileEmail": "Email προφίλ: {value}",
       "hostMatchIdle": "Συμπληρώστε και τα δύο hosts για σύγκριση.",
       "hostMatchYes": "Τα hosts ταιριάζουν. Αυτό το host λογαριασμού μπορεί να ταιριάξει με το origin.",
       "hostMatchNo": "Τα hosts δεν ταιριάζουν."

@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useTheme, type ThemePreference } from "../composables/useTheme";
+import { loadUserProfile, userProfile, gitAccounts } from "../stores/userProfile";
 import {
   closeWindowPrefsModal,
   openWindowPrefsModal,
@@ -19,8 +20,12 @@ const { preference, setPreference } = useTheme();
 const appVersion = ref("—");
 const gitTestOriginHost = ref("");
 const gitTestAccountHost = ref("");
+const gitReadLoading = ref(false);
+const gitReadError = ref("");
+const gitReadLoaded = ref(false);
 const normalizedOriginHost = computed(() => normalizeHost(gitTestOriginHost.value));
 const normalizedAccountHost = computed(() => normalizeHost(gitTestAccountHost.value));
+const gitAccountsCount = computed(() => gitAccounts.value.length);
 const gitHostMatchState = computed<"idle" | "match" | "mismatch">(() => {
   if (!normalizedOriginHost.value || !normalizedAccountHost.value) return "idle";
   return normalizedOriginHost.value === normalizedAccountHost.value ? "match" : "mismatch";
@@ -30,6 +35,13 @@ watch(windowPrefsModalOpen, (open) => {
   if (!open) return;
   selectedPrefsMenu.value = "general";
   void loadAppVersion();
+  gitReadLoaded.value = false;
+  gitReadError.value = "";
+});
+
+watch(selectedPrefsMenu, (next) => {
+  if (next !== "git") return;
+  void loadGitReadOnlyData();
 });
 
 const win = getCurrentWindow();
@@ -78,6 +90,20 @@ function onThemeChange(ev: Event) {
 
 function normalizeHost(raw: string): string {
   return raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+}
+
+async function loadGitReadOnlyData() {
+  if (gitReadLoaded.value || gitReadLoading.value) return;
+  gitReadLoading.value = true;
+  gitReadError.value = "";
+  try {
+    await loadUserProfile();
+    gitReadLoaded.value = true;
+  } catch (e) {
+    gitReadError.value = String(e);
+  } finally {
+    gitReadLoading.value = false;
+  }
 }
 
 async function onToggleMaximize() {
@@ -267,6 +293,17 @@ function onClose() {
               <p class="mt-2 text-sm leading-6 text-zinc-600 dark:text-neutral-300">
                 {{ t("prefs.hostedAccountsHint") }}
               </p>
+              <div
+                class="mt-4 rounded-md border border-zinc-200 bg-zinc-50 p-4 text-xs text-zinc-700 dark:border-white/10 dark:bg-white/5 dark:text-neutral-300"
+              >
+                <p v-if="gitReadLoading">{{ t("windowPrefs.git.readLoading") }}</p>
+                <p v-else-if="gitReadError" class="text-red-700 dark:text-red-300">{{ gitReadError }}</p>
+                <template v-else>
+                  <p>{{ t("windowPrefs.git.accountsCount", { count: gitAccountsCount }) }}</p>
+                  <p class="mt-1">{{ t("windowPrefs.git.profileName", { value: userProfile.name || "—" }) }}</p>
+                  <p class="mt-1">{{ t("windowPrefs.git.profileEmail", { value: userProfile.email || "—" }) }}</p>
+                </template>
+              </div>
               <div class="mt-4 rounded-md border border-zinc-200 bg-zinc-50 p-4 dark:border-white/10 dark:bg-white/5">
                 <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
                   {{ t("windowPrefs.git.hostTesterTitle") }}
