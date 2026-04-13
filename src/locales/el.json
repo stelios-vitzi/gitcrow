@@ -84,6 +84,13 @@
     "open": "Άνοιγμα προτιμήσεων",
     "title": "Προτιμήσεις",
     "close": "Κλείσιμο",
+    "general": {
+      "themeLabel": "Λειτουργία θέματος",
+      "themeHint": "Επιλέξτε πώς θα ορίζεται το θέμα της εφαρμογής.",
+      "shortcutsTitle": "Συντομεύσεις",
+      "shortcutsOpenPrefs": "Άνοιγμα προτιμήσεων: Ctrl/Cmd + ,",
+      "versionLabel": "Έκδοση εφαρμογής"
+    },
     "menu": {
       "general": "Γενικά",
       "appearance": "Εμφάνιση",

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useTheme, type ThemePreference } from "../composables/useTheme";
 import {
   closeWindowPrefsModal,
   openWindowPrefsModal,
@@ -13,9 +15,13 @@ const maximized = ref(false);
 const prefsMenuKeys = ["general", "appearance", "git", "advanced"] as const;
 const selectedPrefsMenu = ref<(typeof prefsMenuKeys)[number]>("general");
 const selectedPrefsLabel = computed(() => t(`windowPrefs.menu.${selectedPrefsMenu.value}`));
+const { preference, setPreference } = useTheme();
+const appVersion = ref("—");
 
 watch(windowPrefsModalOpen, (open) => {
-  if (open) selectedPrefsMenu.value = "general";
+  if (!open) return;
+  selectedPrefsMenu.value = "general";
+  void loadAppVersion();
 });
 
 const win = getCurrentWindow();
@@ -33,6 +39,14 @@ async function syncMaximized() {
   }
 }
 
+async function loadAppVersion() {
+  try {
+    appVersion.value = await invoke<string>("get_app_version");
+  } catch {
+    appVersion.value = "—";
+  }
+}
+
 onMounted(() => {
   void syncMaximized();
 });
@@ -47,6 +61,11 @@ function openPrefsModal() {
 
 function closePrefsModal() {
   closeWindowPrefsModal();
+}
+
+function onThemeChange(ev: Event) {
+  const next = (ev.target as HTMLSelectElement).value as ThemePreference;
+  void setPreference(next);
 }
 
 async function onToggleMaximize() {
@@ -186,7 +205,50 @@ function onClose() {
             <h3 class="text-lg font-semibold text-zinc-900 dark:text-neutral-100">
               {{ selectedPrefsLabel }}
             </h3>
-            <p class="mt-3 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-neutral-300">
+            <div
+              v-if="selectedPrefsMenu === 'general'"
+              class="mt-5 max-w-2xl space-y-5 text-sm text-zinc-700 dark:text-neutral-300"
+            >
+              <div>
+                <label
+                  class="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400"
+                  for="prefs-theme-mode"
+                >
+                  {{ t("windowPrefs.general.themeLabel") }}
+                </label>
+                <select
+                  id="prefs-theme-mode"
+                  :value="preference"
+                  class="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                  @change="onThemeChange"
+                >
+                  <option value="system">{{ t("theme.system") }}</option>
+                  <option value="light">{{ t("theme.light") }}</option>
+                  <option value="dark">{{ t("theme.dark") }}</option>
+                </select>
+                <p class="mt-2 text-xs text-zinc-500 dark:text-neutral-400">
+                  {{ t("windowPrefs.general.themeHint") }}
+                </p>
+              </div>
+
+              <div class="rounded-md border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-white/5">
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
+                  {{ t("windowPrefs.general.shortcutsTitle") }}
+                </p>
+                <p class="mt-2 text-xs text-zinc-600 dark:text-neutral-300">
+                  {{ t("windowPrefs.general.shortcutsOpenPrefs") }}
+                </p>
+              </div>
+
+              <div>
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
+                  {{ t("windowPrefs.general.versionLabel") }}
+                </p>
+                <p class="mt-2 font-mono text-sm text-zinc-800 dark:text-neutral-200">{{ appVersion }}</p>
+              </div>
+            </div>
+
+            <p v-else class="mt-3 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-neutral-300">
               {{ t(`windowPrefs.content.${selectedPrefsMenu}`) }}
             </p>
           </section>

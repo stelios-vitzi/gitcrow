@@ -84,6 +84,13 @@
     "open": "Open preferences",
     "title": "Preferences",
     "close": "Close",
+    "general": {
+      "themeLabel": "Theme mode",
+      "themeHint": "Choose how the app theme should be resolved.",
+      "shortcutsTitle": "Shortcuts",
+      "shortcutsOpenPrefs": "Open preferences: Ctrl/Cmd + ,",
+      "versionLabel": "Application version"
+    },
     "menu": {
       "general": "General",
       "appearance": "Appearance",
