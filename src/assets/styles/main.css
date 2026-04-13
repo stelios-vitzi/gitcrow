@@ -89,6 +89,21 @@ body,
   -webkit-app-region: no-drag;
 }
 
+/* Titlebar controls must stay above the drag strip for hit-testing (frameless Windows / WebView2). */
+.titlebar-interactive {
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
+  position: relative;
+  z-index: 50;
+}
+
+/* Draggable empty strip between menu and window controls — keep below interactive column. */
+.titlebar-drag-zone {
+  -webkit-app-region: drag;
+  position: relative;
+  z-index: 10;
+}
+
 .gk-toolbar-btn {
   @apply inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/80 dark:text-neutral-300 dark:hover:bg-white/10;
 }

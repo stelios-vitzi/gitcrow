@@ -1,6 +1,7 @@
 mod commands;
 mod db;
 mod git;
+mod user_identity;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -35,6 +36,10 @@ pub fn run() {
             commands::health_check,
             commands::get_app_meta,
             commands::set_app_meta,
+            commands::get_user_profile,
+            commands::set_user_profile,
+            commands::get_git_accounts,
+            commands::set_git_accounts,
             commands::quit_app,
             commands::git_cmds::git_get_current_repo,
             commands::git_cmds::git_open_repo,
@@ -62,6 +67,8 @@ pub fn run() {
             commands::git_cmds::git_checkout_remote_track,
             commands::git_cmds::git_merge_commit,
             commands::git_cmds::git_cherry_pick,
+            commands::git_cmds::git_suggest_ssh_url,
+            commands::git_cmds::git_resolve_commit_identity,
             commands::git_cmds::git_rebase_onto,
             commands::git_cmds::git_fetch,
             commands::git_cmds::git_pull,

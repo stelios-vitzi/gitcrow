@@ -1,8 +1,66 @@
 pub mod git_cmds;
 
 use crate::db;
+use crate::user_identity;
 use crate::AppState;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserProfile {
+    pub name: String,
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHostAccount {
+    pub id: String,
+    pub provider: String,
+    pub host: String,
+    pub username: String,
+    pub email: Option<String>,
+}
+
+#[tauri::command]
+pub fn get_user_profile(state: State<AppState>) -> Result<UserProfile, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let name = db::get_meta(&conn, user_identity::META_USER_NAME)
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    let email = db::get_meta(&conn, user_identity::META_USER_EMAIL)
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    Ok(UserProfile { name, email })
+}
+
+#[tauri::command]
+pub fn set_user_profile(state: State<AppState>, profile: UserProfile) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::set_meta(&conn, user_identity::META_USER_NAME, &profile.name).map_err(|e| e.to_string())?;
+    db::set_meta(&conn, user_identity::META_USER_EMAIL, &profile.email).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_git_accounts(state: State<AppState>) -> Result<Vec<GitHostAccount>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let raw = db::get_meta(&conn, user_identity::META_GIT_ACCOUNTS).map_err(|e| e.to_string())?;
+    match raw {
+        None => Ok(Vec::new()),
+        Some(s) if s.trim().is_empty() => Ok(Vec::new()),
+        Some(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),
+    }
+}
+
+#[tauri::command]
+pub fn set_git_accounts(state: State<AppState>, accounts: Vec<GitHostAccount>) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(&accounts).map_err(|e| e.to_string())?;
+    db::set_meta(&conn, user_identity::META_GIT_ACCOUNTS, &json).map_err(|e| e.to_string())?;
+    Ok(())
+}
 
 #[tauri::command]
 pub fn get_app_version() -> String {

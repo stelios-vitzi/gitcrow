@@ -1,7 +1,9 @@
 use crate::db;
 use crate::git;
+use crate::user_identity;
 use crate::AppState;
 use git2::Repository;
+use rusqlite::Connection;
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, State};
@@ -19,6 +21,22 @@ where
     };
     let repo = git::open_repo(&path_buf)?;
     f(&repo)
+}
+
+fn with_repo_conn<T, F>(state: &AppState, f: F) -> Result<T, String>
+where
+    F: FnOnce(&Repository, &Connection) -> Result<T, String>,
+{
+    let path_buf: PathBuf = {
+        let guard = state.current_repo.lock().map_err(|e| e.to_string())?;
+        guard
+            .as_ref()
+            .ok_or_else(|| "No repository open".to_string())?
+            .clone()
+    };
+    let repo = git::open_repo(&path_buf)?;
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    f(&repo, &conn)
 }
 
 fn set_current(state: &AppState, path: PathBuf) -> Result<(), String> {
@@ -98,7 +116,7 @@ pub fn git_commit(
     subject: String,
     body: Option<String>,
 ) -> Result<String, String> {
-    with_repo(&state, |repo| git::commit(repo, subject, body))
+    with_repo_conn(&state, |repo, conn| git::commit(repo, subject, body, conn))
 }
 
 #[tauri::command]
@@ -196,12 +214,24 @@ pub fn git_checkout_remote_track(state: State<AppState>, remote_branch_name: Str
 
 #[tauri::command]
 pub fn git_merge_commit(state: State<AppState>, oid: String) -> Result<(), String> {
-    with_repo(&state, |repo| git::merge_commit_into_head(repo, &oid))
+    with_repo_conn(&state, |repo, conn| git::merge_commit_into_head(repo, &oid, conn))
 }
 
 #[tauri::command]
 pub fn git_cherry_pick(state: State<AppState>, oid: String) -> Result<(), String> {
-    with_repo(&state, |repo| git::cherry_pick_commit(repo, &oid))
+    with_repo_conn(&state, |repo, conn| git::cherry_pick_commit(repo, &oid, conn))
+}
+
+#[tauri::command]
+pub fn git_suggest_ssh_url(url: String) -> Option<String> {
+    user_identity::suggest_ssh_url(&url)
+}
+
+#[tauri::command]
+pub fn git_resolve_commit_identity(
+    state: State<AppState>,
+) -> Result<user_identity::CommitIdentityPreview, String> {
+    with_repo_conn(&state, |repo, conn| user_identity::resolve_commit_identity(conn, repo))
 }
 
 #[tauri::command]

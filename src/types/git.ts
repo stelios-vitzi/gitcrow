@@ -64,3 +64,12 @@ export interface FilePreview {
   text: string;
   source: string;
 }
+
+/** How the next commit author line will be resolved (matches `origin` host to hosted accounts). */
+export interface CommitIdentityPreview {
+  name: string;
+  email: string;
+  source: string;
+  originUrl: string | null;
+  matchedAccountHost: string | null;
+}

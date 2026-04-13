@@ -1,8 +1,10 @@
+use crate::user_identity;
 use git2::{
     build::{CheckoutBuilder, RepoBuilder},
     BranchType, CherrypickOptions, Diff, DiffFormat, DiffOptions, FetchOptions, Oid, Repository,
-    Signature, Sort, Status, StatusOptions,
+    Sort, Status, StatusOptions,
 };
+use rusqlite::Connection;
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -226,7 +228,7 @@ pub fn checkout_remote_track(repo: &Repository, remote_branch_name: &str) -> Res
 }
 
 /// Merge `their` commit into the current branch (two-parent merge commit if needed).
-pub fn merge_commit_into_head(repo: &Repository, oid_hex: &str) -> Result<(), String> {
+pub fn merge_commit_into_head(repo: &Repository, oid_hex: &str, conn: &Connection) -> Result<(), String> {
     let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
     let their = repo.find_commit(oid).map_err(|e| e.to_string())?;
     let head = repo.head().map_err(|e| e.to_string())?;
@@ -242,7 +244,7 @@ pub fn merge_commit_into_head(repo: &Repository, oid_hex: &str) -> Result<(), St
     }
     let tree_id = index.write_tree_to(repo).map_err(|e| e.to_string())?;
     let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
-    let sig = Signature::now("Vijigit", "vijigit@localhost").map_err(|e| e.to_string())?;
+    let sig = user_identity::resolve_commit_signature(conn, repo)?;
     let short = oid_hex.trim();
     let short7 = short.chars().take(7).collect::<String>();
     let msg = format!("Merge commit {short7}");
@@ -259,7 +261,7 @@ pub fn merge_commit_into_head(repo: &Repository, oid_hex: &str) -> Result<(), St
 }
 
 /// Cherry-pick a single commit onto the current branch.
-pub fn cherry_pick_commit(repo: &Repository, oid_hex: &str) -> Result<(), String> {
+pub fn cherry_pick_commit(repo: &Repository, oid_hex: &str, conn: &Connection) -> Result<(), String> {
     let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
     let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
     let mut opts = CherrypickOptions::new();
@@ -277,7 +279,7 @@ pub fn cherry_pick_commit(repo: &Repository, oid_hex: &str) -> Result<(), String
     let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
     let head = repo.head().map_err(|e| e.to_string())?;
     let parent = head.peel_to_commit().map_err(|e| e.to_string())?;
-    let sig = Signature::now("Vijigit", "vijigit@localhost").map_err(|e| e.to_string())?;
+    let sig = user_identity::resolve_commit_signature(conn, repo)?;
     let msg = format!(
         "{}",
         commit.message().unwrap_or("cherry-pick").trim()
@@ -681,7 +683,12 @@ pub fn unstage_paths(repo: &Repository, paths: &[String]) -> Result<(), String> 
     Ok(())
 }
 
-pub fn commit(repo: &Repository, subject: String, body: Option<String>) -> Result<String, String> {
+pub fn commit(
+    repo: &Repository,
+    subject: String,
+    body: Option<String>,
+    conn: &Connection,
+) -> Result<String, String> {
     let message = match body {
         Some(b) if !b.trim().is_empty() => format!("{subject}\n\n{b}"),
         _ => subject,
@@ -693,7 +700,7 @@ pub fn commit(repo: &Repository, subject: String, body: Option<String>) -> Resul
     let mut index = repo.index().map_err(|e| e.to_string())?;
     let tree_id = index.write_tree().map_err(|e| e.to_string())?;
     let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
-    let sig = Signature::now("Vijigit", "vijigit@localhost").map_err(|e| e.to_string())?;
+    let sig = user_identity::resolve_commit_signature(conn, repo)?;
 
     let oid = if let Ok(head) = repo.head() {
         let tip = head.peel_to_commit().map_err(|e| e.to_string())?;

@@ -4,6 +4,7 @@ import { clearChangesSelection } from "./changesSelection";
 import type {
   BranchInfo,
   CommitDetails,
+  CommitIdentityPreview,
   FilePreview,
   GitStatusSnapshot,
   GraphCommit,
@@ -42,6 +43,9 @@ export const commitFilePatchText = ref("");
 export const commitTreePreviewPath = ref<string | null>(null);
 export const commitTreePreviewText = ref("");
 export const errorBanner = ref("");
+
+/** Resolved author for the next commit (from prefs + `origin` + repo config). */
+export const commitIdentityPreview = ref<CommitIdentityPreview | null>(null);
 
 const WORKSPACE_SESSION_KEY = "workspace_session_v1";
 
@@ -173,26 +177,43 @@ export async function refresh() {
     graphCommits.value = [];
     branches.value = [];
     unpushedCommitOids.value = [];
+    commitIdentityPreview.value = null;
     clearChangesSelection();
     return;
   }
   try {
-    const [st, tr, gc, br, unp] = await Promise.all([
+    const [st, tr, gc, br, unp, ident] = await Promise.all([
       invoke<GitStatusSnapshot>("git_status"),
       invoke<TreeNode[]>("git_tree"),
       invoke<GraphCommit[]>("git_commit_graph", { limit: 150 }),
       invoke<BranchInfo[]>("git_list_branches"),
       invoke<string[]>("git_unpushed_commits"),
+      invoke<CommitIdentityPreview>("git_resolve_commit_identity"),
     ]);
     status.value = st;
     tree.value = tr;
     graphCommits.value = gc;
     branches.value = br;
     unpushedCommitOids.value = unp;
+    commitIdentityPreview.value = ident;
     summary.value = { path: p, branch: st.branch };
     clearChangesSelection();
   } catch (e) {
     errorBanner.value = String(e);
+    commitIdentityPreview.value = null;
+  }
+}
+
+/** Reload author preview only (e.g. after saving identity in preferences). */
+export async function loadCommitIdentityPreview() {
+  if (!currentPath.value) {
+    commitIdentityPreview.value = null;
+    return;
+  }
+  try {
+    commitIdentityPreview.value = await invoke<CommitIdentityPreview>("git_resolve_commit_identity");
+  } catch {
+    commitIdentityPreview.value = null;
   }
 }
 
@@ -263,6 +284,7 @@ export async function closeTab(tabId: string) {
     tree.value = [];
     graphCommits.value = [];
     branches.value = [];
+    commitIdentityPreview.value = null;
     resetWorkspaceView();
     await persistWorkspaceSession();
     return;

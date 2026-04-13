@@ -9,7 +9,7 @@ import {
   collectVisibleFilePaths,
   flattenChangeTree,
 } from "../../utils/changePathsToTree";
-import { showConfirmDialog } from "../../stores/confirmDialog";
+import { showConfirmDialog } from "../../stores/appModal";
 import {
   anchorIndexStaged,
   anchorIndexWorking,

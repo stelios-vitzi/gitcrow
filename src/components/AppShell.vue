@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Settings } from "lucide-vue-next";
 import { onBeforeUnmount, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { showLeftPanel, userPrefsOpen } from "../stores/shellUi";
+import { openPreferencesModal } from "../stores/appModal";
+import { showLeftPanel } from "../stores/shellUi";
 import { errorBanner, isRepoOpen, refresh, restoreSession } from "../stores/repoWorkspace";
 import { setupRemoteProgressListener } from "../stores/remoteSync";
-import GkConfirmDialog from "./GkConfirmDialog.vue";
+import GkAppModal from "./GkAppModal.vue";
 import GkCloneDialog from "./git/GkCloneDialog.vue";
 import GkRemoteSyncDialog from "./git/GkRemoteSyncDialog.vue";
 import GkRepoWorkspace from "./git/GkRepoWorkspace.vue";
@@ -14,7 +14,6 @@ import GkLeftPanel from "./git/GkLeftPanel.vue";
 import GkMenuBar from "./git/GkMenuBar.vue";
 import GkRepoTabBar from "./git/GkRepoTabBar.vue";
 import GkToolbar from "./git/GkToolbar.vue";
-import UserPreferencesDialog from "./UserPreferencesDialog.vue";
 import WindowCaptionControls from "./WindowCaptionControls.vue";
 
 const { t } = useI18n();
@@ -48,11 +47,19 @@ function onDocumentVisibilityChange() {
   scheduleActivationRefresh();
 }
 
+function onPrefsShortcut(ev: KeyboardEvent) {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === ",") {
+    ev.preventDefault();
+    openPreferencesModal();
+  }
+}
+
 onMounted(async () => {
   await setupRemoteProgressListener();
   await restoreSession();
   window.addEventListener("focus", onWindowFocus);
   document.addEventListener("visibilitychange", onDocumentVisibilityChange);
+  window.addEventListener("keydown", onPrefsShortcut);
 });
 
 onBeforeUnmount(() => {
@@ -61,6 +68,7 @@ onBeforeUnmount(() => {
   }
   window.removeEventListener("focus", onWindowFocus);
   document.removeEventListener("visibilitychange", onDocumentVisibilityChange);
+  window.removeEventListener("keydown", onPrefsShortcut);
 });
 </script>
 
@@ -71,7 +79,7 @@ onBeforeUnmount(() => {
     <header
       class="grid h-10 shrink-0 select-none grid-cols-[auto_minmax(0,1fr)_auto] items-stretch gap-0 border-b border-zinc-200 bg-white dark:border-white/10 dark:bg-[#131313]"
     >
-      <div class="app-no-drag flex min-w-0 items-center gap-2 px-2 pl-3 sm:pl-4">
+      <div class="app-no-drag relative z-20 flex min-w-0 items-center gap-2 px-2 pl-3 sm:pl-4">
         <span
           class="shrink-0 text-[13px] font-semibold tracking-tight text-zinc-900 dark:text-neutral-100"
           >{{ t("app.title") }}</span
@@ -80,25 +88,15 @@ onBeforeUnmount(() => {
       </div>
       <div
         data-tauri-drag-region
-        class="min-h-10 min-w-0"
+        class="titlebar-drag-zone min-h-10 min-w-0"
         @pointerdown.capture="onTitleDragPointerDown"
       />
-      <div class="app-no-drag flex h-full min-w-0 items-stretch justify-end">
-        <button
-          type="button"
-          class="flex shrink-0 items-center px-2 text-zinc-600 transition hover:bg-zinc-200 dark:text-neutral-300 dark:hover:bg-white/10 sm:px-2.5"
-          :title="t('prefs.openAria')"
-          :aria-label="t('prefs.openAria')"
-          @click="userPrefsOpen = true"
-        >
-          <Settings class="h-4 w-4" aria-hidden="true" />
-        </button>
+      <div class="titlebar-interactive app-no-drag flex h-full min-w-0 shrink-0 items-stretch justify-end gap-0">
         <WindowCaptionControls />
       </div>
     </header>
 
-    <UserPreferencesDialog />
-    <GkConfirmDialog />
+    <GkAppModal />
 
     <GkRepoTabBar v-if="isRepoOpen" />
 

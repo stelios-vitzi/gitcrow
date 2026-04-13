@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { nextTick } from "vue";
 import { useI18n } from "vue-i18n";
-import { cloneDialogOpen, focusChangesNav, showLeftPanel } from "../../stores/shellUi";
+import { openPreferencesModal } from "../../stores/appModal";
+import { focusChangesNav, shellModals, showLeftPanel } from "../../stores/shellUi";
 import {
   closeCurrentTab,
   errorBanner,
@@ -47,12 +49,19 @@ async function menuNewTab(ev: Event) {
 
 function menuClone(ev: Event) {
   closeDetails(ev);
-  cloneDialogOpen.value = true;
+  shellModals.clone = true;
 }
 
 async function menuCloseTab(ev: Event) {
   closeDetails(ev);
   await closeCurrentTab();
+}
+
+function menuPreferences(ev: Event) {
+  closeDetails(ev);
+  void nextTick(() => {
+    openPreferencesModal();
+  });
 }
 
 async function menuQuit(ev: Event) {
@@ -100,6 +109,10 @@ async function menuRemote(ev: Event, kind: "fetch" | "pull" | "push") {
         <div class="gk-menu-sep" role="separator" />
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuCloseTab($event)">
           {{ t("menu.fileCloseTab") }}
+        </button>
+        <div class="gk-menu-sep" role="separator" />
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuPreferences($event)">
+          {{ t("menu.preferences") }}
         </button>
         <div class="gk-menu-sep" role="separator" />
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuQuit($event)">

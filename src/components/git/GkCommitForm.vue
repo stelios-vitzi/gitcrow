@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { submitCommit } from "../../stores/repoWorkspace";
+import GkCommitAuthorBar from "./GkCommitAuthorBar.vue";
 
 const { t } = useI18n();
 
@@ -27,6 +28,7 @@ async function onCommit() {
     class="shrink-0 border-t border-zinc-200/90 bg-zinc-50 px-2.5 py-2 dark:border-white/10 dark:bg-[#1a1f2a]"
   >
     <div class="flex flex-col gap-1.5">
+      <GkCommitAuthorBar />
       <input
         id="gk-commit-subject"
         v-model="subject"

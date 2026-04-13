@@ -13,7 +13,7 @@ import {
   workingTreePathList,
   workingTreeRows as buildWorkingRows,
 } from "../../stores/changesSelection";
-import { showConfirmDialog } from "../../stores/confirmDialog";
+import { showConfirmDialog } from "../../stores/appModal";
 import {
   deleteUntrackedPath,
   discardWorkdirPaths,

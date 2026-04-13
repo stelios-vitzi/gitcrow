@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { cloneDialogOpen } from "../../stores/shellUi";
+import { shellModals } from "../../stores/shellUi";
 import { cloneRepository, errorBanner } from "../../stores/repoWorkspace";
 
 const { t } = useI18n();
@@ -18,7 +19,18 @@ async function pickParent() {
 }
 
 function close() {
-  cloneDialogOpen.value = false;
+  shellModals.clone = false;
+}
+
+async function useSshUrl() {
+  const u = cloneUrl.value.trim();
+  if (!u) return;
+  try {
+    const next = await invoke<string | null>("git_suggest_ssh_url", { url: u });
+    if (next) cloneUrl.value = next;
+  } catch {
+    /* preview */
+  }
 }
 
 async function runClone() {
@@ -40,7 +52,7 @@ async function runClone() {
 <template>
   <Teleport to="body">
     <div
-      v-if="cloneDialogOpen"
+      v-if="shellModals.clone"
       class="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"
@@ -57,12 +69,17 @@ async function runClone() {
           <label class="block text-[11px] font-medium uppercase tracking-wide text-neutral-500">{{
             t("git.cloneUrl")
           }}</label>
-          <input
-            v-model="cloneUrl"
-            type="url"
-            class="input-app w-full"
-            :placeholder="t('git.cloneUrlPlaceholder')"
-          />
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input
+              v-model="cloneUrl"
+              type="url"
+              class="input-app min-w-0 flex-1"
+              :placeholder="t('git.cloneUrlPlaceholder')"
+            />
+            <button type="button" class="btn-secondary shrink-0 text-xs" @click="useSshUrl">
+              {{ t("git.cloneUseSsh") }}
+            </button>
+          </div>
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" class="btn-secondary text-xs" @click="pickParent">
               {{ t("git.clonePickParent") }}
