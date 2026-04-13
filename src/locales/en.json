@@ -32,7 +32,8 @@
     "viewHideStaging": "Hide staging bar",
     "viewShowStaging": "Show staging bar",
     "viewFocusChanges": "Open changes",
-    "repository": "Repository"
+    "repository": "Repository",
+    "repositoryNewBranch": "New branch…"
   },
   "theme": {
     "light": "Light",
@@ -222,7 +223,8 @@
     "bottomWorkspaceTabs": "Bottom workspace",
     "bottomTabFiles": "Files",
     "bottomTabChanges": "Changes",
-    "filesViewToggle": "HEAD files view mode"
+    "filesViewToggle": "HEAD files view mode",
+    "newBranchNoCommits": "Create at least one commit before creating a branch."
   },
   "ctx": {
     "branchNamePrompt": "New branch name",

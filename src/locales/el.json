@@ -32,7 +32,8 @@
     "viewHideStaging": "Απόκρυψη γραμμής staging",
     "viewShowStaging": "Εμφάνιση γραμμής staging",
     "viewFocusChanges": "Άνοιγμα αλλαγών",
-    "repository": "Αποθετήριο"
+    "repository": "Αποθετήριο",
+    "repositoryNewBranch": "Νέος κλάδος…"
   },
   "theme": {
     "light": "Φωτεινό",
@@ -222,7 +223,8 @@
     "bottomWorkspaceTabs": "Κάτω χώρος εργασίας",
     "bottomTabFiles": "Αρχεία",
     "bottomTabChanges": "Αλλαγές",
-    "filesViewToggle": "Τρόπος προβολής αρχείων HEAD"
+    "filesViewToggle": "Τρόπος προβολής αρχείων HEAD",
+    "newBranchNoCommits": "Δημιουργήστε τουλάχιστον ένα commit πριν δημιουργήσετε κλάδο."
   },
   "ctx": {
     "branchNamePrompt": "Όνομα νέου κλάδου",

@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::thread;
 
@@ -107,31 +107,65 @@ pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, String> {
     Ok(locals)
 }
 
+/// Run `git` in the repo working tree (same behavior as the Git CLI). Used for checkouts so the
+/// working directory matches the target branch/commit — libgit2 `checkout_head` + `SAFE` can leave
+/// files on disk that were removed on the branch you switch to (they may show as untracked).
+fn run_git_in_workdir(wd: &Path, args: &[&str]) -> Result<(), String> {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(wd).args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Could not run git (is it installed and on PATH?): {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(format_git_cli_failure(args, &out))
+}
+
+fn format_git_cli_failure(args: &[&str], out: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let detail = if !stderr.is_empty() {
+        stderr
+    } else if !stdout.is_empty() {
+        stdout
+    } else {
+        return format!("git {} failed ({})", args.join(" "), out.status);
+    };
+    format!("git {} failed: {detail}", args.join(" "))
+}
+
 pub fn checkout_local_branch(repo: &Repository, name: &str) -> Result<(), String> {
-    let branch = repo
-        .find_branch(name.trim(), BranchType::Local)
-        .map_err(|e| e.to_string())?;
-    let reference = branch.get();
-    let refname = reference
-        .name()
-        .ok_or_else(|| "Invalid branch reference".to_string())?;
-    repo.set_head(refname).map_err(|e| e.to_string())?;
-    let mut opts = CheckoutBuilder::new();
-    opts.safe();
-    repo.checkout_head(Some(&mut opts)).map_err(|e| e.to_string())?;
-    Ok(())
+    let n = name.trim();
+    if n.is_empty() {
+        return Err("Branch name is empty".to_string());
+    }
+    if repo.find_branch(n, BranchType::Local).is_err() {
+        return Err(format!("No local branch named \"{n}\""));
+    }
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    run_git_in_workdir(wd, &["checkout", n])
 }
 
 /// Check out a specific commit (detached HEAD).
 pub fn checkout_detached(repo: &Repository, oid_hex: &str) -> Result<(), String> {
-    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
-    let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
-    repo.set_head_detached(commit.id())
-        .map_err(|e| e.to_string())?;
-    let mut opts = CheckoutBuilder::new();
-    opts.safe();
-    repo.checkout_head(Some(&mut opts)).map_err(|e| e.to_string())?;
-    Ok(())
+    let oid = oid_hex.trim();
+    if oid.is_empty() {
+        return Err("Commit id is empty".to_string());
+    }
+    Oid::from_str(oid).map_err(|e| e.to_string())?;
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    run_git_in_workdir(wd, &["checkout", "--detach", oid])
 }
 
 /// Create a branch at `oid_hex`. Optionally check it out.
@@ -218,12 +252,10 @@ pub fn checkout_remote_track(repo: &Repository, remote_branch_name: &str) -> Res
         .find_branch(branch_only, BranchType::Local)
         .map_err(|e| e.to_string())?;
     local.set_upstream(Some(full)).map_err(|e| e.to_string())?;
-    repo
-        .set_head(&format!("refs/heads/{branch_only}"))
-        .map_err(|e| e.to_string())?;
-    let mut opts = CheckoutBuilder::new();
-    opts.safe();
-    repo.checkout_head(Some(&mut opts)).map_err(|e| e.to_string())?;
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    run_git_in_workdir(wd, &["checkout", branch_only])?;
     Ok(())
 }
 
@@ -336,6 +368,55 @@ fn parse_git_progress_percent(line: &str) -> Option<u8> {
     last
 }
 
+/// True when `HEAD` is a local branch with no configured upstream (`@{u}`).
+fn push_needs_set_upstream(repo: &Repository) -> Result<bool, String> {
+    let head = match repo.head() {
+        Ok(h) => h,
+        Err(_) => return Ok(false),
+    };
+    if !head.is_branch() {
+        return Ok(false);
+    }
+    let Some(name) = head.shorthand() else {
+        return Ok(false);
+    };
+    let branch = repo
+        .find_branch(name, BranchType::Local)
+        .map_err(|e| e.to_string())?;
+    Ok(branch.upstream().is_err())
+}
+
+/// Remote to use for the first push of the current branch (`branch.<name>.remote`, else `origin`).
+fn push_default_remote_name(repo: &Repository) -> Result<String, String> {
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let name = head
+        .shorthand()
+        .ok_or_else(|| "Could not read current branch".to_string())?;
+    let cfg = repo.config().map_err(|e| e.to_string())?;
+    let key = format!("branch.{name}.remote");
+    match cfg.get_string(&key) {
+        Ok(s) if !s.trim().is_empty() => Ok(s),
+        _ => Ok("origin".to_string()),
+    }
+}
+
+fn build_git_remote_cmd_args(repo: &Repository, op: &str) -> Result<Vec<String>, String> {
+    match op {
+        "fetch" => Ok(vec!["fetch".into(), "--progress".into()]),
+        "pull" => Ok(vec!["pull".into(), "--progress".into()]),
+        "push" => {
+            let mut args = vec!["push".into(), "--progress".into()];
+            if push_needs_set_upstream(repo)? {
+                args.push("--set-upstream".into());
+                args.push(push_default_remote_name(repo)?);
+                args.push("HEAD".into());
+            }
+            Ok(args)
+        }
+        _ => Err("Invalid remote operation".to_string()),
+    }
+}
+
 /// Run fetch/pull/push with `--progress`. Reads **stdout and stderr** concurrently (avoids Windows pipe
 /// deadlocks and captures messages Git writes to stdout, e.g. "Already up to date.").
 /// Calls `on_line` for every line; stderr lines include a parsed percentage when present.
@@ -347,17 +428,12 @@ where
         .workdir()
         .ok_or_else(|| "Bare repository is not supported".to_string())?;
 
-    let args: &[&str] = match op {
-        "fetch" => &["fetch", "--progress"],
-        "pull" => &["pull", "--progress"],
-        "push" => &["push", "--progress"],
-        _ => return Err("Invalid remote operation".to_string()),
-    };
+    let args = build_git_remote_cmd_args(repo, op)?;
 
     let mut cmd = Command::new("git");
     cmd
         .current_dir(wd)
-        .args(args)
+        .args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -415,7 +491,7 @@ where
     }
 
     let msg = if full_log.trim().is_empty() {
-        format!("git {} failed ({status})", args[0])
+        format!("git {} failed ({status})", args.first().map(String::as_str).unwrap_or(op))
     } else {
         full_log.trim_end().to_string()
     };

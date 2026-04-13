@@ -6,7 +6,9 @@ import { focusChangesNav, shellModals, showLeftPanel } from "../../stores/shellU
 import { openWindowPrefsModal } from "../../stores/windowPrefsModal";
 import {
   closeCurrentTab,
+  createBranchAt,
   errorBanner,
+  graphCommits,
   normalizeRepoPath,
   openRepository,
 } from "../../stores/repoWorkspace";
@@ -84,6 +86,25 @@ async function menuRemote(ev: Event, kind: "fetch" | "pull" | "push") {
   closeDetails(ev);
   await runRemoteGitOp(kind);
 }
+
+async function menuNewBranch(ev: Event) {
+  closeDetails(ev);
+  const oid = graphCommits.value[0]?.id;
+  if (!oid) {
+    errorBanner.value = t("gk.newBranchNoCommits");
+    return;
+  }
+  const name = window.prompt(t("ctx.branchNamePrompt"), "");
+  if (name === null) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  errorBanner.value = "";
+  try {
+    await createBranchAt(trimmed, oid, true);
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
 </script>
 
 <template>
@@ -134,6 +155,10 @@ async function menuRemote(ev: Event, kind: "fetch" | "pull" | "push") {
     <details class="gk-menu" @toggle="onMenuToggle">
       <summary class="gk-menu-summary">{{ t("menu.repository") }}</summary>
       <div class="gk-menu-panel" role="menu">
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuNewBranch($event)">
+          {{ t("menu.repositoryNewBranch") }}
+        </button>
+        <div class="gk-menu-sep" role="separator" />
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuRemote($event, 'fetch')">
           {{ t("gk.fetch") }}
         </button>
