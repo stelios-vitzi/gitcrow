@@ -42,10 +42,14 @@ const gitHostMatchState = computed<"idle" | "match" | "mismatch">(() => {
 });
 
 watch(windowPrefsModalOpen, (open) => {
-  if (!open) return;
+  if (!open) {
+    gitReadLoading.value = false;
+    return;
+  }
   selectedPrefsMenu.value = "general";
   void loadAppVersion();
   gitReadLoaded.value = false;
+  gitReadLoading.value = false;
   gitReadError.value = "";
   gitSaveMessage.value = "";
   gitSaveError.value = "";
@@ -55,6 +59,10 @@ watch(selectedPrefsMenu, (next) => {
   if (next !== "git") return;
   void loadGitReadOnlyData();
 });
+
+function selectPrefsTab(menuKey: (typeof prefsMenuKeys)[number]) {
+  selectedPrefsMenu.value = menuKey;
+}
 
 const win = getCurrentWindow();
 
@@ -110,11 +118,11 @@ async function loadGitReadOnlyData() {
   gitReadError.value = "";
   try {
     await loadUserProfile();
-    gitReadLoaded.value = true;
   } catch (e) {
     gitReadError.value = String(e);
   } finally {
     gitReadLoading.value = false;
+    gitReadLoaded.value = true;
   }
 }
 
@@ -273,7 +281,7 @@ function onClose() {
                   ? 'bg-zinc-200 text-zinc-900 dark:bg-white/15 dark:text-neutral-100'
                   : 'text-zinc-700 hover:bg-zinc-200/75 dark:text-neutral-300 dark:hover:bg-white/10'
               "
-              @click="selectedPrefsMenu = menuKey"
+              @click.stop="selectPrefsTab(menuKey)"
             >
               {{ t(`windowPrefs.menu.${menuKey}`) }}
             </button>
