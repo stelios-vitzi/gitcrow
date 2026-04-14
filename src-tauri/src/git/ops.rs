@@ -61,6 +61,60 @@ pub struct BranchInfo {
     pub is_remote: bool,
 }
 
+pub fn list_tags(repo: &Repository) -> Result<Vec<String>, String> {
+    let names = repo.tag_names(None).map_err(|e| e.to_string())?;
+    let mut out = names
+        .iter()
+        .flatten()
+        .map(|s| s.to_string())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+pub fn list_stashes(repo: &Repository) -> Result<Vec<String>, String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let mut cmd = Command::new("git");
+    cmd.current_dir(wd).args(["stash", "list", "--pretty=%gd %s"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Could not run git stash list: {e}"))?;
+    if !out.status.success() {
+        return Err(format_git_cli_failure(&["stash", "list"], &out));
+    }
+    let mut rows = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>();
+    rows.sort();
+    Ok(rows)
+}
+
+pub fn list_submodules(repo: &Repository) -> Result<Vec<String>, String> {
+    let mut out = repo
+        .submodules()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|s| s.path().to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
 /// Local and remote branch names (locals first, then remotes; each group sorted by name only so
 /// order stays stable when `HEAD` changes).
 pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, String> {

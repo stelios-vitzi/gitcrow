@@ -178,6 +178,21 @@ pub fn git_list_branches(state: State<AppState>) -> Result<Vec<git::BranchInfo>,
 }
 
 #[tauri::command]
+pub fn git_list_tags(state: State<AppState>) -> Result<Vec<String>, String> {
+    with_repo(&state, |repo| git::list_tags(repo))
+}
+
+#[tauri::command]
+pub fn git_list_stashes(state: State<AppState>) -> Result<Vec<String>, String> {
+    with_repo(&state, |repo| git::list_stashes(repo))
+}
+
+#[tauri::command]
+pub fn git_list_submodules(state: State<AppState>) -> Result<Vec<String>, String> {
+    with_repo(&state, |repo| git::list_submodules(repo))
+}
+
+#[tauri::command]
 pub fn git_checkout_local_branch(state: State<AppState>, name: String) -> Result<(), String> {
     with_repo(&state, |repo| git::checkout_local_branch(repo, &name))
 }

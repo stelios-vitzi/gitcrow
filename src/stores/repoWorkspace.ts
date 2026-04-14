@@ -27,6 +27,9 @@ export const status = ref<GitStatusSnapshot | null>(null);
 export const tree = ref<TreeNode[]>([]);
 export const graphCommits = ref<GraphCommit[]>([]);
 export const branches = ref<BranchInfo[]>([]);
+export const tags = ref<string[]>([]);
+export const stashes = ref<string[]>([]);
+export const submodules = ref<string[]>([]);
 export const recentRepos = ref<string[]>([]);
 /** Full OIDs of commits in `@{u}..HEAD` (local, not pushed). Empty if no upstream. */
 export const unpushedCommitOids = ref<string[]>([]);
@@ -194,6 +197,9 @@ export async function refresh() {
     tree.value = [];
     graphCommits.value = [];
     branches.value = [];
+    tags.value = [];
+    stashes.value = [];
+    submodules.value = [];
     unpushedCommitOids.value = [];
     commitIdentityPreview.value = null;
     clearChangesSelection();
@@ -201,11 +207,14 @@ export async function refresh() {
     return;
   }
   try {
-    const [st, tr, gc, br, unp, ident] = await Promise.all([
+    const [st, tr, gc, br, tg, sh, sm, unp, ident] = await Promise.all([
       invoke<GitStatusSnapshot>("git_status"),
       invoke<TreeNode[]>("git_tree"),
       invoke<GraphCommit[]>("git_commit_graph", { limit: 150 }),
       invoke<BranchInfo[]>("git_list_branches"),
+      invoke<string[]>("git_list_tags"),
+      invoke<string[]>("git_list_stashes"),
+      invoke<string[]>("git_list_submodules"),
       invoke<string[]>("git_unpushed_commits"),
       invoke<CommitIdentityPreview>("git_resolve_commit_identity"),
     ]);
@@ -213,6 +222,9 @@ export async function refresh() {
     tree.value = tr;
     graphCommits.value = gc;
     branches.value = br;
+    tags.value = tg;
+    stashes.value = sh;
+    submodules.value = sm;
     unpushedCommitOids.value = unp;
     commitIdentityPreview.value = ident;
     summary.value = { path: p, branch: st.branch };

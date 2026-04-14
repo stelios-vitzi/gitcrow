@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Cloud, GitBranch } from "lucide-vue-next";
+import { ChevronDown, ChevronRight, Cloud, GitBranch } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { sanitizeBranchName } from "../../git/branchName";
@@ -13,7 +13,10 @@ import {
   errorBanner,
   hasLocalChanges,
   renameLocalBranch,
+  stashes,
   status,
+  submodules,
+  tags,
 } from "../../stores/repoWorkspace";
 import GkContextMenu from "./GkContextMenu.vue";
 
@@ -53,8 +56,20 @@ const ctxBranchName = ref<string | null>(null);
 const ctxIsRemote = ref(false);
 const ctxIsHead = ref(false);
 
+const localBranchesOpen = ref<boolean | null>(null);
+const remoteBranchesOpen = ref<boolean | null>(null);
+const tagsOpen = ref<boolean | null>(null);
+const stashesOpen = ref<boolean | null>(null);
+const submodulesOpen = ref<boolean | null>(null);
+
 const localBranches = computed(() => branches.value.filter((b) => !b.is_remote));
-const remoteBranches = computed(() => branches.value.filter((b) => b.is_remote));
+const remoteBranches = computed(() =>
+  branches.value.filter((b) => b.is_remote && !/^[^/]+\/HEAD$/i.test(b.name)),
+);
+
+function sectionIsOpen(state: boolean | null, hasContent: boolean): boolean {
+  return state == null ? hasContent : state;
+}
 
 async function checkoutBranch(name: string, isRemote: boolean) {
   if (busyCheckout.value) return;
@@ -204,73 +219,157 @@ async function onCtxSelect(id: string) {
       </div>
     </div>
 
-    <div class="min-h-0 flex-1 overflow-y-auto px-2 py-3">
-      <p class="mb-1.5 px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500">
-        {{ t("gk.localBranches") }}
-      </p>
-      <ul class="space-y-0.5">
-        <li v-for="b in localBranches" :key="'l-' + b.name">
-          <button
-            type="button"
-            class="flex w-full select-none items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] transition-colors"
-            :disabled="busyCheckout"
-            :class="[
-              b.is_head
-                ? 'bg-emerald-500/15 font-medium text-emerald-800 dark:text-emerald-200'
-                : 'text-zinc-800 hover:bg-zinc-200/80 dark:text-neutral-200 dark:hover:bg-white/5',
-              isBranchSelected(b.name, false)
-                ? 'ring-1 ring-inset ring-violet-400/70 ring-offset-0 dark:ring-violet-400/50'
-                : '',
-            ]"
-            :aria-selected="isBranchSelected(b.name, false)"
-            @click="selectBranch(b.name, false)"
-            @dblclick="onBranchDoubleClick(b.name, false)"
-            @contextmenu.prevent.stop="openBranchContext($event, b.name, false, b.is_head)"
-          >
-            <GitBranch
-              class="h-3.5 w-3.5 shrink-0 opacity-90"
-              :class="b.is_head ? 'text-emerald-600 dark:text-emerald-400' : 'text-violet-500/90 dark:text-violet-400/90'"
-              aria-hidden="true"
-            />
-            <span class="min-w-0 flex-1 truncate">{{ b.name }}</span>
-            <span v-if="b.is_head" class="shrink-0 text-[9px] text-emerald-600 dark:text-emerald-400">{{
-              t("gk.currentBranch")
-            }}</span>
-          </button>
-        </li>
-        <li v-if="!localBranches.length" class="px-2 py-4 text-[11px] text-neutral-500">
-          {{ t("gk.noBranches") }}
-        </li>
-      </ul>
+    <div class="min-h-0 flex-1 overflow-y-auto px-2 py-3 text-[11px]">
+      <details
+        class="group"
+        :open="sectionIsOpen(localBranchesOpen, localBranches.length > 0)"
+        @toggle="localBranchesOpen = ($event.currentTarget as HTMLDetailsElement).open"
+      >
+        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+          <ChevronDown
+            v-if="sectionIsOpen(localBranchesOpen, localBranches.length > 0)"
+            class="h-3 w-3 shrink-0"
+          />
+          <ChevronRight v-else class="h-3 w-3 shrink-0" />
+          <span>{{ t("gk.localBranches") }}</span>
+          <span class="ml-auto text-[9px] normal-case opacity-80">({{ localBranches.length }})</span>
+        </summary>
+        <ul class="space-y-0.5">
+          <li v-for="b in localBranches" :key="'l-' + b.name">
+            <button
+              type="button"
+              class="flex w-full select-none items-center gap-1.5 rounded-md px-1.5 py-1 text-left transition-colors"
+              :disabled="busyCheckout"
+              :class="[
+                b.is_head
+                  ? 'bg-emerald-500/15 font-medium text-emerald-800 dark:text-emerald-200'
+                  : 'text-zinc-800 hover:bg-zinc-200/80 dark:text-neutral-200 dark:hover:bg-white/5',
+                isBranchSelected(b.name, false)
+                  ? 'ring-1 ring-inset ring-violet-400/70 ring-offset-0 dark:ring-violet-400/50'
+                  : '',
+              ]"
+              :aria-selected="isBranchSelected(b.name, false)"
+              @click="selectBranch(b.name, false)"
+              @dblclick="onBranchDoubleClick(b.name, false)"
+              @contextmenu.prevent.stop="openBranchContext($event, b.name, false, b.is_head)"
+            >
+              <GitBranch
+                class="h-3.5 w-3.5 shrink-0 opacity-90"
+                :class="b.is_head ? 'text-emerald-600 dark:text-emerald-400' : 'text-violet-500/90 dark:text-violet-400/90'"
+                aria-hidden="true"
+              />
+              <span class="min-w-0 flex-1 truncate">{{ b.name }}</span>
+              <span v-if="b.is_head" class="shrink-0 text-[9px] text-emerald-600 dark:text-emerald-400">{{
+                t("gk.currentBranch")
+              }}</span>
+            </button>
+          </li>
+          <li v-if="!localBranches.length" class="px-2 py-2 text-neutral-500">
+            {{ t("gk.noBranches") }}
+          </li>
+        </ul>
+      </details>
 
-      <p class="mb-1.5 mt-4 px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500">
-        {{ t("gk.remoteBranches") }}
-      </p>
-      <ul class="space-y-0.5">
-        <li v-for="b in remoteBranches" :key="'r-' + b.name">
-          <button
-            type="button"
-            class="flex w-full select-none items-center gap-1.5 truncate rounded-md px-1.5 py-1 text-left text-[11px] text-neutral-500 hover:bg-white/5"
-            :disabled="busyCheckout"
-            :class="
-              isBranchSelected(b.name, true)
-                ? 'ring-1 ring-inset ring-violet-400/70 ring-offset-0 dark:text-neutral-200 dark:ring-violet-400/50'
-                : ''
-            "
-            :title="t('ctx.branch.checkoutTrack')"
-            :aria-selected="isBranchSelected(b.name, true)"
-            @click="selectBranch(b.name, true)"
-            @dblclick="onBranchDoubleClick(b.name, true)"
-            @contextmenu.prevent.stop="openBranchContext($event, b.name, true, false)"
-          >
-            <Cloud class="h-3.5 w-3.5 shrink-0 text-sky-500/70 dark:text-sky-400/70" aria-hidden="true" />
-            <span class="min-w-0 truncate">{{ b.name }}</span>
-          </button>
-        </li>
-        <li v-if="!remoteBranches.length" class="px-2 py-2 text-[11px] text-neutral-600">
-          {{ t("gk.noRemoteBranches") }}
-        </li>
-      </ul>
+      <details
+        class="group mt-3"
+        :open="sectionIsOpen(remoteBranchesOpen, remoteBranches.length > 0)"
+        @toggle="remoteBranchesOpen = ($event.currentTarget as HTMLDetailsElement).open"
+      >
+        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+          <ChevronDown
+            v-if="sectionIsOpen(remoteBranchesOpen, remoteBranches.length > 0)"
+            class="h-3 w-3 shrink-0"
+          />
+          <ChevronRight v-else class="h-3 w-3 shrink-0" />
+          <span>{{ t("gk.remoteBranches") }}</span>
+          <span class="ml-auto text-[9px] normal-case opacity-80">({{ remoteBranches.length }})</span>
+        </summary>
+        <ul class="space-y-0.5">
+          <li v-for="b in remoteBranches" :key="'r-' + b.name">
+            <button
+              type="button"
+              class="flex w-full select-none items-center gap-1.5 truncate rounded-md px-1.5 py-1 text-left text-neutral-500 hover:bg-white/5"
+              :disabled="busyCheckout"
+              :class="
+                isBranchSelected(b.name, true)
+                  ? 'ring-1 ring-inset ring-violet-400/70 ring-offset-0 dark:text-neutral-200 dark:ring-violet-400/50'
+                  : ''
+              "
+              :title="t('ctx.branch.checkoutTrack')"
+              :aria-selected="isBranchSelected(b.name, true)"
+              @click="selectBranch(b.name, true)"
+              @dblclick="onBranchDoubleClick(b.name, true)"
+              @contextmenu.prevent.stop="openBranchContext($event, b.name, true, false)"
+            >
+              <Cloud class="h-3.5 w-3.5 shrink-0 text-sky-500/70 dark:text-sky-400/70" aria-hidden="true" />
+              <span class="min-w-0 truncate">{{ b.name }}</span>
+            </button>
+          </li>
+          <li v-if="!remoteBranches.length" class="px-2 py-2 text-neutral-600">
+            {{ t("gk.noRemoteBranches") }}
+          </li>
+        </ul>
+      </details>
+
+      <details
+        class="group mt-3"
+        :open="sectionIsOpen(tagsOpen, tags.length > 0)"
+        @toggle="tagsOpen = ($event.currentTarget as HTMLDetailsElement).open"
+      >
+        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+          <ChevronDown v-if="sectionIsOpen(tagsOpen, tags.length > 0)" class="h-3 w-3 shrink-0" />
+          <ChevronRight v-else class="h-3 w-3 shrink-0" />
+          <span>{{ t("gk.tags") }}</span>
+          <span class="ml-auto text-[9px] normal-case opacity-80">({{ tags.length }})</span>
+        </summary>
+        <ul class="space-y-0.5">
+          <li v-for="tg in tags" :key="'t-' + tg" class="rounded px-2 py-1 text-neutral-700 dark:text-neutral-300">
+            {{ tg }}
+          </li>
+          <li v-if="!tags.length" class="px-2 py-2 text-neutral-500">{{ t("git.sectionEmpty") }}</li>
+        </ul>
+      </details>
+
+      <details
+        class="group mt-3"
+        :open="sectionIsOpen(stashesOpen, stashes.length > 0)"
+        @toggle="stashesOpen = ($event.currentTarget as HTMLDetailsElement).open"
+      >
+        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+          <ChevronDown v-if="sectionIsOpen(stashesOpen, stashes.length > 0)" class="h-3 w-3 shrink-0" />
+          <ChevronRight v-else class="h-3 w-3 shrink-0" />
+          <span>{{ t("gk.stashes") }}</span>
+          <span class="ml-auto text-[9px] normal-case opacity-80">({{ stashes.length }})</span>
+        </summary>
+        <ul class="space-y-0.5">
+          <li v-for="s in stashes" :key="'s-' + s" class="rounded px-2 py-1 text-neutral-700 dark:text-neutral-300">
+            {{ s }}
+          </li>
+          <li v-if="!stashes.length" class="px-2 py-2 text-neutral-500">{{ t("git.sectionEmpty") }}</li>
+        </ul>
+      </details>
+
+      <details
+        class="group mt-3"
+        :open="sectionIsOpen(submodulesOpen, submodules.length > 0)"
+        @toggle="submodulesOpen = ($event.currentTarget as HTMLDetailsElement).open"
+      >
+        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+          <ChevronDown
+            v-if="sectionIsOpen(submodulesOpen, submodules.length > 0)"
+            class="h-3 w-3 shrink-0"
+          />
+          <ChevronRight v-else class="h-3 w-3 shrink-0" />
+          <span>{{ t("gk.submodules") }}</span>
+          <span class="ml-auto text-[9px] normal-case opacity-80">({{ submodules.length }})</span>
+        </summary>
+        <ul class="space-y-0.5">
+          <li v-for="sm in submodules" :key="'sm-' + sm" class="rounded px-2 py-1 text-neutral-700 dark:text-neutral-300">
+            {{ sm }}
+          </li>
+          <li v-if="!submodules.length" class="px-2 py-2 text-neutral-500">{{ t("git.sectionEmpty") }}</li>
+        </ul>
+      </details>
     </div>
     <GkContextMenu
       :open="ctxOpen"
