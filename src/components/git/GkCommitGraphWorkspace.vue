@@ -313,7 +313,7 @@ function onTreeColsResizeStart(ev: PointerEvent) {
 </script>
 
 <template>
-  <section class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-[#14171e]">
+  <section class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-white dark:bg-[#14171e]">
     <div class="flex min-h-0 flex-1 flex-col">
       <header
         class="flex h-9 shrink-0 items-center justify-between border-b border-zinc-200 px-3 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:border-white/10 dark:text-neutral-500"
@@ -344,8 +344,8 @@ function onTreeColsResizeStart(ev: PointerEvent) {
       @click="detailsDrawerOpen = false"
     />
     <div
-      class="absolute inset-y-0 right-0 z-30 flex min-h-0 w-[min(86%,980px)] min-w-[460px] flex-col border-l border-zinc-200 bg-zinc-50 shadow-2xl transition-transform dark:border-white/10 dark:bg-[#1a1f2a]"
-      :class="detailsDrawerOpen ? 'translate-x-0' : 'translate-x-full'"
+      class="absolute inset-y-0 right-0 z-30 flex min-h-0 w-[min(86%,980px)] min-w-[460px] flex-col border-l border-zinc-200 bg-zinc-50 shadow-2xl transition-transform duration-200 ease-out dark:border-white/10 dark:bg-[#1a1f2a]"
+      :class="detailsDrawerOpen ? 'translate-x-0' : 'pointer-events-none translate-x-full'"
     >
       <div
         class="flex h-9 shrink-0 items-center gap-1 border-b border-zinc-200 px-2 dark:border-white/10"
