@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { FolderTree, List } from "lucide-vue-next";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { changesSelStaged, changesSelWorking } from "../../stores/changesSelection";
+import { layoutPrefs, setLayoutPref } from "../../stores/layoutPrefs";
 import { changesViewMode } from "../../stores/shellUi";
 import { stagePaths, status, unstagePaths } from "../../stores/repoWorkspace";
 import { buildChangeTree, flattenChangesForSection } from "../../utils/changePathsToTree";
@@ -40,6 +41,45 @@ async function bulkUnstageStaged() {
   const paths = [...changesSelStaged.value];
   if (paths.length === 0) return;
   await unstagePaths(paths);
+}
+
+const splitColsActive = ref(false);
+const splitRowsActive = ref(false);
+
+function onInspectorResizeStart(ev: PointerEvent) {
+  ev.preventDefault();
+  splitColsActive.value = true;
+  const onMove = (moveEv: PointerEvent) => {
+    const w = window.innerWidth - moveEv.clientX;
+    setLayoutPref("localInspectorWidth", Math.round(Math.min(900, Math.max(320, w))));
+  };
+  const onUp = () => {
+    splitColsActive.value = false;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+
+function onRowsResizeStart(ev: PointerEvent) {
+  ev.preventDefault();
+  splitRowsActive.value = true;
+  const host = (ev.currentTarget as HTMLElement).closest("[data-local-split-host]") as HTMLElement | null;
+  if (!host) return;
+  const onMove = (moveEv: PointerEvent) => {
+    const r = host.getBoundingClientRect();
+    if (r.height <= 0) return;
+    const pct = ((moveEv.clientY - r.top) / r.height) * 100;
+    setLayoutPref("localTopPanePct", Math.round(Math.min(75, Math.max(25, pct))));
+  };
+  const onUp = () => {
+    splitRowsActive.value = false;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
 }
 </script>
 
@@ -87,17 +127,25 @@ async function bulkUnstageStaged() {
         </div>
       </header>
 
-      <div class="flex min-h-0 flex-1 flex-col divide-y divide-zinc-200 dark:divide-white/10">
+      <div class="flex min-h-0 flex-1 flex-col" data-local-split-host>
         <template v-if="changesViewMode === 'list'">
-          <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div class="flex min-h-0 min-w-0 flex-col" :style="{ height: `${layoutPrefs.localTopPanePct}%` }">
             <GkChangeFileList variant="working" density="panel" />
           </div>
+          <div
+            class="h-1 shrink-0 cursor-row-resize bg-transparent transition-colors hover:bg-violet-500/30"
+            :class="splitRowsActive ? 'bg-violet-500/40' : ''"
+            @pointerdown="onRowsResizeStart"
+          />
           <div class="flex min-h-0 min-w-0 flex-1 flex-col">
             <GkChangeFileList variant="staged" density="panel" />
           </div>
         </template>
         <template v-else>
-          <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div
+            class="flex min-h-0 min-w-0 flex-col overflow-hidden"
+            :style="{ height: `${layoutPrefs.localTopPanePct}%` }"
+          >
             <div
               class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-1 border-b border-zinc-200 px-2 py-1 dark:border-white/10"
             >
@@ -125,6 +173,11 @@ async function bulkUnstageStaged() {
               <p v-else class="py-2 text-center text-[10px] text-neutral-500">{{ t("git.sectionEmpty") }}</p>
             </div>
           </div>
+          <div
+            class="h-1 shrink-0 cursor-row-resize bg-transparent transition-colors hover:bg-violet-500/30"
+            :class="splitRowsActive ? 'bg-violet-500/40' : ''"
+            @pointerdown="onRowsResizeStart"
+          />
           <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <div
               class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-1 border-b border-zinc-200 px-2 py-1 dark:border-white/10"
@@ -158,7 +211,14 @@ async function bulkUnstageStaged() {
     </div>
 
     <div
-      class="flex min-h-0 w-[min(100%,640px)] shrink-0 flex-col border-l border-zinc-200 bg-zinc-50 dark:border-white/10 dark:bg-[#1a1f2a]"
+      class="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-violet-500/30"
+      :class="splitColsActive ? 'bg-violet-500/40' : ''"
+      @pointerdown="onInspectorResizeStart"
+    />
+
+    <div
+      class="flex min-h-0 shrink-0 flex-col border-l border-zinc-200 bg-zinc-50 dark:border-white/10 dark:bg-[#1a1f2a]"
+      :style="{ width: `${layoutPrefs.localInspectorWidth}px`, maxWidth: '100%' }"
     >
       <GkInspector class="min-h-0 flex-1 !w-full max-w-none" />
       <GkCommitForm />

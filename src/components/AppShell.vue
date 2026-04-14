@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { openPreferencesModal } from "../stores/appModal";
+import {
+  applySavedWindowSize,
+  layoutPrefs,
+  loadLayoutPrefs,
+  setLayoutPref,
+  startWindowSizeTracking,
+} from "../stores/layoutPrefs";
 import { showLeftPanel } from "../stores/shellUi";
 import { errorBanner, isRepoOpen, refresh, restoreSession } from "../stores/repoWorkspace";
 import { setupRemoteProgressListener } from "../stores/remoteSync";
@@ -21,6 +28,7 @@ const { t } = useI18n();
 /** Clicking the drag strip focuses the WebView and fires `window` `focus`, which used to run a full git `refresh()` and blocked native drag from starting. */
 let suppressActivationRefreshUntil = 0;
 let activationRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+const leftResizeActive = ref(false);
 
 function onTitleDragPointerDown() {
   suppressActivationRefreshUntil = performance.now() + 900;
@@ -54,7 +62,26 @@ function onPrefsShortcut(ev: KeyboardEvent) {
   }
 }
 
+function onLeftResizeStart(ev: PointerEvent) {
+  if (!showLeftPanel.value) return;
+  ev.preventDefault();
+  leftResizeActive.value = true;
+  const onMove = (moveEv: PointerEvent) => {
+    setLayoutPref("leftPanelWidth", Math.min(520, Math.max(220, Math.round(moveEv.clientX))));
+  };
+  const onUp = () => {
+    leftResizeActive.value = false;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+
 onMounted(async () => {
+  await loadLayoutPrefs();
+  await applySavedWindowSize();
+  startWindowSizeTracking();
   await setupRemoteProgressListener();
   await restoreSession();
   window.addEventListener("focus", onWindowFocus);
@@ -112,7 +139,16 @@ onBeforeUnmount(() => {
     <div v-else class="flex min-h-0 flex-1 flex-col">
       <GkToolbar />
       <div class="flex min-h-0 flex-1">
-        <GkLeftPanel v-if="showLeftPanel" />
+        <GkLeftPanel
+          v-if="showLeftPanel"
+          :style="{ width: layoutPrefs.leftPanelWidth + 'px' }"
+        />
+        <div
+          v-if="showLeftPanel"
+          class="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-violet-500/30"
+          :class="leftResizeActive ? 'bg-violet-500/40' : ''"
+          @pointerdown="onLeftResizeStart"
+        />
         <GkRepoWorkspace class="min-h-0 min-w-0 flex-1" />
       </div>
     </div>

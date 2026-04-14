@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { layoutPrefs, setLayoutPref } from "../../stores/layoutPrefs";
 import { commitInspectorTab } from "../../stores/shellUi";
 import type { GkMenuItem } from "../../types/contextMenu";
 import {
@@ -37,6 +38,9 @@ const ctxOpen = ref(false);
 const ctxX = ref(0);
 const ctxY = ref(0);
 const ctxOid = ref<string | null>(null);
+const splitRowsActive = ref(false);
+const splitChangesColsActive = ref(false);
+const splitTreeColsActive = ref(false);
 
 const currentBranchName = computed(() => {
   const b = status.value?.branch?.trim();
@@ -138,11 +142,72 @@ const commitTimeLabel = computed(() => {
 async function onPickChangedPath(path: string) {
   await selectCommitDiffFile(path);
 }
+
+function onMainRowsResizeStart(ev: PointerEvent) {
+  ev.preventDefault();
+  splitRowsActive.value = true;
+  const host = (ev.currentTarget as HTMLElement).closest("[data-graph-split-host]") as HTMLElement | null;
+  if (!host) return;
+  const onMove = (moveEv: PointerEvent) => {
+    const r = host.getBoundingClientRect();
+    if (r.height <= 0) return;
+    const pct = ((moveEv.clientY - r.top) / r.height) * 100;
+    setLayoutPref("graphTopPanePct", Math.round(Math.min(80, Math.max(30, pct))));
+  };
+  const onUp = () => {
+    splitRowsActive.value = false;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+
+function onChangesColsResizeStart(ev: PointerEvent) {
+  ev.preventDefault();
+  splitChangesColsActive.value = true;
+  const host = (ev.currentTarget as HTMLElement).closest("[data-commit-changes-host]") as HTMLElement | null;
+  if (!host) return;
+  const onMove = (moveEv: PointerEvent) => {
+    const r = host.getBoundingClientRect();
+    const width = Math.round(Math.min(520, Math.max(200, moveEv.clientX - r.left)));
+    setLayoutPref("commitInspectorListWidth", width);
+  };
+  const onUp = () => {
+    splitChangesColsActive.value = false;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+
+function onTreeColsResizeStart(ev: PointerEvent) {
+  ev.preventDefault();
+  splitTreeColsActive.value = true;
+  const host = (ev.currentTarget as HTMLElement).closest("[data-commit-tree-host]") as HTMLElement | null;
+  if (!host) return;
+  const onMove = (moveEv: PointerEvent) => {
+    const r = host.getBoundingClientRect();
+    const width = Math.round(Math.min(560, Math.max(220, moveEv.clientX - r.left)));
+    setLayoutPref("commitTreeListWidth", width);
+  };
+  const onUp = () => {
+    splitTreeColsActive.value = false;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
 </script>
 
 <template>
-  <section class="flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-[#14171e]">
-    <div class="flex min-h-0 flex-[1.15] flex-col border-b border-zinc-200 dark:border-white/10">
+  <section class="flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-[#14171e]" data-graph-split-host>
+    <div
+      class="flex min-h-0 flex-col border-b border-zinc-200 dark:border-white/10"
+      :style="{ height: `${layoutPrefs.graphTopPanePct}%` }"
+    >
       <header
         class="flex h-9 shrink-0 items-center border-b border-zinc-200 px-3 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:border-white/10 dark:text-neutral-500"
       >
@@ -159,6 +224,12 @@ async function onPickChangedPath(path: string) {
         />
       </div>
     </div>
+
+    <div
+      class="h-1 shrink-0 cursor-row-resize bg-transparent transition-colors hover:bg-violet-500/30"
+      :class="splitRowsActive ? 'bg-violet-500/40' : ''"
+      @pointerdown="onMainRowsResizeStart"
+    />
 
     <div class="flex min-h-0 flex-1 flex-col">
       <div
@@ -250,8 +321,12 @@ async function onPickChangedPath(path: string) {
           <div
             v-show="commitInspectorTab === 'changes'"
             class="flex h-full min-h-0 flex-row divide-x divide-zinc-200 dark:divide-white/10"
+            data-commit-changes-host
           >
-            <ul class="w-[min(100%,260px)] shrink-0 overflow-y-auto p-2">
+            <ul
+              class="shrink-0 overflow-y-auto p-2"
+              :style="{ width: `${layoutPrefs.commitInspectorListWidth}px`, maxWidth: '100%' }"
+            >
               <li v-for="p in commitChangedPaths" :key="'c-' + p">
                 <button
                   type="button"
@@ -268,6 +343,11 @@ async function onPickChangedPath(path: string) {
                 {{ t("git.commitEmptyPatch") }}
               </li>
             </ul>
+            <div
+              class="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-violet-500/30"
+              :class="splitChangesColsActive ? 'bg-violet-500/40' : ''"
+              @pointerdown="onChangesColsResizeStart"
+            />
             <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-2">
               <GkDiffContent v-if="commitFilePatchText" :text="commitFilePatchText" />
               <p v-else class="text-xs text-zinc-500 dark:text-neutral-500">{{ t("git.noFileSelected") }}</p>
@@ -278,8 +358,12 @@ async function onPickChangedPath(path: string) {
           <div
             v-show="commitInspectorTab === 'tree'"
             class="flex h-full min-h-0 flex-row divide-x divide-zinc-200 dark:divide-white/10"
+            data-commit-tree-host
           >
-            <div class="w-[min(100%,280px)] shrink-0 overflow-y-auto p-2">
+            <div
+              class="shrink-0 overflow-y-auto p-2"
+              :style="{ width: `${layoutPrefs.commitTreeListWidth}px`, maxWidth: '100%' }"
+            >
               <FileTree
                 v-if="commitBrowseTree.length"
                 :nodes="commitBrowseTree"
@@ -287,6 +371,11 @@ async function onPickChangedPath(path: string) {
               />
               <p v-else class="py-4 text-center text-[11px] text-neutral-500">{{ t("git.sectionEmpty") }}</p>
             </div>
+            <div
+              class="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-violet-500/30"
+              :class="splitTreeColsActive ? 'bg-violet-500/40' : ''"
+              @pointerdown="onTreeColsResizeStart"
+            />
             <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-3">
               <p
                 v-if="commitTreePreviewPath"
