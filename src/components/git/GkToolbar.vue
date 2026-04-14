@@ -134,6 +134,26 @@ function openGitCommands() {
       <button
         type="button"
         class="gk-toolbar-btn"
+        :title="t('gk.undoLastAction')"
+        :disabled="toolbarBusy || !undoAvailable"
+        @click="onUndo"
+      >
+        <Undo2 aria-hidden="true" />
+        <span class="hidden sm:inline">{{ t("gk.undoShort") }}</span>
+      </button>
+      <button
+        type="button"
+        class="gk-toolbar-btn"
+        :title="t('gk.redoLastAction')"
+        :disabled="toolbarBusy || !redoAvailable"
+        @click="onRedo"
+      >
+        <Redo2 aria-hidden="true" />
+        <span class="hidden sm:inline">{{ t("gk.redoShort") }}</span>
+      </button>
+      <button
+        type="button"
+        class="gk-toolbar-btn"
         :title="t('gk.fetch')"
         :disabled="toolbarBusy"
         @click="runRemote('fetch')"
@@ -170,26 +190,6 @@ function openGitCommands() {
           {{ unpushedCount > 9 ? "9+" : unpushedCount }}
         </span>
       </span>
-      <button
-        type="button"
-        class="gk-toolbar-btn"
-        :title="t('gk.undoLastAction')"
-        :disabled="toolbarBusy || !undoAvailable"
-        @click="onUndo"
-      >
-        <Undo2 aria-hidden="true" />
-        <span class="hidden sm:inline">{{ t("gk.undoShort") }}</span>
-      </button>
-      <button
-        type="button"
-        class="gk-toolbar-btn"
-        :title="t('gk.redoLastAction')"
-        :disabled="toolbarBusy || !redoAvailable"
-        @click="onRedo"
-      >
-        <Redo2 aria-hidden="true" />
-        <span class="hidden sm:inline">{{ t("gk.redoShort") }}</span>
-      </button>
     </div>
 
     <!-- Right: recent + refresh + close -->
