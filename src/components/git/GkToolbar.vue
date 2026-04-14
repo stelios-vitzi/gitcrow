@@ -133,6 +133,7 @@ function closeRemoteOptions() {
 async function confirmRemoteOptions() {
   if (!remoteOptionsOpen.value) return;
   const kind = remoteOptionsOpen.value;
+  remoteOptionsOpen.value = null;
   errorBanner.value = "";
   try {
     if (kind === "pull") {
@@ -152,7 +153,6 @@ async function confirmRemoteOptions() {
       };
       await runRemoteGitOp("push", opts);
     }
-    remoteOptionsOpen.value = null;
   } catch (e) {
     errorBanner.value = String(e);
   }
