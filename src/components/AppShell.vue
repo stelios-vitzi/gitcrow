@@ -8,7 +8,6 @@ import { setupRemoteProgressListener } from "../stores/remoteSync";
 import GkAppModal from "./GkAppModal.vue";
 import GkCloneDialog from "./git/GkCloneDialog.vue";
 import GkGitCommandsDialog from "./git/GkGitCommandsDialog.vue";
-import GkRemoteSyncDialog from "./git/GkRemoteSyncDialog.vue";
 import GkRepoWorkspace from "./git/GkRepoWorkspace.vue";
 import GkLanding from "./git/GkLanding.vue";
 import GkLeftPanel from "./git/GkLeftPanel.vue";
@@ -120,7 +119,6 @@ onBeforeUnmount(() => {
 
     <GkCloneDialog />
     <GkGitCommandsDialog />
-    <GkRemoteSyncDialog />
   </div>
 </template>
 

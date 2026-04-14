@@ -23,7 +23,17 @@ import {
   submodules,
   tags,
 } from "../../stores/repoWorkspace";
-import { runRemoteGitOp } from "../../stores/remoteSync";
+import {
+  closeRemoteLogs,
+  remoteGitRunning,
+  remoteLastLine,
+  remoteLog,
+  remoteLogsOpen,
+  remoteOpKind,
+  remotePercent,
+  remotePhase,
+  runRemoteGitOp,
+} from "../../stores/remoteSync";
 import GkContextMenu from "./GkContextMenu.vue";
 
 const { t } = useI18n();
@@ -77,6 +87,18 @@ const remoteBranches = computed(() =>
 function sectionIsOpen(state: boolean | null, hasContent: boolean): boolean {
   return state == null ? hasContent : state;
 }
+
+const remoteOpLabel = computed(() => {
+  if (remoteOpKind.value === "fetch") return t("gk.fetch");
+  if (remoteOpKind.value === "pull") return t("gk.pull");
+  if (remoteOpKind.value === "push") return t("gk.push");
+  return "—";
+});
+
+const remoteProgress = computed(() => {
+  if (remoteGitRunning.value && remotePercent.value == null) return 10;
+  return Math.min(100, Math.max(0, remotePercent.value ?? 0));
+});
 
 async function checkoutBranch(name: string, isRemote: boolean) {
   if (busyCheckout.value) return;
@@ -475,6 +497,78 @@ async function onCtxSelect(id: string) {
         </ul>
       </details>
     </div>
+    <div class="shrink-0 border-t border-zinc-200 px-2 py-2 dark:border-white/10">
+      <p class="mb-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500">
+        {{ t("gk.remoteActivity") }}
+      </p>
+      <div class="rounded-md border border-zinc-300/80 bg-white/70 p-2 dark:border-white/10 dark:bg-black/20">
+        <p class="truncate text-[10px] font-semibold text-zinc-700 dark:text-neutral-300">
+          {{ t("gk.remoteCommandLabel", { op: remoteOpLabel }) }}
+          <span
+            class="ml-1"
+            :class="
+              remotePhase === 'error'
+                ? 'text-red-500'
+                : remoteGitRunning
+                  ? 'text-amber-500'
+                  : remotePhase === 'success'
+                    ? 'text-emerald-500'
+                    : 'text-neutral-500'
+            "
+            >({{
+              remoteGitRunning
+                ? t("gk.remoteActivityRunning")
+                : remotePhase === 'success'
+                  ? t("gk.remoteActivityDone")
+                  : remotePhase === 'error'
+                    ? t("gk.remoteActivityFailed")
+                    : t("git.sectionEmpty")
+            }})</span
+          >
+        </p>
+        <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+          <div
+            class="h-full rounded-full bg-emerald-500 transition-[width] duration-150 ease-out"
+            :style="{ width: `${remoteProgress}%` }"
+          />
+        </div>
+        <p class="mt-1 truncate text-[10px] text-neutral-600 dark:text-neutral-400">
+          {{ remoteLastLine || t("gk.remoteSyncNoOutput") }}
+        </p>
+        <div class="mt-1 flex justify-end">
+          <button
+            type="button"
+            class="rounded px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+            :disabled="!remoteLog.trim()"
+            @click="remoteLogsOpen = true"
+          >
+            {{ t("gk.remoteShowAllLogs") }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="remoteLogsOpen"
+      class="fixed bottom-3 left-[270px] z-[220] w-[min(560px,calc(100vw-290px))] rounded-lg border border-zinc-200 bg-white shadow-xl dark:border-white/10 dark:bg-[#1e2229]"
+    >
+      <div class="flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-white/10">
+        <p class="text-xs font-semibold text-zinc-800 dark:text-neutral-100">
+          {{ t("gk.remoteSyncTitle", { op: remoteOpLabel }) }}
+        </p>
+        <button
+          type="button"
+          class="rounded px-2 py-1 text-[11px] text-zinc-600 hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+          @click="closeRemoteLogs"
+        >
+          {{ t("windowPrefs.close") }}
+        </button>
+      </div>
+      <pre class="max-h-60 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-zinc-800 dark:text-neutral-200">{{
+        remoteLog || t("gk.remoteSyncNoOutput")
+      }}</pre>
+    </div>
+
     <GkContextMenu
       :open="ctxOpen"
       :x="ctxX"

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { refresh } from "./repoWorkspace";
 
 export type RemoteOpKind = "fetch" | "pull" | "push";
@@ -16,11 +16,21 @@ export type GitRemoteOutcome = {
 };
 
 export const remoteDialogOpen = ref(false);
+export const remoteLogsOpen = ref(false);
 export const remoteOpKind = ref<RemoteOpKind | null>(null);
 export const remotePhase = ref<"running" | "success" | "error">("running");
 export const remotePercent = ref<number | null>(null);
 export const remoteLog = ref("");
 export const remoteGitRunning = ref(false);
+export const remoteLastRunUnix = ref<number | null>(null);
+
+export const remoteLastLine = computed(() => {
+  const lines = remoteLog.value
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return lines.length ? lines[lines.length - 1]! : "";
+});
 
 let progressUnlisten: UnlistenFn | null = null;
 
@@ -47,17 +57,21 @@ export function closeRemoteDialog() {
   remoteLog.value = "";
 }
 
+export function closeRemoteLogs() {
+  remoteLogsOpen.value = false;
+}
+
 export async function runRemoteGitOp(kind: RemoteOpKind): Promise<void> {
   if (remoteGitRunning.value) return;
 
   await setupRemoteProgressListener();
 
   remoteGitRunning.value = true;
-  remoteDialogOpen.value = true;
   remoteOpKind.value = kind;
   remotePhase.value = "running";
   remotePercent.value = null;
   remoteLog.value = "";
+  remoteLogsOpen.value = false;
 
   const cmd = kind === "fetch" ? "git_fetch" : kind === "pull" ? "git_pull" : "git_push";
 
@@ -79,5 +93,6 @@ export async function runRemoteGitOp(kind: RemoteOpKind): Promise<void> {
     }
   } finally {
     remoteGitRunning.value = false;
+    remoteLastRunUnix.value = Math.floor(Date.now() / 1000);
   }
 }
