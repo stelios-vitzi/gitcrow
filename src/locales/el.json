@@ -249,7 +249,8 @@
       "cherryPick": "Cherry-pick αυτού του commit",
       "confirmRebase": "Rebase του τρέχοντος κλάδου πάνω σε αυτό το commit; Μη δεσμευμένες αλλαγές μπορεί να αποτύχουν.",
       "confirmMerge": "Συγχώνευση «{label}» στον «{branch}»;\n\nΔημιουργεί merge commit αν οι ιστορίες έχουν διακλαδωθεί. Μη δεσμευμένες αλλαγές στο working tree μπορεί να αποτύχουν τη συγχώνευση.",
-      "mergeDetachedHead": "(αποσπασμένο HEAD)"
+      "mergeDetachedHead": "(αποσπασμένο HEAD)",
+      "mergeIntoBranch": "Συγχώνευση αυτού του commit στον {branch}"
     },
     "file": {
       "discardDialogTitle": "Είστε σίγουροι;",

@@ -249,7 +249,8 @@
       "cherryPick": "Cherry-pick this commit",
       "confirmRebase": "Rebase the current branch onto this commit? Uncommitted changes may cause the rebase to fail.",
       "confirmMerge": "Merge “{label}” into “{branch}”?\n\nCreates a merge commit if the histories have diverged. Uncommitted changes in your working tree can cause this to fail.",
-      "mergeDetachedHead": "(detached HEAD)"
+      "mergeDetachedHead": "(detached HEAD)",
+      "mergeIntoBranch": "Merge this commit into {branch}"
     },
     "file": {
       "discardDialogTitle": "Are you sure?",

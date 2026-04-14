@@ -38,6 +38,30 @@ const ctxX = ref(0);
 const ctxY = ref(0);
 const ctxOid = ref<string | null>(null);
 
+const currentBranchName = computed(() => {
+  const b = status.value?.branch?.trim();
+  return b || t("ctx.commit.mergeDetachedHead");
+});
+
+function isCommitInCurrentHeadHistory(oid: string): boolean {
+  const head = graphCommits.value.find((c) => c.is_head)?.id;
+  if (!head) return false;
+  if (oid === head) return true;
+  const byId = new Map(graphCommits.value.map((c) => [c.id, c] as const));
+  const seen = new Set<string>();
+  const stack: string[] = [head];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (cur === oid) return true;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    const c = byId.get(cur);
+    if (!c) continue;
+    for (const p of c.parents) stack.push(p);
+  }
+  return false;
+}
+
 function onSelect(oid: string) {
   void selectCommitView(oid);
 }
@@ -50,16 +74,25 @@ function onOpenContext(oid: string, ev: MouseEvent) {
 }
 
 const ctxItems = computed((): GkMenuItem[] => {
-  if (!ctxOid.value) return [];
-  return [
+  const oid = ctxOid.value;
+  if (!oid) return [];
+  const items: GkMenuItem[] = [
     { id: "view", label: t("ctx.commit.viewPatch") },
     { id: "copy", label: t("ctx.commit.copyOid") },
     { id: "branch", label: t("ctx.commit.createBranch") },
     { id: "detach", label: t("ctx.commit.checkoutDetached") },
-    { id: "merge", label: t("ctx.commit.mergeIntoHead") },
     { id: "rebase", label: t("ctx.commit.rebaseOnto") },
     { id: "cherry", label: t("ctx.commit.cherryPick") },
   ];
+  const hasCurrentBranch = Boolean(status.value?.branch?.trim());
+  const hideMerge = hasCurrentBranch && isCommitInCurrentHeadHistory(oid);
+  if (!hideMerge) {
+    items.splice(4, 0, {
+      id: "merge",
+      label: t("ctx.commit.mergeIntoBranch", { branch: currentBranchName.value }),
+    });
+  }
+  return items;
 });
 
 async function onCtxSelect(id: string) {
@@ -81,7 +114,7 @@ async function onCtxSelect(id: string) {
       if (!window.confirm(t("ctx.commit.confirmRebase"))) return;
       await rebaseOnto(oid);
     } else if (id === "merge") {
-      const branch = status.value?.branch?.trim() || t("ctx.commit.mergeDetachedHead");
+      const branch = currentBranchName.value;
       const row = graphCommits.value.find((c) => c.id === oid);
       const summary = row?.summary?.trim() || "";
       const label =
