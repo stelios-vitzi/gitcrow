@@ -159,7 +159,13 @@ async function onToggleMaximize() {
 }
 
 function onClose() {
-  void win.close();
+  void (async () => {
+    try {
+      await invoke("quit_app");
+    } catch {
+      await win.close();
+    }
+  })();
 }
 </script>
 
