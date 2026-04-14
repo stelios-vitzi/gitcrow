@@ -107,6 +107,12 @@ onBeforeUnmount(() => {
       class="grid h-10 shrink-0 select-none grid-cols-[auto_minmax(0,1fr)_auto] items-stretch gap-0 border-b border-zinc-200 bg-white dark:border-white/10 dark:bg-[#131313]"
     >
       <div class="app-no-drag relative z-20 flex min-w-0 items-center gap-2 px-2 pl-3 sm:pl-4">
+        <img
+          src="/main-icon.png"
+          alt=""
+          class="h-5 w-5 shrink-0 rounded-sm object-cover"
+          aria-hidden="true"
+        />
         <span
           class="shrink-0 text-[13px] font-semibold tracking-tight text-zinc-900 dark:text-neutral-100"
           >{{ t("app.title") }}</span

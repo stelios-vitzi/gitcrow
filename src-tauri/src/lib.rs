@@ -5,6 +5,7 @@ mod user_identity;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use tauri::image::Image;
 use tauri::Manager;
 
 pub struct AppState {
@@ -29,6 +30,14 @@ pub fn run() {
                 db: Mutex::new(conn),
                 current_repo: Mutex::new(None),
             });
+            if let Some(win) = app.get_webview_window("main") {
+                if let Ok(decoded) = image::load_from_memory(include_bytes!("../icons/icon.png")) {
+                    let rgba = decoded.into_rgba8();
+                    let (w, h) = rgba.dimensions();
+                    let icon = Image::new_owned(rgba.into_raw(), w, h);
+                    let _ = win.set_icon(icon);
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
