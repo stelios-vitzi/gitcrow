@@ -394,8 +394,10 @@
       "checkoutTrack": "Checkout ιχνηλάτησης (tracking)",
       "rename": "Μετονομασία κλάδου…",
       "delete": "Διαγραφή κλάδου",
+      "deleteRemote": "Διαγραφή απομακρυσμένου κλάδου",
       "copyName": "Αντιγραφή ονόματος κλάδου",
-      "confirmDelete": "Διαγραφή τοπικού κλάδου «{name}»;"
+      "confirmDelete": "Διαγραφή τοπικού κλάδου «{name}»;",
+      "confirmDeleteRemote": "Διαγραφή απομακρυσμένου κλάδου «{name}»;"
     },
     "stash": {
       "apply": "Εφαρμογή stash",
@@ -408,11 +410,16 @@
     },
     "section": {
       "createBranch": "Δημιουργία κλάδου…",
+      "createRemoteBranch": "Δημιουργία απομακρυσμένου κλάδου…",
       "createTag": "Δημιουργία tag…",
       "createStash": "Δημιουργία stash…",
       "addSubmodule": "Προσθήκη submodule…",
       "fetch": "Fetch",
+      "pruneRemoteBranches": "Καθαρισμός (prune) απομακρυσμένων κλάδων…",
       "copyNames": "Αντιγραφή ονομάτων",
+      "remoteNamePrompt": "Όνομα remote",
+      "localBranchPrompt": "Τοπικός κλάδος πηγής",
+      "remoteBranchPrompt": "Όνομα απομακρυσμένου κλάδου",
       "tagNamePrompt": "Όνομα νέου tag",
       "stashMessagePrompt": "Μήνυμα stash (προαιρετικό)",
       "submoduleUrlPrompt": "URL submodule",

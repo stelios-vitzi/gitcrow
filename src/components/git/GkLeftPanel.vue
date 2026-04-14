@@ -11,9 +11,11 @@ import {
   branches,
   checkoutLocalBranch,
   checkoutRemoteTrack,
+  createRemoteBranch,
   createBranchAt,
   createStash,
   createTag,
+  deleteRemoteBranch,
   deleteLocalBranch,
   errorBanner,
   graphCommits,
@@ -27,6 +29,7 @@ import {
   status,
   submodules,
   tags,
+  pruneRemote,
 } from "../../stores/repoWorkspace";
 import {
   closeRemoteLogs,
@@ -235,6 +238,8 @@ const ctxItems = computed((): GkMenuItem[] => {
     if (ctxSection.value === "remote") {
       return [
         { id: "section-fetch", label: t("ctx.section.fetch") },
+        { id: "section-create-remote-branch", label: t("ctx.section.createRemoteBranch") },
+        { id: "section-prune-remote", label: t("ctx.section.pruneRemoteBranches") },
         { id: "section-copy-remote", label: t("ctx.section.copyNames") },
       ];
     }
@@ -269,6 +274,7 @@ const ctxItems = computed((): GkMenuItem[] => {
   if (ctxIsRemote.value) {
     return [
       { id: "checkout", label: t("ctx.branch.checkoutTrack") },
+      { id: "delete-remote", label: t("ctx.branch.deleteRemote"), danger: true },
       { id: "copy", label: t("ctx.branch.copyName") },
     ];
   }
@@ -328,6 +334,21 @@ async function onCtxSelect(id: string) {
         await createBranchAt(name, oid, true);
       } else if (id === "section-fetch") {
         await runRemoteGitOp("fetch");
+      } else if (id === "section-create-remote-branch") {
+        const remote = window.prompt(t("ctx.section.remoteNamePrompt"), "origin");
+        if (remote === null) return;
+        const local = status.value?.branch?.trim() || "";
+        const localBranch =
+          window.prompt(t("ctx.section.localBranchPrompt"), local) ?? "";
+        if (!localBranch.trim()) return;
+        const remoteBranch =
+          window.prompt(t("ctx.section.remoteBranchPrompt"), localBranch) ?? "";
+        if (!remoteBranch.trim()) return;
+        await createRemoteBranch(remote, localBranch, remoteBranch);
+      } else if (id === "section-prune-remote") {
+        const remote = window.prompt(t("ctx.section.remoteNamePrompt"), "origin");
+        if (remote === null) return;
+        await pruneRemote(remote.trim() || undefined);
       } else if (id === "section-create-tag") {
         const name = window.prompt(t("ctx.section.tagNamePrompt"), "");
         if (name === null) return;
@@ -363,6 +384,9 @@ async function onCtxSelect(id: string) {
   try {
     if (id === "checkout") {
       await checkoutBranch(name, ctxIsRemote.value);
+    } else if (id === "delete-remote" && ctxIsRemote.value) {
+      if (!window.confirm(t("ctx.branch.confirmDeleteRemote", { name }))) return;
+      await deleteRemoteBranch(name);
     } else if (id === "copy") {
       await navigator.clipboard.writeText(name);
     } else if (id === "rename" && !ctxIsRemote.value) {

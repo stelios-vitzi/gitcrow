@@ -394,8 +394,10 @@
       "checkoutTrack": "Check out tracking branch",
       "rename": "Rename branch…",
       "delete": "Delete branch",
+      "deleteRemote": "Delete remote branch",
       "copyName": "Copy branch name",
-      "confirmDelete": "Delete local branch “{name}”?"
+      "confirmDelete": "Delete local branch “{name}”?",
+      "confirmDeleteRemote": "Delete remote branch “{name}”?"
     },
     "stash": {
       "apply": "Apply stash",
@@ -408,11 +410,16 @@
     },
     "section": {
       "createBranch": "Create branch…",
+      "createRemoteBranch": "Create remote branch…",
       "createTag": "Create tag…",
       "createStash": "Create stash…",
       "addSubmodule": "Add submodule…",
       "fetch": "Fetch",
+      "pruneRemoteBranches": "Prune remote branches…",
       "copyNames": "Copy names",
+      "remoteNamePrompt": "Remote name",
+      "localBranchPrompt": "Local source branch",
+      "remoteBranchPrompt": "Remote branch name",
       "tagNamePrompt": "New tag name",
       "stashMessagePrompt": "Stash message (optional)",
       "submoduleUrlPrompt": "Submodule URL",

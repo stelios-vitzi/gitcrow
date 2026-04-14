@@ -604,6 +604,24 @@ export async function checkoutRemoteTrack(remoteBranchName: string) {
   clearCommitSelection();
 }
 
+export async function createRemoteBranch(remote: string, localBranch: string, remoteBranch: string) {
+  errorBanner.value = "";
+  await invoke("git_create_remote_branch", { remote, localBranch, remoteBranch });
+  await refresh();
+}
+
+export async function deleteRemoteBranch(remoteBranchName: string) {
+  errorBanner.value = "";
+  await invoke("git_delete_remote_branch", { remoteBranchName });
+  await refresh();
+}
+
+export async function pruneRemote(remote?: string) {
+  errorBanner.value = "";
+  await invoke("git_prune_remote", { remote: remote?.trim() ? remote.trim() : null });
+  await refresh();
+}
+
 export async function mergeCommit(oid: string) {
   errorBanner.value = "";
   await invoke("git_merge_commit", { oid });

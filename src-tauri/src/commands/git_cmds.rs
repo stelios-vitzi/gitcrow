@@ -584,6 +584,29 @@ pub fn git_checkout_remote_track(state: State<AppState>, remote_branch_name: Str
 }
 
 #[tauri::command]
+pub fn git_create_remote_branch(
+    state: State<AppState>,
+    remote: String,
+    local_branch: String,
+    remote_branch: String,
+) -> Result<(), String> {
+    log_git_command(&state, "git push -u <remote> <local>:<remote-branch>");
+    with_repo(&state, |repo| git::create_remote_branch(repo, &remote, &local_branch, &remote_branch))
+}
+
+#[tauri::command]
+pub fn git_delete_remote_branch(state: State<AppState>, remote_branch_name: String) -> Result<(), String> {
+    log_git_command(&state, "git push <remote> --delete <branch>");
+    with_repo(&state, |repo| git::delete_remote_branch(repo, &remote_branch_name))
+}
+
+#[tauri::command]
+pub fn git_prune_remote(state: State<AppState>, remote: Option<String>) -> Result<(), String> {
+    log_git_command(&state, "git fetch --prune");
+    with_repo(&state, |repo| git::prune_remote(repo, remote.as_deref()))
+}
+
+#[tauri::command]
 pub fn git_merge_commit(state: State<AppState>, oid: String) -> Result<(), String> {
     log_git_command(&state, "git merge <commit>");
     let pre = with_repo(&state, |repo| repo_head_oid(repo))?;

@@ -415,6 +415,50 @@ pub fn checkout_remote_track(repo: &Repository, remote_branch_name: &str) -> Res
     Ok(())
 }
 
+pub fn create_remote_branch(
+    repo: &Repository,
+    remote: &str,
+    local_branch: &str,
+    remote_branch: &str,
+) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let r = remote.trim();
+    let local = local_branch.trim();
+    let remote_name = remote_branch.trim();
+    if r.is_empty() || local.is_empty() || remote_name.is_empty() {
+        return Err("Remote, local branch, and remote branch are required.".to_string());
+    }
+    let spec = format!("{local}:{remote_name}");
+    run_git_in_workdir(wd, &["push", "-u", r, spec.as_str()])
+}
+
+pub fn delete_remote_branch(repo: &Repository, remote_branch_name: &str) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let full = remote_branch_name.trim();
+    let mut parts = full.splitn(2, '/');
+    let remote = parts.next().unwrap_or("").trim();
+    let branch = parts.next().unwrap_or("").trim();
+    if remote.is_empty() || branch.is_empty() {
+        return Err("Remote branch must look like remote/name (e.g. origin/feature)".to_string());
+    }
+    run_git_in_workdir(wd, &["push", remote, "--delete", branch])
+}
+
+pub fn prune_remote(repo: &Repository, remote: Option<&str>) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    if let Some(r) = remote.map(str::trim).filter(|s| !s.is_empty()) {
+        run_git_in_workdir(wd, &["fetch", "--prune", r])
+    } else {
+        run_git_in_workdir(wd, &["fetch", "--prune", "--all"])
+    }
+}
+
 /// After writing a new `HEAD` commit from an in-memory merge, sync index + working tree (like `git reset --hard`).
 fn reset_head_to_commit(repo: &Repository, commit_id: Oid) -> Result<(), String> {
     let obj = repo.find_object(commit_id, None).map_err(|e| e.to_string())?;
