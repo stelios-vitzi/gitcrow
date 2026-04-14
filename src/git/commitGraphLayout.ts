@@ -17,12 +17,54 @@ const BRANCH_COLORS = [
 
 const MAIN_COLOR = "#c4b5fd";
 
-function hashLane(id: string): number {
+/** Stable hash for branch names or fallback ids (lane / palette index). */
+function hashString(s: string): number {
   let h = 0;
-  for (let i = 0; i < id.length; i++) {
-    h = (h * 31 + id.charCodeAt(i)) | 0;
+  for (let i = 0; i < s.length; i++) {
+    h = (h * 31 + s.charCodeAt(i)) | 0;
   }
-  return Math.abs(h) % BRANCH_COLORS.length;
+  return Math.abs(h);
+}
+
+function firstParentId(byId: Map<string, GraphCommit>, id: string): string | undefined {
+  return byId.get(id)?.parents[0];
+}
+
+/** Lexicographically smallest ref name — stable key when a commit has several refs. */
+function canonicalRefKey(refNames: string[]): string {
+  if (!refNames.length) return "";
+  return [...refNames].sort()[0];
+}
+
+/**
+ * Map each off-mainline commit to a stable group key (branch ref name from the tip walk).
+ * All first-parent ancestors of a ref tip share one key so dots and edges match the branch color.
+ */
+function offMainlineGroupKeys(
+  commits: GraphCommit[],
+  main: Set<string>,
+): Map<string, string> {
+  const byId = new Map(commits.map((c) => [c.id, c] as const));
+  const group = new Map<string, string>();
+
+  const tips = commits.filter((c) => c.ref_names.length > 0);
+  tips.sort((a, b) => canonicalRefKey(a.ref_names).localeCompare(canonicalRefKey(b.ref_names)));
+
+  for (const tip of tips) {
+    const key = canonicalRefKey(tip.ref_names);
+    if (!key) continue;
+    let id: string | undefined = tip.id;
+    while (id) {
+      if (main.has(id)) break;
+      const prev = group.get(id);
+      if (prev === undefined || key < prev) {
+        group.set(id, key);
+      }
+      id = firstParentId(byId, id);
+    }
+  }
+
+  return group;
 }
 
 /**
@@ -135,7 +177,7 @@ export function layoutCommitGraph(commits: GraphCommit[]): CommitGraphLayout {
   const oidToRow = new Map<string, number>();
   commits.forEach((c, i) => oidToRow.set(c.id, i));
 
-  let offMain = 0;
+  const offMainGroups = offMainlineGroupKeys(commits, main);
   const lane = new Map<string, number>();
   const color = new Map<string, string>();
 
@@ -144,10 +186,11 @@ export function layoutCommitGraph(commits: GraphCommit[]): CommitGraphLayout {
       lane.set(c.id, 0);
       color.set(c.id, MAIN_COLOR);
     } else {
-      offMain += 1;
-      const ln = 1 + (offMain % 5);
+      const groupKey = offMainGroups.get(c.id) ?? c.id;
+      const h = hashString(groupKey);
+      const ln = 1 + (h % 5);
       lane.set(c.id, ln);
-      color.set(c.id, BRANCH_COLORS[hashLane(c.id) % BRANCH_COLORS.length]);
+      color.set(c.id, BRANCH_COLORS[h % BRANCH_COLORS.length]);
     }
   }
 
