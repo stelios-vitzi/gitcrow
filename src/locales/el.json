@@ -86,6 +86,7 @@
     "localAccountsEmpty": "Δεν υπάρχουν τοπικοί λογαριασμοί ακόμη. Προσθέστε έναν και επιλέξτε τον για commits.",
     "addLocalAccount": "Προσθήκη τοπικού λογαριασμού",
     "localAccountUseForCommits": "Χρήση αυτού του λογαριασμού για commits",
+    "editAccount": "Επεξεργασία",
     "removeAccount": "Αφαίρεση",
     "sshSection": "SSH",
     "sshBody": "Τα remotes με μορφή git{'@'}host:… βασίζονται στον SSH agent και τα κλειδιά του συστήματος (π.χ. ~/.ssh/id_ed25519.pub σε κάθε host). Πρόσθεσε το δημόσιο κλειδί στις ρυθμίσεις του host. Τα HTTPS remotes χρησιμοποιούν credential helper ή token."

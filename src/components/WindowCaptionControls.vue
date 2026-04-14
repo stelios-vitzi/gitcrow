@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Pencil, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useTheme, type ThemePreference } from "../composables/useTheme";
@@ -37,6 +38,7 @@ const gitReadLoaded = ref(false);
 const gitSaveLoading = ref(false);
 const gitSaveMessage = ref("");
 const gitSaveError = ref("");
+const localAccountEditState = ref<Record<string, boolean>>({});
 
 watch(windowPrefsModalOpen, (open) => {
   if (!open) {
@@ -196,6 +198,13 @@ function onAddLocalAccount() {
   }
   try {
     addLocalAccount();
+    const added = localAccounts.value[localAccounts.value.length - 1];
+    if (added) {
+      localAccountEditState.value = {
+        ...localAccountEditState.value,
+        [added.id]: true,
+      };
+    }
     void debugUi("prefs.add-local.success", `after=${localAccounts.value.length}`);
   } catch (e) {
     gitSaveError.value = String(e);
@@ -205,7 +214,54 @@ function onAddLocalAccount() {
 
 function onRemoveLocalAccount(index: number) {
   if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) return;
+  const id = localAccounts.value[index]?.id;
+  if (id) {
+    const next = { ...localAccountEditState.value };
+    delete next[id];
+    localAccountEditState.value = next;
+  }
   removeLocalAccount(index);
+}
+
+function isEditingLocalAccount(id: string): boolean {
+  return localAccountEditState.value[id] === true;
+}
+
+function onEditLocalAccount(id: string) {
+  localAccountEditState.value = { ...localAccountEditState.value, [id]: true };
+}
+
+async function onSaveLocalAccount(acc: { id: string; name: string; email: string | null }) {
+  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) return;
+  const name = acc.name.trim();
+  if (!name) {
+    gitSaveError.value = t("prefs.localAccountNameRequired");
+    return;
+  }
+  gitSaveLoading.value = true;
+  gitSaveMessage.value = "";
+  gitSaveError.value = "";
+  try {
+    acc.name = name;
+    acc.email = (acc.email ?? "").trim() || null;
+    if (activeLocalAccountId.value === acc.id) {
+      userProfile.value = {
+        name: acc.name,
+        email: acc.email ?? "",
+      };
+      await persistUserProfile();
+    }
+    await persistLocalAccounts();
+    await loadCommitIdentityPreview();
+    const next = { ...localAccountEditState.value };
+    delete next[acc.id];
+    localAccountEditState.value = next;
+    gitSaveMessage.value = t("windowPrefs.git.accountsSaved");
+  } catch (e) {
+    gitSaveError.value = String(e);
+  } finally {
+    gitSaveLoading.value = false;
+  }
 }
 
 async function onToggleMaximize() {
@@ -417,41 +473,88 @@ function onClose() {
                     <li
                       v-for="(acc, idx) in localAccounts"
                       :key="acc.id"
-                      class="rounded-md border border-zinc-200 bg-white/70 p-3 dark:border-white/10 dark:bg-white/5"
+                      class="rounded-md border border-zinc-200 bg-white/70 px-2.5 py-2 dark:border-white/10 dark:bg-white/5"
                     >
-                      <label class="mb-2 flex items-center gap-2 text-[11px] text-zinc-600 dark:text-neutral-300">
-                        <input
-                          type="radio"
-                          :checked="activeLocalAccountId === acc.id"
-                          @change="activeLocalAccountId = acc.id"
-                        />
-                        {{ t("prefs.localAccountUseForCommits") }}
-                      </label>
-                      <div class="grid gap-2 sm:grid-cols-2">
-                        <input
-                          v-model="acc.name"
-                          type="text"
-                          class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
-                          :placeholder="t('prefs.userNamePlaceholder')"
-                        />
-                        <input
-                          :value="acc.email ?? ''"
-                          type="email"
-                          class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
-                          :placeholder="t('prefs.userEmailPlaceholder')"
-                          @input="acc.email = ($event.target as HTMLInputElement).value.trim() || null"
-                        />
-                      </div>
-                      <div class="mt-2 flex justify-end">
-                        <button
-                          type="button"
-                          class="rounded-md border border-zinc-300 bg-white px-2 py-1 text-[11px] font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:hover:bg-white/10"
-                          :disabled="gitSaveLoading"
-                          @click="onRemoveLocalAccount(idx)"
-                        >
-                          {{ t("prefs.removeAccount") }}
-                        </button>
-                      </div>
+                      <template v-if="isEditingLocalAccount(acc.id)">
+                        <label class="mb-2 flex items-center gap-2 text-[11px] text-zinc-600 dark:text-neutral-300">
+                          <input
+                            type="radio"
+                            :checked="activeLocalAccountId === acc.id"
+                            @change="activeLocalAccountId = acc.id"
+                          />
+                          {{ t("prefs.localAccountUseForCommits") }}
+                        </label>
+                        <div class="grid gap-2 sm:grid-cols-2">
+                          <input
+                            v-model="acc.name"
+                            type="text"
+                            class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                            :placeholder="t('prefs.userNamePlaceholder')"
+                          />
+                          <input
+                            :value="acc.email ?? ''"
+                            type="email"
+                            class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                            :placeholder="t('prefs.userEmailPlaceholder')"
+                            @input="acc.email = ($event.target as HTMLInputElement).value.trim() || null"
+                          />
+                        </div>
+                        <div class="mt-2 flex justify-end gap-2">
+                          <button
+                            type="button"
+                            class="rounded-md bg-zinc-900 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
+                            :disabled="gitSaveLoading"
+                            @click="onSaveLocalAccount(acc)"
+                          >
+                            {{ t("prefs.save") }}
+                          </button>
+                          <button
+                            type="button"
+                            class="rounded-md border border-zinc-300 bg-white px-2 py-1 text-[11px] font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:hover:bg-white/10"
+                            :disabled="gitSaveLoading"
+                            @click="onRemoveLocalAccount(idx)"
+                          >
+                            {{ t("prefs.removeAccount") }}
+                          </button>
+                        </div>
+                      </template>
+                      <template v-else>
+                        <div class="flex items-center justify-between gap-2">
+                          <label class="min-w-0 flex items-center gap-2">
+                            <input
+                              type="radio"
+                              :checked="activeLocalAccountId === acc.id"
+                              @change="activeLocalAccountId = acc.id"
+                            />
+                            <span class="truncate text-xs text-zinc-700 dark:text-neutral-300">
+                              {{ acc.name || "—" }}
+                              <span class="text-zinc-500 dark:text-neutral-400">&lt;{{ acc.email || "—" }}&gt;</span>
+                            </span>
+                          </label>
+                          <div class="flex items-center gap-1">
+                            <button
+                              type="button"
+                              class="rounded p-1 text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50 dark:text-neutral-300 dark:hover:bg-white/10 dark:hover:text-white"
+                              :title="t('prefs.editAccount')"
+                              :aria-label="t('prefs.editAccount')"
+                              :disabled="gitSaveLoading"
+                              @click="onEditLocalAccount(acc.id)"
+                            >
+                              <Pencil class="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              class="rounded p-1 text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-red-600 disabled:opacity-50 dark:text-neutral-300 dark:hover:bg-white/10 dark:hover:text-red-400"
+                              :title="t('prefs.removeAccount')"
+                              :aria-label="t('prefs.removeAccount')"
+                              :disabled="gitSaveLoading"
+                              @click="onRemoveLocalAccount(idx)"
+                            >
+                              <Trash2 class="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </template>
                     </li>
                   </ul>
                   <div class="mt-3 flex flex-wrap gap-2">
@@ -462,18 +565,6 @@ function onClose() {
                       @click="onAddLocalAccount"
                     >
                       {{ t("prefs.addLocalAccount") }}
-                    </button>
-                    <button
-                      type="button"
-                      class="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
-                      :disabled="!gitReadLoaded || gitReadLoading || gitSaveLoading"
-                      @click="onSaveGitAccounts"
-                    >
-                      {{
-                        gitSaveLoading
-                          ? t("windowPrefs.git.accountsSaving")
-                          : t("windowPrefs.git.saveAccounts")
-                      }}
                     </button>
                   </div>
                 </template>
