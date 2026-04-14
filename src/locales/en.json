@@ -243,7 +243,11 @@
     "newBranchNoCommits": "Create at least one commit before creating a branch.",
     "openGitBash": "Open Git Bash",
     "gitCommandsTitle": "Git commands",
+    "infoTabCommands": "Commands",
+    "infoTabGlossary": "Glossary",
+    "infoSearchPlaceholder": "Search current tab...",
     "gitCommandsHint": "Expand a command to see a practical example and what it does.",
+    "gitGlossaryHint": "Expand a term to see what it means in Git.",
     "gitCommands": {
       "status": {
         "cmd": "git status",
@@ -340,6 +344,26 @@
         "example": "git apply --cached -",
         "desc": "Apply a patch to the index (staged area), optionally in reverse."
       }
+    },
+    "gitGlossary": {
+      "repository": { "term": "Repository", "desc": "A Git-tracked project folder with full history and branches." },
+      "workingTree": { "term": "Working tree", "desc": "Your current checked-out files on disk that you edit directly." },
+      "stage": { "term": "Stage (index)", "desc": "A preparation area where you choose exactly which changes go into the next commit." },
+      "commit": { "term": "Commit", "desc": "A saved snapshot of staged changes with author, timestamp, and message." },
+      "branch": { "term": "Branch", "desc": "A movable pointer to a commit line, used to isolate and organize work." },
+      "head": { "term": "HEAD", "desc": "The currently checked-out commit or branch tip your working tree follows." },
+      "checkout": { "term": "Checkout", "desc": "Switches your working tree and HEAD to another branch or commit." },
+      "origin": { "term": "origin", "desc": "The default remote name, usually pointing to the main hosted repository URL." },
+      "remote": { "term": "Remote", "desc": "Another Git repository location (for example GitHub) used to sync history." },
+      "fetch": { "term": "Fetch", "desc": "Downloads remote commits/refs without changing your current branch." },
+      "pull": { "term": "Pull", "desc": "Fetches from remote and then integrates changes into your current branch." },
+      "push": { "term": "Push", "desc": "Uploads your local commits to a remote branch." },
+      "merge": { "term": "Merge", "desc": "Combines another branch or commit history into the current branch." },
+      "rebase": { "term": "Rebase", "desc": "Replays commits on top of a new base for a linear history." },
+      "tag": { "term": "Tag", "desc": "A named marker for a specific commit, commonly used for releases." },
+      "submodule": { "term": "Submodule", "desc": "A repository embedded in another repository at a fixed commit." },
+      "stash": { "term": "Stash", "desc": "Temporarily shelves local changes so you can switch context safely." },
+      "conflict": { "term": "Conflict", "desc": "A file state Git cannot auto-merge and requires manual resolution." }
     },
     "remoteActivityNoChanges": "No new updates from remote."
   },

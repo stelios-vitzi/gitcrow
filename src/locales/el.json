@@ -243,7 +243,11 @@
     "newBranchNoCommits": "Δημιουργήστε τουλάχιστον ένα commit πριν δημιουργήσετε κλάδο.",
     "openGitBash": "Άνοιγμα Git Bash",
     "gitCommandsTitle": "Εντολές Git",
+    "infoTabCommands": "Εντολές",
+    "infoTabGlossary": "Γλωσσάρι",
+    "infoSearchPlaceholder": "Αναζήτηση στην τρέχουσα καρτέλα...",
     "gitCommandsHint": "Αναπτύξτε μια εντολή για πρακτικό παράδειγμα και σύντομη περιγραφή.",
+    "gitGlossaryHint": "Αναπτύξτε έναν όρο για να δείτε τι σημαίνει στο Git.",
     "gitCommands": {
       "status": {
         "cmd": "git status",
@@ -340,6 +344,26 @@
         "example": "git apply --cached -",
         "desc": "Εφαρμόζει patch στο index (staged area), προαιρετικά ανάποδα."
       }
+    },
+    "gitGlossary": {
+      "repository": { "term": "Repository", "desc": "Ένας φάκελος έργου που παρακολουθείται από Git με πλήρες ιστορικό και κλάδους." },
+      "workingTree": { "term": "Working tree", "desc": "Τα αρχεία που έχεις αυτή τη στιγμή στο δίσκο και επεξεργάζεσαι." },
+      "stage": { "term": "Stage (index)", "desc": "Περιοχή προετοιμασίας όπου επιλέγεις ποιες αλλαγές θα μπουν στο επόμενο commit." },
+      "commit": { "term": "Commit", "desc": "Αποθηκευμένο στιγμιότυπο staged αλλαγών με συγγραφέα, χρόνο και μήνυμα." },
+      "branch": { "term": "Branch", "desc": "Κινούμενος δείκτης σε γραμμή commits, για απομόνωση και οργάνωση εργασίας." },
+      "head": { "term": "HEAD", "desc": "Το τρέχον checkout commit ή το άκρο κλάδου που ακολουθεί το working tree." },
+      "checkout": { "term": "Checkout", "desc": "Αλλάζει το working tree και το HEAD σε άλλο branch ή commit." },
+      "origin": { "term": "origin", "desc": "Το προεπιλεγμένο όνομα remote, συνήθως προς το κύριο hosted repository." },
+      "remote": { "term": "Remote", "desc": "Άλλη τοποθεσία repository (π.χ. GitHub) για συγχρονισμό ιστορικού." },
+      "fetch": { "term": "Fetch", "desc": "Κατεβάζει commits/refs από remote χωρίς αλλαγή στον τρέχοντα κλάδο." },
+      "pull": { "term": "Pull", "desc": "Κάνει fetch από remote και μετά ενσωματώνει αλλαγές στον τρέχοντα κλάδο." },
+      "push": { "term": "Push", "desc": "Ανεβάζει τα τοπικά commits σου σε απομακρυσμένο κλάδο." },
+      "merge": { "term": "Merge", "desc": "Συνδυάζει άλλο ιστορικό branch/commit στον τρέχοντα κλάδο." },
+      "rebase": { "term": "Rebase", "desc": "Ξαναπαίζει commits πάνω σε νέα βάση για πιο γραμμικό ιστορικό." },
+      "tag": { "term": "Tag", "desc": "Ονομαστικό σημάδι για συγκεκριμένο commit, συνήθως για releases." },
+      "submodule": { "term": "Submodule", "desc": "Repository ενσωματωμένο μέσα σε άλλο repository σε συγκεκριμένο commit." },
+      "stash": { "term": "Stash", "desc": "Προσωρινή αποθήκευση τοπικών αλλαγών για ασφαλή αλλαγή context." },
+      "conflict": { "term": "Conflict", "desc": "Κατάσταση αρχείου που το Git δεν μπορεί να συγχωνεύσει αυτόματα και θέλει χειροκίνητη επίλυση." }
     },
     "remoteActivityNoChanges": "Δεν υπάρχουν νέες ενημερώσεις από το remote."
   },
