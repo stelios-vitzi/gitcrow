@@ -607,6 +607,23 @@ pub fn git_prune_remote(state: State<AppState>, remote: Option<String>) -> Resul
 }
 
 #[tauri::command]
+pub fn git_gitignore_exists(state: State<AppState>) -> Result<bool, String> {
+    with_repo(&state, git::gitignore_exists)
+}
+
+#[tauri::command]
+pub fn git_create_gitignore(state: State<AppState>) -> Result<(), String> {
+    log_git_command(&state, "touch .gitignore");
+    with_repo(&state, git::create_gitignore)
+}
+
+#[tauri::command]
+pub fn git_ignore_path(state: State<AppState>, path: String, is_dir: bool) -> Result<(), String> {
+    log_git_command(&state, "gitignore add <path>");
+    with_repo(&state, |repo| git::add_gitignore_entry(repo, &path, is_dir))
+}
+
+#[tauri::command]
 pub fn git_delete_local_tag(state: State<AppState>, name: String) -> Result<(), String> {
     log_git_command(&state, "git tag -d <tag>");
     with_repo(&state, |repo| git::delete_local_tag(repo, &name))

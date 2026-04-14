@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { FolderTree, List } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { FolderTree, List, Menu } from "lucide-vue-next";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { changesSelStaged, changesSelWorking } from "../../stores/changesSelection";
 import { layoutPrefs, setLayoutPref } from "../../stores/layoutPrefs";
 import { changesViewMode } from "../../stores/shellUi";
-import { stagePaths, status, unstagePaths } from "../../stores/repoWorkspace";
+import { createGitignore, gitignoreExists, stagePaths, status, unstagePaths } from "../../stores/repoWorkspace";
 import { buildChangeTree, flattenChangesForSection } from "../../utils/changePathsToTree";
 import GkChangeFileList from "./GkChangeFileList.vue";
 import GkChangeTreeView from "./GkChangeTreeView.vue";
@@ -30,6 +30,33 @@ const stagedFileCount = computed(() => status.value?.staged.length ?? 0);
 
 const selWorkingCount = computed(() => changesSelWorking.value.size);
 const selStagedCount = computed(() => changesSelStaged.value.size);
+const toolsOpen = ref(false);
+const hasGitignore = ref(true);
+
+async function refreshGitignoreState() {
+  try {
+    hasGitignore.value = await gitignoreExists();
+  } catch {
+    hasGitignore.value = true;
+  }
+}
+
+onMounted(() => {
+  void refreshGitignoreState();
+});
+
+watch(
+  () => status.value?.branch,
+  () => {
+    void refreshGitignoreState();
+  },
+);
+
+async function onCreateGitignore() {
+  await createGitignore();
+  hasGitignore.value = true;
+  toolsOpen.value = false;
+}
 
 async function bulkStageWorking() {
   const paths = [...changesSelWorking.value];
@@ -88,8 +115,34 @@ function onRowsResizeStart(ev: PointerEvent) {
   <div class="flex min-h-0 min-w-0 flex-1 flex-row bg-white dark:bg-[#14171e]">
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       <header
-        class="flex h-8 shrink-0 items-center justify-end gap-2 border-b border-zinc-200 px-2 dark:border-white/10"
+        class="relative flex h-8 shrink-0 items-center justify-end gap-2 border-b border-zinc-200 px-2 dark:border-white/10"
       >
+        <div class="relative mr-auto">
+          <button
+            type="button"
+            class="icon-btn h-7 w-7"
+            :title="t('gk.localTools')"
+            @click="toolsOpen = !toolsOpen"
+          >
+            <Menu class="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <div
+            v-if="toolsOpen"
+            class="absolute left-0 top-8 z-20 min-w-[220px] rounded-md border border-zinc-200 bg-white p-1 shadow-lg dark:border-white/10 dark:bg-[#252a33]"
+          >
+            <button
+              v-if="!hasGitignore"
+              type="button"
+              class="block w-full rounded px-2 py-1.5 text-left text-[11px] text-zinc-800 hover:bg-zinc-100 dark:text-neutral-200 dark:hover:bg-white/10"
+              @click="onCreateGitignore"
+            >
+              {{ t("gk.addGitignoreFile") }}
+            </button>
+            <p v-else class="px-2 py-1.5 text-[11px] text-neutral-500">
+              {{ t("gk.gitignoreAlreadyExists") }}
+            </p>
+          </div>
+        </div>
         <div
           class="flex shrink-0 items-center gap-0.5 rounded-lg border border-zinc-300/90 p-0.5 dark:border-white/15"
           role="tablist"

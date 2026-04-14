@@ -28,6 +28,7 @@ import {
   showPathInFileManager,
   stagePaths,
   status,
+  ignorePath,
   unstagePaths,
 } from "../../stores/repoWorkspace";
 import { partitionWorkingPaths } from "../../utils/workingSelectionPartition";
@@ -319,6 +320,7 @@ const ctxItems = computed((): GkMenuItem[] => {
     const refs = collectDescendantFileRefs(props.nodes, path);
     if (refs.length === 0) {
       return [
+        { id: "ignore-dir", label: t("ctx.file.ignoreDirectory") },
         { id: "reveal", label: showInFileManagerLabel() },
         { id: "copy", label: t("ctx.file.copyFolderPath") },
       ];
@@ -326,6 +328,7 @@ const ctxItems = computed((): GkMenuItem[] => {
     if (props.variant === "staged") {
       return [
         { id: "unstage-all", label: t("ctx.file.unstageAllInFolder") },
+        { id: "ignore-dir", label: t("ctx.file.ignoreDirectory") },
         { id: "reveal", label: showInFileManagerLabel() },
         { id: "copy", label: t("ctx.file.copyFolderPath") },
       ];
@@ -348,6 +351,7 @@ const ctxItems = computed((): GkMenuItem[] => {
       });
     }
     items.push({ id: "reveal", label: showInFileManagerLabel() });
+    items.push({ id: "ignore-dir", label: t("ctx.file.ignoreDirectory") });
     items.push({ id: "copy", label: t("ctx.file.copyFolderPath") });
     return items;
   }
@@ -355,6 +359,7 @@ const ctxItems = computed((): GkMenuItem[] => {
     if (changesSelStaged.value.size === 0) return [];
     return [
       { id: "unstage", label: t("git.unstage") },
+      { id: "ignore-file", label: t("ctx.file.ignoreFile") },
       { id: "reveal", label: showInFileManagerLabel() },
       { id: "copy", label: t("ctx.file.copyPath") },
     ];
@@ -369,6 +374,7 @@ const ctxItems = computed((): GkMenuItem[] => {
   if (untracked.length > 0) {
     items.push({ id: "delete", label: t("ctx.file.deleteUntracked"), danger: true });
   }
+  items.push({ id: "ignore-file", label: t("ctx.file.ignoreFile") });
   items.push({ id: "reveal", label: showInFileManagerLabel() });
   items.push({ id: "copy", label: t("ctx.file.copyPath") });
   return items;
@@ -408,6 +414,8 @@ async function onCtxSelect(id: string) {
         }
       } else if (id === "copy") {
         await navigator.clipboard.writeText(path);
+      } else if (id === "ignore-dir") {
+        await ignorePath(path, true);
       } else if (id === "reveal") {
         await showPathInFileManager(path);
       }
@@ -418,6 +426,8 @@ async function onCtxSelect(id: string) {
       if (sel.length === 0) return;
       if (id === "unstage") {
         await unstagePaths(sel);
+      } else if (id === "ignore-file") {
+        await ignorePath(sel[0]!, false);
       } else if (id === "reveal") {
         await showPathInFileManager(sel[0]!);
       } else if (id === "copy") {
@@ -430,6 +440,8 @@ async function onCtxSelect(id: string) {
     const { unstaged, untracked } = partitionWorkingPaths(status.value, sel);
     if (id === "stage") {
       await stagePaths(sel);
+    } else if (id === "ignore-file") {
+      await ignorePath(sel[0]!, false);
     } else if (id === "discard") {
       if (unstaged.length === 0) return;
       const ok = await showConfirmDialog({

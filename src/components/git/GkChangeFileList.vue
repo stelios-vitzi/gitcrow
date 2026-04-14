@@ -24,6 +24,7 @@ import {
   showPathInFileManager,
   stagePaths,
   status,
+  ignorePath,
   unstagePaths,
 } from "../../stores/repoWorkspace";
 import { partitionWorkingPaths } from "../../utils/workingSelectionPartition";
@@ -218,6 +219,7 @@ const ctxItems = computed((): GkMenuItem[] => {
     if (changesSelStaged.value.size === 0) return [];
     return [
       { id: "unstage", label: t("git.unstage") },
+      { id: "ignore-file", label: t("ctx.file.ignoreFile") },
       { id: "reveal", label: showInFileManagerLabel() },
       { id: "copy", label: t("ctx.file.copyPath") },
     ];
@@ -232,6 +234,7 @@ const ctxItems = computed((): GkMenuItem[] => {
   if (untracked.length > 0) {
     items.push({ id: "delete", label: t("ctx.file.deleteUntracked"), danger: true });
   }
+  items.push({ id: "ignore-file", label: t("ctx.file.ignoreFile") });
   items.push({ id: "reveal", label: showInFileManagerLabel() });
   items.push({ id: "copy", label: t("ctx.file.copyPath") });
   return items;
@@ -245,6 +248,8 @@ async function onCtxSelect(id: string) {
       if (sel.length === 0) return;
       if (id === "unstage") {
         await unstagePaths(sel);
+      } else if (id === "ignore-file") {
+        await ignorePath(sel[0]!, false);
       } else if (id === "reveal") {
         await showPathInFileManager(sel[0]!);
       } else if (id === "copy") {
@@ -259,6 +264,8 @@ async function onCtxSelect(id: string) {
 
     if (id === "stage") {
       await stagePaths(sel);
+    } else if (id === "ignore-file") {
+      await ignorePath(sel[0]!, false);
     } else if (id === "discard") {
       if (unstaged.length === 0) return;
       const ok = await showConfirmDialog({

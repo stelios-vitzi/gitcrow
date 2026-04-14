@@ -641,6 +641,22 @@ export async function cleanupMergedLocalBranches(): Promise<string[]> {
   return removed;
 }
 
+export async function gitignoreExists(): Promise<boolean> {
+  return invoke<boolean>("git_gitignore_exists");
+}
+
+export async function createGitignore() {
+  errorBanner.value = "";
+  await invoke("git_create_gitignore");
+  await refresh();
+}
+
+export async function ignorePath(path: string, isDir: boolean) {
+  errorBanner.value = "";
+  await invoke("git_ignore_path", { path, isDir });
+  await refresh();
+}
+
 export async function mergeCommit(oid: string) {
   errorBanner.value = "";
   await invoke("git_merge_commit", { oid });

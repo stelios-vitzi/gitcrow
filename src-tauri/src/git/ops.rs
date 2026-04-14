@@ -267,6 +267,73 @@ pub fn create_stash(repo: &Repository, message: &str) -> Result<(), String> {
     }
 }
 
+fn repo_gitignore_path(repo: &Repository) -> Result<PathBuf, String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    Ok(wd.join(".gitignore"))
+}
+
+pub fn gitignore_exists(repo: &Repository) -> Result<bool, String> {
+    Ok(repo_gitignore_path(repo)?.exists())
+}
+
+pub fn create_gitignore(repo: &Repository) -> Result<(), String> {
+    let p = repo_gitignore_path(repo)?;
+    if p.exists() {
+        return Ok(());
+    }
+    std::fs::write(&p, "").map_err(|e| e.to_string())
+}
+
+pub fn add_gitignore_entry(repo: &Repository, target_path: &str, is_dir: bool) -> Result<(), String> {
+    let p = repo_gitignore_path(repo)?;
+    if !p.exists() {
+        std::fs::write(&p, "").map_err(|e| e.to_string())?;
+    }
+    let raw = target_path.trim();
+    if raw.is_empty() {
+        return Err("Path is empty".to_string());
+    }
+    let mut entry = raw.replace('\\', "/");
+    while entry.starts_with("./") {
+        entry = entry[2..].to_string();
+    }
+    while entry.starts_with('/') {
+        entry = entry[1..].to_string();
+    }
+    if is_dir && !entry.ends_with('/') {
+        entry.push('/');
+    }
+    if !is_dir && entry.ends_with('/') {
+        entry.pop();
+    }
+    if entry.is_empty() {
+        return Err("Path is invalid".to_string());
+    }
+
+    let existing = std::fs::read_to_string(&p).unwrap_or_default();
+    let mut present = false;
+    for ln in existing.lines() {
+        let s = ln.trim();
+        if s == entry {
+            present = true;
+            break;
+        }
+    }
+    if present {
+        return Ok(());
+    }
+
+    let mut out = existing;
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&entry);
+    out.push('\n');
+    std::fs::write(&p, out).map_err(|e| e.to_string())
+}
+
 fn normalize_stash_ref(raw: &str) -> Result<String, String> {
     let t = raw.trim();
     if t.is_empty() {
