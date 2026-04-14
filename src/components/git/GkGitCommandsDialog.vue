@@ -9,26 +9,26 @@ function close() {
   shellModals.gitCommands = false;
 }
 
-const lines = computed(() => [
-  "git status",
-  "git add <paths...>",
-  "git reset <paths...>",
-  "git commit -m <subject>",
-  "git checkout <branch>",
-  "git checkout --detach <commit>",
-  "git branch <name> <commit>",
-  "git branch -d <name>",
-  "git branch -m <old> <new>",
-  "git merge <commit>",
-  "git cherry-pick <commit>",
-  "git rebase <onto>",
-  "git fetch",
-  "git pull",
-  "git push",
-  "git diff [--staged] [<path>]",
-  "git show <commit>",
-  "git ls-tree -r --name-only HEAD",
-  "git apply --cached [--reverse] -",
+const items = computed(() => [
+  "status",
+  "add",
+  "reset",
+  "commit",
+  "checkoutBranch",
+  "checkoutDetached",
+  "branchCreate",
+  "branchDelete",
+  "branchRename",
+  "merge",
+  "cherryPick",
+  "rebase",
+  "fetch",
+  "pull",
+  "push",
+  "diff",
+  "show",
+  "lsTree",
+  "applyCached",
 ]);
 </script>
 
@@ -57,9 +57,28 @@ const lines = computed(() => [
             {{ t("windowPrefs.close") }}
           </button>
         </div>
-        <pre
-          class="max-h-[65vh] overflow-auto rounded-lg border border-zinc-200 bg-zinc-950 p-3 text-[12px] leading-6 text-zinc-100 dark:border-white/10"
-        ><code>{{ lines.join("\n") }}</code></pre>
+        <p class="mb-3 text-xs text-zinc-500 dark:text-neutral-400">
+          {{ t("gk.gitCommandsHint") }}
+        </p>
+        <div class="max-h-[65vh] space-y-2 overflow-auto rounded-lg border border-zinc-200 bg-zinc-950 p-2 dark:border-white/10">
+          <details
+            v-for="id in items"
+            :key="id"
+            class="rounded-md border border-zinc-700/70 bg-zinc-900/80"
+          >
+            <summary class="cursor-pointer select-none px-3 py-2 font-mono text-[12px] text-zinc-100">
+              {{ t(`gk.gitCommands.${id}.cmd`) }}
+            </summary>
+            <div class="border-t border-zinc-700/70 px-3 py-2">
+              <p class="font-mono text-[12px] text-emerald-300">
+                {{ t(`gk.gitCommands.${id}.example`) }}
+              </p>
+              <p class="mt-1 text-[11px] text-zinc-300">
+                {{ t(`gk.gitCommands.${id}.desc`) }}
+              </p>
+            </div>
+          </details>
+        </div>
       </div>
     </div>
   </Teleport>

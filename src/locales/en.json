@@ -228,7 +228,105 @@
     "filesViewToggle": "HEAD files view mode",
     "newBranchNoCommits": "Create at least one commit before creating a branch.",
     "openGitBash": "Open Git Bash",
-    "gitCommandsTitle": "Git commands"
+    "gitCommandsTitle": "Git commands",
+    "gitCommandsHint": "Expand a command to see a practical example and what it does.",
+    "gitCommands": {
+      "status": {
+        "cmd": "git status",
+        "example": "git status",
+        "desc": "Show staged, unstaged, and untracked files in the current repository."
+      },
+      "add": {
+        "cmd": "git add <paths...>",
+        "example": "git add src/components/git/GkToolbar.vue",
+        "desc": "Stage one or more files for the next commit."
+      },
+      "reset": {
+        "cmd": "git reset <paths...>",
+        "example": "git reset src/components/git/GkToolbar.vue",
+        "desc": "Unstage files while keeping their working-tree changes."
+      },
+      "commit": {
+        "cmd": "git commit -m <subject>",
+        "example": "git commit -m \"Update toolbar actions\"",
+        "desc": "Create a commit from staged changes with a short message."
+      },
+      "checkoutBranch": {
+        "cmd": "git checkout <branch>",
+        "example": "git checkout feature/toolbar-cleanup",
+        "desc": "Switch HEAD and working tree to another branch."
+      },
+      "checkoutDetached": {
+        "cmd": "git checkout --detach <commit>",
+        "example": "git checkout --detach a1b2c3d",
+        "desc": "Check out a specific commit without moving a branch."
+      },
+      "branchCreate": {
+        "cmd": "git branch <name> <commit>",
+        "example": "git branch hotfix/ui-flicker a1b2c3d",
+        "desc": "Create a new branch that points to a specific commit."
+      },
+      "branchDelete": {
+        "cmd": "git branch -d <name>",
+        "example": "git branch -d old-feature",
+        "desc": "Delete a merged local branch."
+      },
+      "branchRename": {
+        "cmd": "git branch -m <old> <new>",
+        "example": "git branch -m feat-old feat-new",
+        "desc": "Rename a local branch."
+      },
+      "merge": {
+        "cmd": "git merge <commit>",
+        "example": "git merge a1b2c3d",
+        "desc": "Merge another history into the current branch."
+      },
+      "cherryPick": {
+        "cmd": "git cherry-pick <commit>",
+        "example": "git cherry-pick a1b2c3d",
+        "desc": "Apply one specific commit on top of the current branch."
+      },
+      "rebase": {
+        "cmd": "git rebase <onto>",
+        "example": "git rebase origin/main",
+        "desc": "Reapply current branch commits on top of another base commit."
+      },
+      "fetch": {
+        "cmd": "git fetch",
+        "example": "git fetch",
+        "desc": "Download remote refs and objects without changing local branches."
+      },
+      "pull": {
+        "cmd": "git pull",
+        "example": "git pull",
+        "desc": "Fetch from upstream and integrate into the current branch."
+      },
+      "push": {
+        "cmd": "git push",
+        "example": "git push --set-upstream origin feature/toolbar-cleanup",
+        "desc": "Upload local commits to the remote repository."
+      },
+      "diff": {
+        "cmd": "git diff [--staged] [<path>]",
+        "example": "git diff --staged src/components/git/GkToolbar.vue",
+        "desc": "Show textual differences for working tree or staged changes."
+      },
+      "show": {
+        "cmd": "git show <commit>",
+        "example": "git show a1b2c3d",
+        "desc": "Display commit metadata and patch for a single commit."
+      },
+      "lsTree": {
+        "cmd": "git ls-tree -r --name-only HEAD",
+        "example": "git ls-tree -r --name-only HEAD",
+        "desc": "List tracked file paths at HEAD."
+      },
+      "applyCached": {
+        "cmd": "git apply --cached [--reverse] -",
+        "example": "git apply --cached -",
+        "desc": "Apply a patch to the index (staged area), optionally in reverse."
+      }
+    }
   },
   "ctx": {
     "branchNamePrompt": "New branch name (spaces become hyphens)",

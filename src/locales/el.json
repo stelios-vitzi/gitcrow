@@ -228,7 +228,105 @@
     "filesViewToggle": "Τρόπος προβολής αρχείων HEAD",
     "newBranchNoCommits": "Δημιουργήστε τουλάχιστον ένα commit πριν δημιουργήσετε κλάδο.",
     "openGitBash": "Άνοιγμα Git Bash",
-    "gitCommandsTitle": "Εντολές Git"
+    "gitCommandsTitle": "Εντολές Git",
+    "gitCommandsHint": "Αναπτύξτε μια εντολή για πρακτικό παράδειγμα και σύντομη περιγραφή.",
+    "gitCommands": {
+      "status": {
+        "cmd": "git status",
+        "example": "git status",
+        "desc": "Εμφανίζει staged, unstaged και untracked αρχεία στο τρέχον αποθετήριο."
+      },
+      "add": {
+        "cmd": "git add <paths...>",
+        "example": "git add src/components/git/GkToolbar.vue",
+        "desc": "Κάνει stage ένα ή περισσότερα αρχεία για το επόμενο commit."
+      },
+      "reset": {
+        "cmd": "git reset <paths...>",
+        "example": "git reset src/components/git/GkToolbar.vue",
+        "desc": "Αφαιρεί αρχεία από το stage, κρατώντας τις αλλαγές στο working tree."
+      },
+      "commit": {
+        "cmd": "git commit -m <subject>",
+        "example": "git commit -m \"Update toolbar actions\"",
+        "desc": "Δημιουργεί commit από staged αλλαγές με σύντομο μήνυμα."
+      },
+      "checkoutBranch": {
+        "cmd": "git checkout <branch>",
+        "example": "git checkout feature/toolbar-cleanup",
+        "desc": "Μετακινεί το HEAD και το working tree σε άλλο κλάδο."
+      },
+      "checkoutDetached": {
+        "cmd": "git checkout --detach <commit>",
+        "example": "git checkout --detach a1b2c3d",
+        "desc": "Κάνει checkout συγκεκριμένο commit χωρίς να μετακινήσει κλάδο."
+      },
+      "branchCreate": {
+        "cmd": "git branch <name> <commit>",
+        "example": "git branch hotfix/ui-flicker a1b2c3d",
+        "desc": "Δημιουργεί νέο κλάδο που δείχνει σε συγκεκριμένο commit."
+      },
+      "branchDelete": {
+        "cmd": "git branch -d <name>",
+        "example": "git branch -d old-feature",
+        "desc": "Διαγράφει συγχωνευμένο τοπικό κλάδο."
+      },
+      "branchRename": {
+        "cmd": "git branch -m <old> <new>",
+        "example": "git branch -m feat-old feat-new",
+        "desc": "Μετονομάζει τοπικό κλάδο."
+      },
+      "merge": {
+        "cmd": "git merge <commit>",
+        "example": "git merge a1b2c3d",
+        "desc": "Συγχωνεύει άλλο ιστορικό στον τρέχοντα κλάδο."
+      },
+      "cherryPick": {
+        "cmd": "git cherry-pick <commit>",
+        "example": "git cherry-pick a1b2c3d",
+        "desc": "Εφαρμόζει ένα συγκεκριμένο commit πάνω στον τρέχοντα κλάδο."
+      },
+      "rebase": {
+        "cmd": "git rebase <onto>",
+        "example": "git rebase origin/main",
+        "desc": "Επανατοποθετεί τα commits του τρέχοντος κλάδου σε νέα βάση."
+      },
+      "fetch": {
+        "cmd": "git fetch",
+        "example": "git fetch",
+        "desc": "Κατεβάζει refs/objects από remote χωρίς αλλαγή τοπικών κλάδων."
+      },
+      "pull": {
+        "cmd": "git pull",
+        "example": "git pull",
+        "desc": "Κάνει fetch και ενσωματώνει τις αλλαγές στον τρέχοντα κλάδο."
+      },
+      "push": {
+        "cmd": "git push",
+        "example": "git push --set-upstream origin feature/toolbar-cleanup",
+        "desc": "Ανεβάζει τα τοπικά commits στο απομακρυσμένο αποθετήριο."
+      },
+      "diff": {
+        "cmd": "git diff [--staged] [<path>]",
+        "example": "git diff --staged src/components/git/GkToolbar.vue",
+        "desc": "Εμφανίζει διαφορές για working tree ή staged αλλαγές."
+      },
+      "show": {
+        "cmd": "git show <commit>",
+        "example": "git show a1b2c3d",
+        "desc": "Εμφανίζει metadata και patch για ένα commit."
+      },
+      "lsTree": {
+        "cmd": "git ls-tree -r --name-only HEAD",
+        "example": "git ls-tree -r --name-only HEAD",
+        "desc": "Λίστα tracked αρχείων στο HEAD."
+      },
+      "applyCached": {
+        "cmd": "git apply --cached [--reverse] -",
+        "example": "git apply --cached -",
+        "desc": "Εφαρμόζει patch στο index (staged area), προαιρετικά ανάποδα."
+      }
+    }
   },
   "ctx": {
     "branchNamePrompt": "Όνομα νέου κλάδου (τα κενά γίνονται παύλες)",
