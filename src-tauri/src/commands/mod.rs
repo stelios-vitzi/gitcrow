@@ -25,6 +25,21 @@ pub struct GitHostAccount {
     pub email: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAccount {
+    pub id: String,
+    pub name: String,
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAccountsState {
+    pub accounts: Vec<LocalAccount>,
+    pub active_id: Option<String>,
+}
+
 #[tauri::command]
 pub fn get_user_profile(state: State<AppState>) -> Result<UserProfile, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
@@ -61,6 +76,37 @@ pub fn set_git_accounts(state: State<AppState>, accounts: Vec<GitHostAccount>) -
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let json = serde_json::to_string(&accounts).map_err(|e| e.to_string())?;
     db::set_meta(&conn, user_identity::META_GIT_ACCOUNTS, &json).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_local_accounts(state: State<AppState>) -> Result<LocalAccountsState, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let raw = db::get_meta(&conn, user_identity::META_LOCAL_ACCOUNTS).map_err(|e| e.to_string())?;
+    let active = db::get_meta(&conn, user_identity::META_ACTIVE_LOCAL_ACCOUNT_ID).map_err(|e| e.to_string())?;
+    let accounts = match raw {
+        None => Vec::new(),
+        Some(s) if s.trim().is_empty() => Vec::new(),
+        Some(s) => serde_json::from_str(&s).map_err(|e| e.to_string())?,
+    };
+    let active_id = active.and_then(|s| {
+        let t = s.trim().to_string();
+        if t.is_empty() { None } else { Some(t) }
+    });
+    Ok(LocalAccountsState { accounts, active_id })
+}
+
+#[tauri::command]
+pub fn set_local_accounts(state: State<AppState>, data: LocalAccountsState) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(&data.accounts).map_err(|e| e.to_string())?;
+    db::set_meta(&conn, user_identity::META_LOCAL_ACCOUNTS, &json).map_err(|e| e.to_string())?;
+    db::set_meta(
+        &conn,
+        user_identity::META_ACTIVE_LOCAL_ACCOUNT_ID,
+        &data.active_id.unwrap_or_default(),
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 

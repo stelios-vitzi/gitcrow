@@ -56,6 +56,8 @@
     "title": "Προτιμήσεις",
     "openAria": "Άνοιγμα προτιμήσεων",
     "appearance": "Εμφάνιση",
+    "tabGeneral": "Γενικά",
+    "tabAccounts": "Λογαριασμοί",
     "save": "Αποθήκευση",
     "gitIdentity": "Συγγραφέας Git",
     "gitIdentityHint": "Αν συμπληρωθούν και όνομα και email, χρησιμοποιούνται πάντα. Αν μόνο το όνομα, γίνεται ταίριασμα του host του origin με λογαριασμό παρακάτω. Το Git user.name δεν χρησιμοποιείται αυτόματα — όταν δεν ισχύει τίποτα άλλο, ως όνομα συγγραφέα χρησιμοποιείται το όνομα του υπολογιστή.",
@@ -64,6 +66,7 @@
     "userEmail": "Email",
     "userEmailPlaceholder": "you@example.com",
     "hostedAccounts": "Λογαριασμοί hosting",
+    "linkedAccounts": "Συνδεδεμένοι λογαριασμοί παρόχων",
     "hostedAccountsHint": "Κάθε γραμμή έχει Host (π.χ. github.com). Συγκρίνεται με το host του origin ώστε τα commits να πάρουν σωστό όνομα χρήστη και email.",
     "hostedAccountsOrderHint": "Η πρώτη γραμμή που ταιριάζει στο origin κερδίζει — βάλε τον κύριο λογαριασμό επάνω.",
     "hostedAccountsEmpty": "Δεν υπάρχουν εγγραφές. Πρόσθεσε μία με Host ίδιο με το origin (π.χ. github.com) και το username σου εκεί.",
@@ -78,6 +81,11 @@
     "accountEmailOptional": "Email (προαιρετικό)",
     "accountEmailPlaceholder": "noreply ή email προφίλ",
     "addAccount": "Προσθήκη λογαριασμού",
+    "localAccounts": "Τοπικοί λογαριασμοί",
+    "localAccountsHint": "Δημιουργήστε τοπικές ταυτότητες και επιλέξτε μία ως ενεργό συγγραφέα commits για την εφαρμογή.",
+    "localAccountsEmpty": "Δεν υπάρχουν τοπικοί λογαριασμοί ακόμη. Προσθέστε έναν και επιλέξτε τον για commits.",
+    "addLocalAccount": "Προσθήκη τοπικού λογαριασμού",
+    "localAccountUseForCommits": "Χρήση αυτού του λογαριασμού για commits",
     "removeAccount": "Αφαίρεση",
     "sshSection": "SSH",
     "sshBody": "Τα remotes με μορφή git@host:… βασίζονται στον SSH agent και τα κλειδιά του συστήματος (π.χ. ~/.ssh/id_ed25519.pub σε κάθε host). Πρόσθεσε το δημόσιο κλειδί στις ρυθμίσεις του host. Τα HTTPS remotes χρησιμοποιούν credential helper ή token."
@@ -120,6 +128,7 @@
     "menu": {
       "general": "Γενικά",
       "appearance": "Εμφάνιση",
+      "accounts": "Λογαριασμοί",
       "git": "Git",
       "advanced": "Για προχωρημένους"
     },

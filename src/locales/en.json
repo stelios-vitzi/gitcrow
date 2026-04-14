@@ -56,6 +56,8 @@
     "title": "Preferences",
     "openAria": "Open preferences",
     "appearance": "Appearance",
+    "tabGeneral": "General",
+    "tabAccounts": "Accounts",
     "save": "Save",
     "gitIdentity": "Git author",
     "gitIdentityHint": "If both name and email are set, they are always used as the commit author. If only the name is set, the app matches your origin host to a hosted account below and uses that email (or a provider noreply address). Git’s user.name is never used automatically — when nothing else applies, the computer name is used as the author name.",
@@ -64,6 +66,7 @@
     "userEmail": "Email",
     "userEmailPlaceholder": "you@example.com",
     "hostedAccounts": "Hosted accounts",
+    "linkedAccounts": "Linked provider accounts",
     "hostedAccountsHint": "Each row is keyed by Host (for example github.com). We compare it to the host of your origin remote so commits can use the right username and email.",
     "hostedAccountsOrderHint": "The first row that matches origin’s host wins — put your main account at the top.",
     "hostedAccountsEmpty": "No accounts yet. Add one whose Host matches origin (e.g. github.com) and your username on that host.",
@@ -78,6 +81,11 @@
     "accountEmailOptional": "Email (optional)",
     "accountEmailPlaceholder": "noreply id or profile email",
     "addAccount": "Add account",
+    "localAccounts": "Local accounts",
+    "localAccountsHint": "Create local identities and select one as the active commit author for this app.",
+    "localAccountsEmpty": "No local accounts yet. Add one and select it for commits.",
+    "addLocalAccount": "Add local account",
+    "localAccountUseForCommits": "Use this account for commits",
     "removeAccount": "Remove",
     "sshSection": "SSH",
     "sshBody": "Remotes that use git@host:… rely on your system’s SSH agent and keys (for example ~/.ssh/id_ed25519.pub on each host). Add the same public key in your Git host’s settings. HTTPS remotes use the credential helper or a token instead."
@@ -120,6 +128,7 @@
     "menu": {
       "general": "General",
       "appearance": "Appearance",
+      "accounts": "Accounts",
       "git": "Git",
       "advanced": "Advanced"
     },

@@ -1,10 +1,8 @@
 import { ref } from "vue";
-import { loadUserProfile } from "./userProfile";
 
 export type AppModalState =
   | { kind: "closed" }
-  | { kind: "confirm"; title: string; message: string; danger: boolean }
-  | { kind: "preferences" };
+  | { kind: "confirm"; title: string; message: string; danger: boolean };
 
 export const appModal = ref<AppModalState>({ kind: "closed" });
 
@@ -19,10 +17,6 @@ export function showConfirmDialog(opts: {
   if (confirmResolver) {
     confirmResolver(false);
     confirmResolver = null;
-  }
-  if (appModal.value.kind === "preferences") {
-    appModal.value = { kind: "closed" };
-    void loadUserProfile();
   }
   return new Promise((resolve) => {
     confirmResolver = resolve;
@@ -42,23 +36,4 @@ export function resolveConfirmDialog(ok: boolean) {
     confirmResolver(ok);
     confirmResolver = null;
   }
-}
-
-/** Opens preferences inside the same shell as `showConfirmDialog`. */
-export function openPreferencesModal() {
-  if (confirmResolver) {
-    confirmResolver(false);
-    confirmResolver = null;
-  }
-  if (appModal.value.kind === "confirm") {
-    appModal.value = { kind: "closed" };
-  }
-  appModal.value = { kind: "preferences" };
-}
-
-/** Close preferences and refresh profile from disk (same as legacy cancel). */
-export function dismissPreferencesModal() {
-  if (appModal.value.kind !== "preferences") return;
-  appModal.value = { kind: "closed" };
-  void loadUserProfile();
 }

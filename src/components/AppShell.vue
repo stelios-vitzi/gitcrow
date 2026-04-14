@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { openPreferencesModal } from "../stores/appModal";
 import {
   applySavedWindowSize,
   layoutPrefs,
@@ -9,6 +8,7 @@ import {
   setLayoutPref,
   startWindowSizeTracking,
 } from "../stores/layoutPrefs";
+import { openWindowPrefsModal } from "../stores/windowPrefsModal";
 import { showLeftPanel } from "../stores/shellUi";
 import { errorBanner, isRepoOpen, refresh, restoreSession } from "../stores/repoWorkspace";
 import { setupRemoteProgressListener } from "../stores/remoteSync";
@@ -58,7 +58,7 @@ function onDocumentVisibilityChange() {
 function onPrefsShortcut(ev: KeyboardEvent) {
   if ((ev.ctrlKey || ev.metaKey) && ev.key === ",") {
     ev.preventDefault();
-    openPreferencesModal();
+    openWindowPrefsModal();
   }
 }
 

@@ -6,10 +6,16 @@ import { useI18n } from "vue-i18n";
 import { useTheme, type ThemePreference } from "../composables/useTheme";
 import { loadCommitIdentityPreview } from "../stores/repoWorkspace";
 import {
+  activeLocalAccountId,
   addGitAccount,
+  addLocalAccount,
   gitAccounts,
   loadUserProfile,
+  localAccounts,
   persistGitAccounts,
+  persistLocalAccounts,
+  persistUserProfile,
+  removeLocalAccount,
   userProfile,
 } from "../stores/userProfile";
 import {
@@ -20,7 +26,7 @@ import {
 
 const { t } = useI18n();
 const maximized = ref(false);
-const prefsMenuKeys = ["general", "appearance", "git", "advanced"] as const;
+const prefsMenuKeys = ["general", "appearance", "accounts", "git", "advanced"] as const;
 const selectedPrefsMenu = ref<(typeof prefsMenuKeys)[number]>("general");
 const selectedPrefsLabel = computed(() => t(`windowPrefs.menu.${selectedPrefsMenu.value}`));
 const { preference, setPreference } = useTheme();
@@ -56,7 +62,7 @@ watch(windowPrefsModalOpen, (open) => {
 });
 
 watch(selectedPrefsMenu, (next) => {
-  if (next !== "git") return;
+  if (next !== "git" && next !== "accounts") return;
   void loadGitReadOnlyData();
 });
 
@@ -143,6 +149,15 @@ async function onSaveGitAccounts() {
   gitSaveMessage.value = "";
   gitSaveError.value = "";
   try {
+    const active = localAccounts.value.find((a) => a.id === activeLocalAccountId.value) ?? null;
+    if (active) {
+      userProfile.value = {
+        name: active.name.trim(),
+        email: (active.email ?? "").trim(),
+      };
+    }
+    await persistLocalAccounts();
+    await persistUserProfile();
     await persistGitAccounts();
     await loadCommitIdentityPreview();
     gitSaveMessage.value = t("windowPrefs.git.accountsSaved");
@@ -151,6 +166,16 @@ async function onSaveGitAccounts() {
   } finally {
     gitSaveLoading.value = false;
   }
+}
+
+function onAddLocalAccount() {
+  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) return;
+  addLocalAccount();
+}
+
+function onRemoveLocalAccount(index: number) {
+  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) return;
+  removeLocalAccount(index);
 }
 
 async function onToggleMaximize() {
@@ -336,6 +361,132 @@ function onClose() {
                   {{ t("windowPrefs.general.versionLabel") }}
                 </p>
                 <p class="mt-2 font-mono text-sm text-zinc-800 dark:text-neutral-200">{{ appVersion }}</p>
+              </div>
+            </div>
+
+            <div v-else-if="selectedPrefsMenu === 'accounts'" class="mt-5 max-w-2xl space-y-4">
+              <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
+                {{ t("prefs.localAccounts") }}
+              </p>
+              <p class="text-sm leading-6 text-zinc-600 dark:text-neutral-300">
+                {{ t("prefs.localAccountsHint") }}
+              </p>
+              <div
+                class="rounded-md border border-zinc-200 bg-zinc-50 p-4 text-xs text-zinc-700 dark:border-white/10 dark:bg-white/5 dark:text-neutral-300"
+              >
+                <p v-if="gitReadLoading">{{ t("windowPrefs.git.readLoading") }}</p>
+                <p v-else-if="gitReadError" class="text-red-700 dark:text-red-300">{{ gitReadError }}</p>
+                <template v-else>
+                  <div
+                    v-if="!localAccounts.length"
+                    class="rounded-md border border-dashed border-zinc-300 bg-white/70 px-3 py-2 text-xs text-neutral-600 dark:border-white/15 dark:bg-white/5 dark:text-neutral-400"
+                  >
+                    {{ t("prefs.localAccountsEmpty") }}
+                  </div>
+                  <ul v-else class="space-y-2">
+                    <li
+                      v-for="(acc, idx) in localAccounts"
+                      :key="acc.id"
+                      class="rounded-md border border-zinc-200 bg-white/70 p-3 dark:border-white/10 dark:bg-white/5"
+                    >
+                      <label class="mb-2 flex items-center gap-2 text-[11px] text-zinc-600 dark:text-neutral-300">
+                        <input
+                          type="radio"
+                          :checked="activeLocalAccountId === acc.id"
+                          @change="activeLocalAccountId = acc.id"
+                        />
+                        {{ t("prefs.localAccountUseForCommits") }}
+                      </label>
+                      <div class="grid gap-2 sm:grid-cols-2">
+                        <input
+                          v-model="acc.name"
+                          type="text"
+                          class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                          :placeholder="t('prefs.userNamePlaceholder')"
+                        />
+                        <input
+                          :value="acc.email ?? ''"
+                          type="email"
+                          class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                          :placeholder="t('prefs.userEmailPlaceholder')"
+                          @input="acc.email = ($event.target as HTMLInputElement).value.trim() || null"
+                        />
+                      </div>
+                      <div class="mt-2 flex justify-end">
+                        <button
+                          type="button"
+                          class="rounded-md border border-zinc-300 bg-white px-2 py-1 text-[11px] font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:hover:bg-white/10"
+                          :disabled="gitSaveLoading"
+                          @click="onRemoveLocalAccount(idx)"
+                        >
+                          {{ t("prefs.removeAccount") }}
+                        </button>
+                      </div>
+                    </li>
+                  </ul>
+                  <div class="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      class="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:hover:bg-white/10"
+                      :disabled="gitSaveLoading"
+                      @click="onAddLocalAccount"
+                    >
+                      {{ t("prefs.addLocalAccount") }}
+                    </button>
+                  </div>
+                </template>
+              </div>
+
+              <div
+                class="rounded-md border border-zinc-200 bg-zinc-50 p-4 text-xs text-zinc-700 dark:border-white/10 dark:bg-white/5 dark:text-neutral-300"
+              >
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
+                  {{ t("prefs.linkedAccounts") }}
+                </p>
+                <p class="mt-2 text-sm leading-6 text-zinc-600 dark:text-neutral-300">
+                  {{ t("prefs.hostedAccountsHint") }}
+                </p>
+                <ul
+                  v-if="gitAccounts.length"
+                  class="mt-3 space-y-1.5 border-t border-zinc-200 pt-3 dark:border-white/10"
+                >
+                  <li
+                    v-for="(acc, idx) in gitAccounts"
+                    :key="acc.id || `acc-${idx}`"
+                    class="font-mono text-[11px] text-zinc-600 dark:text-neutral-400"
+                  >
+                    {{ acc.provider }} · {{ acc.host || "—" }} · @{{ acc.username || "—" }}
+                  </li>
+                </ul>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:hover:bg-white/10"
+                    :disabled="gitReadLoading || gitSaveLoading"
+                    @click="onAddGitAccount"
+                  >
+                    {{ t("prefs.addAccount") }}
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
+                    :disabled="gitReadLoading || gitSaveLoading"
+                    @click="onSaveGitAccounts"
+                  >
+                    {{
+                      gitSaveLoading
+                        ? t("windowPrefs.git.accountsSaving")
+                        : t("windowPrefs.git.saveAccounts")
+                    }}
+                  </button>
+                </div>
+                <p v-if="gitSaveError" class="mt-2 text-red-700 dark:text-red-300">{{ gitSaveError }}</p>
+                <p
+                  v-if="gitSaveMessage"
+                  class="mt-2 text-emerald-700 dark:text-emerald-300"
+                >
+                  {{ gitSaveMessage }}
+                </p>
               </div>
             </div>
 

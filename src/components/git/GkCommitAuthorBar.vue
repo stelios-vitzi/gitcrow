@@ -3,7 +3,7 @@ import { User } from "lucide-vue-next";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { commitIdentityPreview } from "../../stores/repoWorkspace";
-import { openPreferencesModal } from "../../stores/appModal";
+import { openWindowPrefsModal } from "../../stores/windowPrefsModal";
 
 const { t } = useI18n();
 
@@ -36,7 +36,7 @@ const originHint = computed(() => {
 });
 
 function openPrefs() {
-  openPreferencesModal();
+  openWindowPrefsModal();
 }
 </script>
 

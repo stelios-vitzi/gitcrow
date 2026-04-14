@@ -1177,9 +1177,17 @@ pub fn diff_staged(repo: &Repository, path: &str) -> Result<String, String> {
 pub fn stage_paths(repo: &Repository, paths: &[String]) -> Result<(), String> {
     let mut index = repo.index().map_err(|e| e.to_string())?;
     for p in paths {
-        index
-            .add_path(Path::new(p))
-            .map_err(|e| format!("stage {p}: {e}"))?;
+        let path = Path::new(p);
+        match index.add_path(path) {
+            Ok(_) => {}
+            Err(add_err) if add_err.code() == git2::ErrorCode::NotFound => {
+                // `git add <path>` on a deleted tracked file stages the deletion.
+                index
+                    .remove_path(path)
+                    .map_err(|e| format!("stage {p}: {e}"))?;
+            }
+            Err(add_err) => return Err(format!("stage {p}: {add_err}")),
+        }
     }
     index.write().map_err(|e| e.to_string())
 }

@@ -14,13 +14,29 @@ export interface GitHostAccount {
   email: string | null;
 }
 
+export interface LocalAccount {
+  id: string;
+  name: string;
+  email: string | null;
+}
+
+type LocalAccountsState = {
+  accounts: LocalAccount[];
+  activeId: string | null;
+};
+
 export const userProfile = ref<UserProfile>({ name: "", email: "" });
 export const gitAccounts = ref<GitHostAccount[]>([]);
+export const localAccounts = ref<LocalAccount[]>([]);
+export const activeLocalAccountId = ref<string | null>(null);
 
 export async function loadUserProfile() {
   try {
     userProfile.value = await invoke<UserProfile>("get_user_profile");
     gitAccounts.value = await invoke<GitHostAccount[]>("get_git_accounts");
+    const la = await invoke<LocalAccountsState>("get_local_accounts");
+    localAccounts.value = la.accounts ?? [];
+    activeLocalAccountId.value = la.activeId ?? null;
   } catch {
     /* Web preview without Tauri */
   }
@@ -32,6 +48,15 @@ export async function persistUserProfile() {
 
 export async function persistGitAccounts() {
   await invoke("set_git_accounts", { accounts: gitAccounts.value });
+}
+
+export async function persistLocalAccounts() {
+  await invoke("set_local_accounts", {
+    data: {
+      accounts: localAccounts.value,
+      activeId: activeLocalAccountId.value,
+    },
+  });
 }
 
 export function defaultHostForProvider(provider: string): string {
@@ -59,4 +84,24 @@ export function addGitAccount() {
 
 export function removeGitAccount(index: number) {
   gitAccounts.value.splice(index, 1);
+}
+
+export function addLocalAccount() {
+  const id = crypto.randomUUID();
+  localAccounts.value.push({
+    id,
+    name: "",
+    email: null,
+  });
+  if (!activeLocalAccountId.value) {
+    activeLocalAccountId.value = id;
+  }
+}
+
+export function removeLocalAccount(index: number) {
+  const id = localAccounts.value[index]?.id ?? null;
+  localAccounts.value.splice(index, 1);
+  if (id && activeLocalAccountId.value === id) {
+    activeLocalAccountId.value = localAccounts.value[0]?.id ?? null;
+  }
 }

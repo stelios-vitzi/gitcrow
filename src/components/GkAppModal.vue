@@ -3,11 +3,9 @@ import { computed, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   appModal,
-  dismissPreferencesModal,
   resolveConfirmDialog,
 } from "../stores/appModal";
 import type { AppModalState } from "../stores/appModal";
-import PreferencesForm from "./PreferencesForm.vue";
 
 const { t } = useI18n();
 
@@ -26,7 +24,6 @@ const confirmModal = computed(
 function onBackdrop() {
   const k = appModal.value.kind;
   if (k === "confirm") resolveConfirmDialog(false);
-  else if (k === "preferences") dismissPreferencesModal();
 }
 
 function onEsc(ev: KeyboardEvent) {
@@ -35,7 +32,6 @@ function onEsc(ev: KeyboardEvent) {
   if (k === "closed") return;
   ev.preventDefault();
   if (k === "confirm") resolveConfirmDialog(false);
-  else if (k === "preferences") dismissPreferencesModal();
 }
 
 watch(
@@ -99,16 +95,6 @@ onUnmounted(() => window.removeEventListener("keydown", onEsc));
         </div>
       </div>
 
-      <div
-        v-else-if="modal.kind === 'preferences'"
-        class="max-h-[min(90vh,760px)] w-full max-w-lg overflow-y-auto rounded-xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-[#1e2229]"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="t('prefs.title')"
-        @mousedown.stop
-      >
-        <PreferencesForm />
-      </div>
     </div>
   </Teleport>
 </template>

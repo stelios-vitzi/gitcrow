@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub const META_USER_NAME: &str = "user.name";
 pub const META_USER_EMAIL: &str = "user.email";
 pub const META_GIT_ACCOUNTS: &str = "git.accounts";
+pub const META_LOCAL_ACCOUNTS: &str = "user.local_accounts";
+pub const META_ACTIVE_LOCAL_ACCOUNT_ID: &str = "user.active_local_account_id";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,6 +19,14 @@ struct StoredGitAccount {
     provider: String,
     host: String,
     username: String,
+    email: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredLocalAccount {
+    id: String,
+    name: String,
     email: Option<String>,
 }
 
@@ -86,6 +96,33 @@ fn find_account_for_host<'a>(
     host: &str,
 ) -> Option<&'a StoredGitAccount> {
     accounts.iter().find(|a| account_matches_host(a, host))
+}
+
+fn load_local_accounts(conn: &Connection) -> Result<Vec<StoredLocalAccount>, String> {
+    let raw = db::get_meta(conn, META_LOCAL_ACCOUNTS).map_err(|e| e.to_string())?;
+    match raw {
+        None => Ok(Vec::new()),
+        Some(s) if s.trim().is_empty() => Ok(Vec::new()),
+        Some(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),
+    }
+}
+
+fn active_local_account(conn: &Connection) -> Result<Option<StoredLocalAccount>, String> {
+    let active_id = db::get_meta(conn, META_ACTIVE_LOCAL_ACCOUNT_ID)
+        .map_err(|e| e.to_string())?
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let accounts = load_local_accounts(conn)?;
+    if accounts.is_empty() {
+        return Ok(None);
+    }
+    if let Some(id) = active_id {
+        if let Some(acc) = accounts.into_iter().find(|a| a.id.trim() == id) {
+            return Ok(Some(acc));
+        }
+        return Ok(None);
+    }
+    Ok(None)
 }
 
 /// When the account has no explicit email, use provider / host heuristics for a noreply address.
@@ -163,6 +200,25 @@ pub fn host_from_remote_url(url: &str) -> Option<String> {
 
 /// Resolved name, email, provenance, and optional `origin` / matched account metadata.
 pub fn resolve_commit_identity(conn: &Connection, repo: &Repository) -> Result<CommitIdentityPreview, String> {
+    if let Some(local) = active_local_account(conn)? {
+        let n = local.name.trim().to_string();
+        if !n.is_empty() {
+            let email = local
+                .email
+                .as_ref()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| derived_placeholder_email(&n));
+            return Ok(CommitIdentityPreview {
+                name: n,
+                email,
+                source: "local_account".to_string(),
+                origin_url: origin_fetch_url(repo),
+                matched_account_host: None,
+            });
+        }
+    }
+
     let accounts = load_accounts(conn)?;
     let origin_url = origin_fetch_url(repo);
     let origin_host = origin_url
