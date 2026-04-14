@@ -55,6 +55,14 @@ pub struct SshKeyInfo {
     pub public_key: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledEditorInfo {
+    pub id: String,
+    pub label: String,
+    pub launch_command: String,
+}
+
 fn log_cmd_error(scope: &str, err: &str) -> String {
     eprintln!("[rust:{scope}] {err}");
     err.to_string()
@@ -355,6 +363,37 @@ fn current_repo_path(state: &State<AppState>) -> Result<PathBuf, String> {
         .ok_or_else(|| "No repository is currently open".to_string())
 }
 
+fn command_exists(cmd: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("where")
+            .arg(cmd)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new("which")
+            .arg(cmd)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+}
+
+fn candidate_editors() -> Vec<(&'static str, &'static str, &'static str)> {
+    vec![
+        ("cursor", "Cursor", "cursor"),
+        ("vscode", "VS Code", "code"),
+        ("vscode-insiders", "VS Code Insiders", "code-insiders"),
+        ("windsurf", "Windsurf", "windsurf"),
+        ("idea", "IntelliJ IDEA", "idea64"),
+        ("webstorm", "WebStorm", "webstorm64"),
+        ("pycharm", "PyCharm", "pycharm64"),
+    ]
+}
+
 #[cfg(target_os = "windows")]
 fn launch_git_bash_in(dir: &Path) -> Result<(), String> {
     let candidates = [
@@ -458,6 +497,50 @@ pub fn open_in_file_manager(state: State<AppState>, path: String) -> Result<(), 
 
     #[allow(unreachable_code)]
     Err("Unsupported OS".to_string())
+}
+
+#[tauri::command]
+pub fn list_installed_editors() -> Vec<InstalledEditorInfo> {
+    let mut out = Vec::new();
+    for (id, label, cmd) in candidate_editors() {
+        if command_exists(cmd) {
+            out.push(InstalledEditorInfo {
+                id: id.to_string(),
+                label: label.to_string(),
+                launch_command: cmd.to_string(),
+            });
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub fn open_in_editor(state: State<AppState>, editor_id: String, path: String) -> Result<(), String> {
+    let input = path.trim();
+    if input.is_empty() {
+        return Err("Path is empty".to_string());
+    }
+    let repo = current_repo_path(&state)?;
+    let target = {
+        let p = Path::new(input);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            repo.join(p)
+        }
+    };
+    let target = std::fs::canonicalize(&target).unwrap_or(target);
+    let id = editor_id.trim().to_lowercase();
+    let cmd = candidate_editors()
+        .into_iter()
+        .find(|(eid, _, _)| *eid == id)
+        .map(|(_, _, c)| c)
+        .ok_or_else(|| format!("Unsupported editor id: {editor_id}"))?;
+    Command::new(cmd)
+        .arg(&target)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open editor {cmd}: {e}"))
 }
 
 #[cfg(test)]

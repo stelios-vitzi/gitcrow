@@ -345,6 +345,11 @@ pub fn git_status(state: State<AppState>) -> Result<git::GitStatusSnapshot, Stri
 }
 
 #[tauri::command]
+pub fn git_conflict_state(state: State<AppState>) -> Result<git::GitConflictState, String> {
+    with_repo(&state, |repo| git::conflict_state(repo))
+}
+
+#[tauri::command]
 pub fn git_stage(state: State<AppState>, paths: Vec<String>) -> Result<(), String> {
     log_git_command(&state, "git add <paths...>");
     with_repo(&state, |repo| git::stage_paths(repo, &paths))?;

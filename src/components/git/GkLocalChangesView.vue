@@ -1,11 +1,27 @@
 <script setup lang="ts">
-import { FolderTree, List, Menu } from "lucide-vue-next";
+import { AlertTriangle, FolderTree, List, Menu } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { changesSelStaged, changesSelWorking } from "../../stores/changesSelection";
 import { layoutPrefs, setLayoutPref } from "../../stores/layoutPrefs";
 import { changesViewMode } from "../../stores/shellUi";
-import { createGitignore, gitignoreExists, stagePaths, status, unstagePaths } from "../../stores/repoWorkspace";
+import {
+  cherryPickAbort,
+  cherryPickContinue,
+  conflictState,
+  createGitignore,
+  gitignoreExists,
+  installedEditors,
+  loadInstalledEditors,
+  mergeAbort,
+  openPathInEditor,
+  rebaseAbort,
+  rebaseContinue,
+  refresh,
+  stagePaths,
+  status,
+  unstagePaths,
+} from "../../stores/repoWorkspace";
 import { buildChangeTree, flattenChangesForSection } from "../../utils/changePathsToTree";
 import GkChangeFileList from "./GkChangeFileList.vue";
 import GkChangeTreeView from "./GkChangeTreeView.vue";
@@ -32,6 +48,8 @@ const selWorkingCount = computed(() => changesSelWorking.value.size);
 const selStagedCount = computed(() => changesSelStaged.value.size);
 const toolsOpen = ref(false);
 const hasGitignore = ref(true);
+const conflictEditorId = ref("");
+const conflictBusy = ref(false);
 
 async function refreshGitignoreState() {
   try {
@@ -43,6 +61,7 @@ async function refreshGitignoreState() {
 
 onMounted(() => {
   changesViewMode.value = layoutPrefs.localChangesViewMode;
+  void loadInstalledEditors();
   void refreshGitignoreState();
 });
 
@@ -56,6 +75,56 @@ watch(
     void refreshGitignoreState();
   },
 );
+
+watch(installedEditors, (rows) => {
+  if (!rows.length) {
+    conflictEditorId.value = "";
+    return;
+  }
+  if (!rows.some((e) => e.id === conflictEditorId.value)) {
+    conflictEditorId.value = rows[0].id;
+  }
+});
+
+const conflictOpLabel = computed(() => {
+  const op = conflictState.value.in_progress_operation;
+  if (op === "rebase") return t("gk.conflictOpRebase");
+  if (op === "cherry-pick") return t("gk.conflictOpCherryPick");
+  if (op === "merge") return t("gk.conflictOpMerge");
+  return t("gk.conflictOpUnknown");
+});
+
+async function openConflictInEditor(path: string) {
+  if (!conflictEditorId.value) return;
+  await openPathInEditor(path, conflictEditorId.value);
+}
+
+async function continueConflictFlow() {
+  const op = conflictState.value.in_progress_operation;
+  if (!op || conflictBusy.value) return;
+  conflictBusy.value = true;
+  try {
+    if (op === "rebase") await rebaseContinue();
+    else if (op === "cherry-pick") await cherryPickContinue();
+    await refresh();
+  } finally {
+    conflictBusy.value = false;
+  }
+}
+
+async function abortConflictFlow() {
+  const op = conflictState.value.in_progress_operation;
+  if (!op || conflictBusy.value) return;
+  conflictBusy.value = true;
+  try {
+    if (op === "rebase") await rebaseAbort();
+    else if (op === "cherry-pick") await cherryPickAbort();
+    else if (op === "merge") await mergeAbort();
+    await refresh();
+  } finally {
+    conflictBusy.value = false;
+  }
+}
 
 async function onCreateGitignore() {
   await createGitignore();
@@ -185,6 +254,54 @@ function onRowsResizeStart(ev: PointerEvent) {
           </button>
         </div>
       </header>
+
+      <div
+        v-if="conflictState.has_conflicts"
+        class="mx-2 mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-[11px] dark:border-amber-500/40 dark:bg-amber-500/10"
+      >
+        <div class="flex items-center gap-2 text-amber-800 dark:text-amber-200">
+          <AlertTriangle class="h-3.5 w-3.5" />
+          <span class="font-semibold">{{ t("gk.conflictsDetected", { op: conflictOpLabel }) }}</span>
+        </div>
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          <select
+            v-if="installedEditors.length > 0"
+            v-model="conflictEditorId"
+            class="rounded border border-amber-300 bg-white px-2 py-1 text-[11px] text-zinc-800 dark:border-amber-500/40 dark:bg-[#10151d] dark:text-neutral-200"
+          >
+            <option v-for="ed in installedEditors" :key="ed.id" :value="ed.id">{{ ed.label }}</option>
+          </select>
+          <button
+            type="button"
+            class="rounded border border-amber-400 bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-[#10151d] dark:text-amber-200 dark:hover:bg-amber-500/20"
+            :disabled="!conflictState.conflicted_paths.length || !conflictEditorId"
+            @click="openConflictInEditor(conflictState.conflicted_paths[0])"
+          >
+            {{ t("gk.openFirstConflictInEditor") }}
+          </button>
+          <button
+            type="button"
+            class="rounded border border-amber-400 bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-500/40 dark:bg-[#10151d] dark:text-amber-200 dark:hover:bg-amber-500/20"
+            :disabled="conflictBusy || !conflictState.in_progress_operation"
+            @click="continueConflictFlow"
+          >
+            {{ t("gk.continueAfterResolve") }}
+          </button>
+          <button
+            type="button"
+            class="rounded border border-red-300 bg-white px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60 dark:border-red-500/40 dark:bg-[#10151d] dark:text-red-300 dark:hover:bg-red-500/20"
+            :disabled="conflictBusy || !conflictState.in_progress_operation"
+            @click="abortConflictFlow"
+          >
+            {{ t("gk.abortOperation") }}
+          </button>
+        </div>
+        <ul class="mt-2 max-h-24 overflow-auto font-mono text-[10px] text-amber-900 dark:text-amber-200/90">
+          <li v-for="p in conflictState.conflicted_paths" :key="p" class="truncate">
+            {{ p }}
+          </li>
+        </ul>
+      </div>
 
       <div class="flex min-h-0 flex-1 flex-col" data-local-split-host>
         <template v-if="changesViewMode === 'list'">

@@ -30,6 +30,14 @@ pub struct GitStatusSnapshot {
     pub staged: Vec<FileEntry>,
     pub unstaged: Vec<FileEntry>,
     pub untracked: Vec<FileEntry>,
+    pub conflicts: Vec<FileEntry>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitConflictState {
+    pub has_conflicts: bool,
+    pub in_progress_operation: Option<String>,
+    pub conflicted_paths: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1091,6 +1099,7 @@ pub fn status_snapshot(repo: &Repository) -> Result<GitStatusSnapshot, String> {
     let mut staged = Vec::new();
     let mut unstaged = Vec::new();
     let mut untracked = Vec::new();
+    let mut conflicts = Vec::new();
 
     for entry in statuses.iter() {
         let path = entry.path().unwrap_or("").to_string();
@@ -1102,6 +1111,13 @@ pub fn status_snapshot(repo: &Repository) -> Result<GitStatusSnapshot, String> {
                 label: "??".to_string(),
             });
             continue;
+        }
+
+        if st.is_conflicted() {
+            conflicts.push(FileEntry {
+                path: path.clone(),
+                label: "U".to_string(),
+            });
         }
 
         if has_index_change(st) {
@@ -1124,6 +1140,30 @@ pub fn status_snapshot(repo: &Repository) -> Result<GitStatusSnapshot, String> {
         staged,
         unstaged,
         untracked,
+        conflicts,
+    })
+}
+
+pub fn conflict_state(repo: &Repository) -> Result<GitConflictState, String> {
+    let st = status_snapshot(repo)?;
+    let git_dir = repo.path();
+    let in_progress_operation = if git_dir.join("MERGE_HEAD").exists() {
+        Some("merge".to_string())
+    } else if git_dir.join("CHERRY_PICK_HEAD").exists() {
+        Some("cherry-pick".to_string())
+    } else if git_dir.join("REBASE_HEAD").exists()
+        || git_dir.join("rebase-merge").exists()
+        || git_dir.join("rebase-apply").exists()
+    {
+        Some("rebase".to_string())
+    } else {
+        None
+    };
+    let conflicted_paths = st.conflicts.into_iter().map(|f| f.path).collect::<Vec<_>>();
+    Ok(GitConflictState {
+        has_conflicts: !conflicted_paths.is_empty(),
+        in_progress_operation,
+        conflicted_paths,
     })
 }
 

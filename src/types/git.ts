@@ -19,6 +19,19 @@ export interface GitStatusSnapshot {
   staged: FileEntry[];
   unstaged: FileEntry[];
   untracked: FileEntry[];
+  conflicts: FileEntry[];
+}
+
+export interface GitConflictState {
+  has_conflicts: boolean;
+  in_progress_operation: "merge" | "rebase" | "cherry-pick" | null;
+  conflicted_paths: string[];
+}
+
+export interface InstalledEditorInfo {
+  id: string;
+  label: string;
+  launchCommand: string;
 }
 
 export interface LogEntry {

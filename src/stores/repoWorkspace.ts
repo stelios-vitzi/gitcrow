@@ -8,7 +8,9 @@ import type {
   CommitIdentityPreview,
   FilePreview,
   GitStatusSnapshot,
+  GitConflictState,
   GraphCommit,
+  InstalledEditorInfo,
   LogEntry,
   RepoSummary,
   RepoTab,
@@ -55,6 +57,12 @@ export const errorBanner = ref("");
 export const commitIdentityPreview = ref<CommitIdentityPreview | null>(null);
 export const undoAvailable = ref(false);
 export const redoAvailable = ref(false);
+export const conflictState = ref<GitConflictState>({
+  has_conflicts: false,
+  in_progress_operation: null,
+  conflicted_paths: [],
+});
+export const installedEditors = ref<InstalledEditorInfo[]>([]);
 
 const WORKSPACE_SESSION_KEY = "workspace_session_v1";
 
@@ -207,12 +215,17 @@ export async function refresh() {
     commitIdentityPreview.value = null;
     undoAvailable.value = false;
     redoAvailable.value = false;
+    conflictState.value = {
+      has_conflicts: false,
+      in_progress_operation: null,
+      conflicted_paths: [],
+    };
     clearChangesSelection();
     tabLocalChangesByPath.value = {};
     return;
   }
   try {
-    const [st, tr, gc, br, tg, sh, sm, unp, ident, undoState] = await Promise.all([
+    const [st, tr, gc, br, tg, sh, sm, unp, ident, undoState, conflict] = await Promise.all([
       invoke<GitStatusSnapshot>("git_status"),
       invoke<TreeNode[]>("git_tree"),
       invoke<GraphCommit[]>("git_commit_graph", { limit: 150 }),
@@ -223,6 +236,7 @@ export async function refresh() {
       invoke<string[]>("git_unpushed_commits"),
       invoke<CommitIdentityPreview>("git_resolve_commit_identity"),
       invoke<{ canUndo: boolean; canRedo: boolean }>("git_undo_redo_state"),
+      invoke<GitConflictState>("git_conflict_state"),
     ]);
     status.value = st;
     tree.value = tr;
@@ -235,6 +249,11 @@ export async function refresh() {
     commitIdentityPreview.value = ident;
     undoAvailable.value = !!undoState?.canUndo;
     redoAvailable.value = !!undoState?.canRedo;
+    conflictState.value = conflict ?? {
+      has_conflicts: false,
+      in_progress_operation: null,
+      conflicted_paths: [],
+    };
     summary.value = { path: p, branch: st.branch };
     tabLocalChangesByPath.value = {
       ...tabLocalChangesByPath.value,
@@ -245,6 +264,18 @@ export async function refresh() {
     errorBanner.value = String(e);
     commitIdentityPreview.value = null;
   }
+}
+
+export async function loadInstalledEditors() {
+  try {
+    installedEditors.value = await invoke<InstalledEditorInfo[]>("list_installed_editors");
+  } catch {
+    installedEditors.value = [];
+  }
+}
+
+export async function openPathInEditor(path: string, editorId: string) {
+  await invoke("open_in_editor", { path, editorId });
 }
 
 /** Reload author preview only (e.g. after saving identity in preferences). */
