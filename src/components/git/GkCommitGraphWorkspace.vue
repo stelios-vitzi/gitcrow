@@ -20,6 +20,8 @@ import {
   graphCommits,
   mergeCommit,
   rebaseOnto,
+  resetToCommit,
+  revertCommit,
   selectCommitDiffFile,
   selectCommitTreeFile,
   selectCommitView,
@@ -119,6 +121,10 @@ const ctxItems = computed((): GkMenuItem[] => {
     { id: "detach", label: t("ctx.commit.checkoutDetached") },
     { id: "rebase", label: t("ctx.commit.rebaseOnto") },
     { id: "cherry", label: t("ctx.commit.cherryPick") },
+    { id: "revert", label: t("ctx.commit.revertCommit") },
+    { id: "reset-soft", label: t("ctx.commit.resetSoftToCommit") },
+    { id: "reset-mixed", label: t("ctx.commit.resetMixedToCommit") },
+    { id: "reset-hard", label: t("ctx.commit.resetHardToCommit"), danger: true },
   ];
   const hasCurrentBranch = Boolean(status.value?.branch?.trim());
   const hideMerge = hasCurrentBranch && isCommitInCurrentHeadHistory(oid);
@@ -186,6 +192,18 @@ async function onCtxSelect(id: string) {
       await mergeCommit(oid);
     } else if (id === "cherry") {
       await cherryPickCommit(oid);
+    } else if (id === "revert") {
+      if (!window.confirm(t("ctx.commit.confirmRevert"))) return;
+      await revertCommit(oid);
+    } else if (id === "reset-soft") {
+      if (!window.confirm(t("ctx.commit.confirmResetSoft"))) return;
+      await resetToCommit(oid, "soft");
+    } else if (id === "reset-mixed") {
+      if (!window.confirm(t("ctx.commit.confirmResetMixed"))) return;
+      await resetToCommit(oid, "mixed");
+    } else if (id === "reset-hard") {
+      if (!window.confirm(t("ctx.commit.confirmResetHard"))) return;
+      await resetToCommit(oid, "hard");
     }
   } catch (e) {
     errorBanner.value = String(e);

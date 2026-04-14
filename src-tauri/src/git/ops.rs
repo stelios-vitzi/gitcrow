@@ -546,6 +546,29 @@ pub fn merge_abort(repo: &Repository) -> Result<(), String> {
     run_git_in_workdir(wd, &["merge", "--abort"])
 }
 
+pub fn reset_to_commit(repo: &Repository, oid_hex: &str, mode: &str) -> Result<(), String> {
+    let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
+    let obj = repo.find_object(oid, None).map_err(|e| e.to_string())?;
+    let kind = match mode.trim().to_lowercase().as_str() {
+        "soft" => ResetType::Soft,
+        "mixed" => ResetType::Mixed,
+        "hard" => ResetType::Hard,
+        _ => return Err("Invalid reset mode. Expected soft, mixed, or hard.".to_string()),
+    };
+    repo.reset(&obj, kind, None).map_err(|e| e.to_string())
+}
+
+pub fn revert_commit(repo: &Repository, oid_hex: &str) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let target = oid_hex.trim();
+    if target.is_empty() {
+        return Err("Commit id is empty".to_string());
+    }
+    run_git_in_workdir(wd, &["revert", "--no-edit", target])
+}
+
 fn parse_git_progress_percent(line: &str) -> Option<u8> {
     let bytes = line.as_bytes();
     let mut i = 0usize;

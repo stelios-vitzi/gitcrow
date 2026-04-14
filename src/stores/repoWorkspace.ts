@@ -654,6 +654,20 @@ export async function mergeAbort() {
   await refresh();
 }
 
+export async function resetToCommit(oid: string, mode: "soft" | "mixed" | "hard") {
+  errorBanner.value = "";
+  await invoke("git_reset_to_commit", { oid, mode });
+  await refresh();
+  clearCommitSelection();
+}
+
+export async function revertCommit(oid: string) {
+  errorBanner.value = "";
+  await invoke("git_revert_commit", { oid });
+  await refresh();
+  clearCommitSelection();
+}
+
 export async function discardWorkdirPaths(paths: string[]) {
   if (paths.length === 0) return;
   errorBanner.value = "";

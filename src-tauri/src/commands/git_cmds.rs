@@ -673,6 +673,18 @@ pub fn git_merge_abort(state: State<AppState>) -> Result<(), String> {
     with_repo(&state, git::merge_abort)
 }
 
+#[tauri::command]
+pub fn git_reset_to_commit(state: State<AppState>, oid: String, mode: String) -> Result<(), String> {
+    log_git_command(&state, "git reset <mode> <commit>");
+    with_repo(&state, |repo| git::reset_to_commit(repo, &oid, &mode))
+}
+
+#[tauri::command]
+pub fn git_revert_commit(state: State<AppState>, oid: String) -> Result<(), String> {
+    log_git_command(&state, "git revert <commit>");
+    with_repo(&state, |repo| git::revert_commit(repo, &oid))
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRemoteProgressEvent {

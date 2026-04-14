@@ -92,6 +92,8 @@ pub fn run() {
             commands::git_cmds::git_cherry_pick_continue,
             commands::git_cmds::git_cherry_pick_abort,
             commands::git_cmds::git_merge_abort,
+            commands::git_cmds::git_reset_to_commit,
+            commands::git_cmds::git_revert_commit,
             commands::git_cmds::git_suggest_ssh_url,
             commands::git_cmds::git_resolve_commit_identity,
             commands::git_cmds::git_rebase_onto,
