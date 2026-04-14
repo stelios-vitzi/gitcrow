@@ -42,11 +42,22 @@ const gitSaveError = ref("");
 const localAccountEditState = ref<Record<string, boolean>>({});
 const linkedProviders = ["github", "gitlab", "bitbucket", "other"] as const;
 type LinkedProviderKey = (typeof linkedProviders)[number];
+type LinkedAuthMethod = "token" | "ssh";
 const selectedLinkedProvider = ref<LinkedProviderKey>("github");
-const linkedForm = ref<{ host: string; username: string; email: string }>({
+const linkedForm = ref<{
+  host: string;
+  username: string;
+  email: string;
+  authMethod: LinkedAuthMethod;
+  token: string;
+  secretStored: boolean;
+}>({
   host: defaultHostForProvider("github"),
   username: "",
   email: "",
+  authMethod: "token",
+  token: "",
+  secretStored: false,
 });
 
 function newAccountId(): string {
@@ -182,7 +193,9 @@ function onAddGitAccount() {
 const verifiedProviders = computed(() => {
   const out = new Set<string>();
   for (const acc of gitAccounts.value) {
-    if (acc.provider && acc.host.trim() && acc.username.trim()) out.add(acc.provider);
+    const hasBase = acc.provider && acc.host.trim() && acc.username.trim();
+    const hasAuth = acc.authMethod === "ssh" || acc.secretStored;
+    if (hasBase && hasAuth) out.add(acc.provider);
   }
   return out;
 });
@@ -195,6 +208,9 @@ function onSelectLinkedProvider(provider: LinkedProviderKey) {
       host: existing.host ?? "",
       username: existing.username ?? "",
       email: existing.email ?? "",
+      authMethod: existing.authMethod === "ssh" ? "ssh" : "token",
+      token: "",
+      secretStored: !!existing.secretStored,
     };
     return;
   }
@@ -202,6 +218,9 @@ function onSelectLinkedProvider(provider: LinkedProviderKey) {
     host: defaultHostForProvider(provider),
     username: "",
     email: "",
+    authMethod: "token",
+    token: "",
+    secretStored: false,
   };
 }
 
@@ -211,8 +230,14 @@ async function onSaveLinkedProvider() {
   const host = linkedForm.value.host.trim();
   const username = linkedForm.value.username.trim();
   const email = linkedForm.value.email.trim();
+  const authMethod = linkedForm.value.authMethod;
+  const token = linkedForm.value.token.trim();
   if (!host || !username) {
     gitSaveError.value = t("prefs.linkedProviderRequired");
+    return;
+  }
+  if (authMethod === "token" && !linkedForm.value.secretStored && !token) {
+    gitSaveError.value = t("prefs.linkedProviderTokenRequired");
     return;
   }
   gitSaveLoading.value = true;
@@ -226,7 +251,17 @@ async function onSaveLinkedProvider() {
       host,
       username,
       email: email || null,
+      authMethod,
+      secretStored: authMethod === "ssh" ? false : linkedForm.value.secretStored,
     };
+    if (authMethod === "token" && token) {
+      await invoke("set_git_account_secret", { accountId: next.id, secret: token });
+      next.secretStored = true;
+    }
+    if (authMethod === "ssh") {
+      await invoke("delete_git_account_secret", { accountId: next.id });
+      next.secretStored = false;
+    }
     if (idx >= 0) {
       gitAccounts.value[idx] = next;
     } else {
@@ -234,6 +269,8 @@ async function onSaveLinkedProvider() {
     }
     await persistGitAccounts();
     await loadCommitIdentityPreview();
+    linkedForm.value.token = "";
+    linkedForm.value.secretStored = next.secretStored;
     gitSaveMessage.value = t("windowPrefs.git.accountsSaved");
   } catch (e) {
     gitSaveError.value = String(e);
@@ -717,6 +754,28 @@ function onClose() {
                       :placeholder="t('prefs.accountEmailPlaceholder')"
                     />
                   </div>
+                  <div class="mt-2 grid gap-2 sm:grid-cols-3">
+                    <select
+                      v-model="linkedForm.authMethod"
+                      class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                    >
+                      <option value="token">{{ t("prefs.authMethodToken") }}</option>
+                      <option value="ssh">{{ t("prefs.authMethodSsh") }}</option>
+                    </select>
+                    <input
+                      v-if="linkedForm.authMethod === 'token'"
+                      v-model="linkedForm.token"
+                      type="password"
+                      class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400 sm:col-span-2"
+                      :placeholder="linkedForm.secretStored ? t('prefs.tokenStoredPlaceholder') : t('prefs.tokenPlaceholder')"
+                    />
+                    <p
+                      v-else
+                      class="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[11px] text-zinc-600 dark:border-white/10 dark:bg-white/5 dark:text-neutral-300 sm:col-span-2"
+                    >
+                      {{ t("prefs.sshAuthHint") }}
+                    </p>
+                  </div>
                   <div class="mt-3 flex justify-end">
                     <button
                       type="button"
@@ -732,6 +791,12 @@ function onClose() {
                     </button>
                   </div>
                 </div>
+                <p
+                  v-if="linkedForm.authMethod === 'token' && linkedForm.secretStored"
+                  class="mt-2 text-emerald-700 dark:text-emerald-300"
+                >
+                  {{ t("prefs.tokenStoredSuccess") }}
+                </p>
                 <p v-if="gitSaveError" class="mt-2 text-red-700 dark:text-red-300">{{ gitSaveError }}</p>
                 <p
                   v-if="gitSaveMessage"

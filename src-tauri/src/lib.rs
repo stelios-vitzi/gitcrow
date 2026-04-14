@@ -49,6 +49,8 @@ pub fn run() {
             commands::set_user_profile,
             commands::get_git_accounts,
             commands::set_git_accounts,
+            commands::set_git_account_secret,
+            commands::delete_git_account_secret,
             commands::get_local_accounts,
             commands::set_local_accounts,
             commands::debug_log,

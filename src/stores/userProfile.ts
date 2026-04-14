@@ -12,6 +12,8 @@ export interface GitHostAccount {
   host: string;
   username: string;
   email: string | null;
+  authMethod: "token" | "ssh";
+  secretStored: boolean;
 }
 
 export interface LocalAccount {
@@ -33,7 +35,12 @@ export const activeLocalAccountId = ref<string | null>(null);
 export async function loadUserProfile() {
   try {
     userProfile.value = await invoke<UserProfile>("get_user_profile");
-    gitAccounts.value = await invoke<GitHostAccount[]>("get_git_accounts");
+    const rawAccounts = await invoke<GitHostAccount[]>("get_git_accounts");
+    gitAccounts.value = (rawAccounts ?? []).map((acc) => ({
+      ...acc,
+      authMethod: acc.authMethod === "ssh" ? "ssh" : "token",
+      secretStored: !!acc.secretStored,
+    }));
     const la = await invoke<LocalAccountsState>("get_local_accounts");
     localAccounts.value = la.accounts ?? [];
     activeLocalAccountId.value = la.activeId ?? null;
@@ -79,6 +86,8 @@ export function addGitAccount() {
     host: defaultHostForProvider("github"),
     username: "",
     email: null,
+    authMethod: "token",
+    secretStored: false,
   });
 }
 

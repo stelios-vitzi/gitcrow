@@ -20,6 +20,10 @@ struct StoredGitAccount {
     host: String,
     username: String,
     email: Option<String>,
+    #[serde(default)]
+    auth_method: String,
+    #[serde(default)]
+    secret_stored: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

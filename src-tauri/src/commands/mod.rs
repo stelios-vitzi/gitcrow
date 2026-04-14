@@ -23,6 +23,10 @@ pub struct GitHostAccount {
     pub host: String,
     pub username: String,
     pub email: Option<String>,
+    #[serde(default)]
+    pub auth_method: String,
+    #[serde(default)]
+    pub secret_stored: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +47,14 @@ pub struct LocalAccountsState {
 fn log_cmd_error(scope: &str, err: &str) -> String {
     eprintln!("[rust:{scope}] {err}");
     err.to_string()
+}
+
+fn account_secret_service() -> &'static str {
+    "vijigit.git.provider.auth"
+}
+
+fn account_secret_key(account_id: &str) -> String {
+    format!("account:{account_id}")
 }
 
 #[tauri::command]
@@ -100,6 +112,38 @@ pub fn set_git_accounts(state: State<AppState>, accounts: Vec<GitHostAccount>) -
     db::set_meta(&conn, user_identity::META_GIT_ACCOUNTS, &json)
         .map_err(|e| log_cmd_error("set_git_accounts.meta", &e.to_string()))?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn set_git_account_secret(account_id: String, secret: String) -> Result<(), String> {
+    let id = account_id.trim();
+    if id.is_empty() {
+        return Err(log_cmd_error("set_git_account_secret.id", "Account id is empty"));
+    }
+    let s = secret.trim();
+    if s.is_empty() {
+        return Err(log_cmd_error("set_git_account_secret.secret", "Secret is empty"));
+    }
+    let entry = keyring::Entry::new(account_secret_service(), &account_secret_key(id))
+        .map_err(|e| log_cmd_error("set_git_account_secret.entry", &e.to_string()))?;
+    entry
+        .set_password(s)
+        .map_err(|e| log_cmd_error("set_git_account_secret.set", &e.to_string()))
+}
+
+#[tauri::command]
+pub fn delete_git_account_secret(account_id: String) -> Result<(), String> {
+    let id = account_id.trim();
+    if id.is_empty() {
+        return Err(log_cmd_error("delete_git_account_secret.id", "Account id is empty"));
+    }
+    let entry = keyring::Entry::new(account_secret_service(), &account_secret_key(id))
+        .map_err(|e| log_cmd_error("delete_git_account_secret.entry", &e.to_string()))?;
+    match entry.delete_credential() {
+        Ok(_) => Ok(()),
+        Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(log_cmd_error("delete_git_account_secret.delete", &e.to_string())),
+    }
 }
 
 #[tauri::command]
