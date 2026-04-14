@@ -9,6 +9,7 @@ import type {
   FilePreview,
   GitStatusSnapshot,
   GraphCommit,
+  LogEntry,
   RepoSummary,
   RepoTab,
   TreeNode,
@@ -647,5 +648,9 @@ export async function redoLastGitAction() {
   errorBanner.value = "";
   await invoke("git_redo_last_action");
   await refresh();
+}
+
+export async function fileHistory(path: string, limit = 30): Promise<LogEntry[]> {
+  return invoke<LogEntry[]>("git_file_history", { path, limit });
 }
 

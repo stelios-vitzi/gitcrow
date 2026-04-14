@@ -53,6 +53,7 @@ pub fn run() {
             commands::git_cmds::git_unstage,
             commands::git_cmds::git_commit,
             commands::git_cmds::git_log,
+            commands::git_cmds::git_file_history,
             commands::git_cmds::git_commit_graph,
             commands::git_cmds::git_show_commit,
             commands::git_cmds::git_commit_details,

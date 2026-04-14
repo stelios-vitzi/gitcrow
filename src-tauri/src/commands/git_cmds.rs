@@ -390,6 +390,16 @@ pub fn git_log(state: State<AppState>, limit: Option<usize>) -> Result<Vec<git::
 }
 
 #[tauri::command]
+pub fn git_file_history(
+    state: State<AppState>,
+    path: String,
+    limit: Option<usize>,
+) -> Result<Vec<git::LogEntry>, String> {
+    let lim = limit.unwrap_or(50).min(500);
+    with_repo(&state, |repo| git::file_history(repo, &path, lim))
+}
+
+#[tauri::command]
 pub fn git_commit_graph(
     state: State<AppState>,
     limit: Option<usize>,

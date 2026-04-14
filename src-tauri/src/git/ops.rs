@@ -1178,6 +1178,55 @@ pub fn log(repo: &Repository, limit: usize) -> Result<Vec<LogEntry>, String> {
     Ok(out)
 }
 
+/// Commit history for a specific path (newest first).
+pub fn file_history(repo: &Repository, path: &str, limit: usize) -> Result<Vec<LogEntry>, String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let p = path.trim();
+    if p.is_empty() {
+        return Ok(Vec::new());
+    }
+    let n = limit.max(1).min(500).to_string();
+    let out = Command::new("git")
+        .current_dir(wd)
+        .args([
+            "log",
+            "--date-order",
+            "--max-count",
+            n.as_str(),
+            "--format=%H%x1f%s%x1f%b%x1f%an%x1f%at",
+            "--",
+            p,
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            "Could not read file history.".to_string()
+        } else {
+            err
+        });
+    }
+    let mut rows = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let parts: Vec<&str> = line.split('\x1f').collect();
+        if parts.len() < 5 {
+            continue;
+        }
+        let time_unix = parts[4].trim().parse::<i64>().unwrap_or(0);
+        rows.push(LogEntry {
+            id: parts[0].to_string(),
+            summary: parts[1].to_string(),
+            body: parts[2].to_string(),
+            author: parts[3].to_string(),
+            time_unix,
+        });
+    }
+    Ok(rows)
+}
+
 const MAX_TREE_NODES: usize = 4000;
 
 pub fn head_tree_nodes(repo: &Repository) -> Result<Vec<TreeNode>, String> {

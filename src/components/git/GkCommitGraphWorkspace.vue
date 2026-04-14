@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { layoutPrefs, setLayoutPref } from "../../stores/layoutPrefs";
 import { commitInspectorTab } from "../../stores/shellUi";
+import type { LogEntry, TreeNode } from "../../types/git";
 import type { GkMenuItem } from "../../types/contextMenu";
 import {
   cherryPickCommit,
@@ -14,6 +16,7 @@ import {
   commitTreePreviewText,
   createBranchAt,
   errorBanner,
+  fileHistory,
   graphCommits,
   mergeCommit,
   rebaseOnto,
@@ -23,6 +26,7 @@ import {
   selectedCommitDetails,
   selectedCommitDiffPath,
   selectedCommitId,
+  showPathInFileManager,
   checkoutDetached,
   status,
   unpushedCommitOids,
@@ -38,9 +42,16 @@ const ctxOpen = ref(false);
 const ctxX = ref(0);
 const ctxY = ref(0);
 const ctxOid = ref<string | null>(null);
+const ctxTreeNode = ref<TreeNode | null>(null);
 const splitRowsActive = ref(false);
 const splitChangesColsActive = ref(false);
 const splitTreeColsActive = ref(false);
+const fileHistoryOpen = ref(false);
+const fileHistoryPath = ref("");
+const fileHistoryRows = ref<LogEntry[]>([]);
+const fileHistoryIndex = ref(0);
+const fileHistoryPatch = ref("");
+const fileHistoryPatchLoading = ref(false);
 
 const currentBranchName = computed(() => {
   const b = status.value?.branch?.trim();
@@ -71,13 +82,34 @@ function onSelect(oid: string) {
 }
 
 function onOpenContext(oid: string, ev: MouseEvent) {
+  ctxTreeNode.value = null;
   ctxOid.value = oid;
   ctxX.value = ev.clientX;
   ctxY.value = ev.clientY;
   ctxOpen.value = true;
 }
 
+function onOpenTreeNodeContext(node: TreeNode, ev: MouseEvent) {
+  ctxOid.value = null;
+  ctxTreeNode.value = node;
+  ctxX.value = ev.clientX;
+  ctxY.value = ev.clientY;
+  ctxOpen.value = true;
+}
+
 const ctxItems = computed((): GkMenuItem[] => {
+  if (ctxTreeNode.value) {
+    const n = ctxTreeNode.value;
+    const items: GkMenuItem[] = [
+      { id: "tree-reveal", label: showInFileManagerLabel() },
+      { id: "tree-copy", label: t("ctx.file.copyPath") },
+    ];
+    if (n.kind === "file") {
+      items.unshift({ id: "tree-open", label: t("ctx.file.openInInspector") });
+      items.push({ id: "tree-history", label: t("ctx.file.showCommitHistory") });
+    }
+    return items;
+  }
   const oid = ctxOid.value;
   if (!oid) return [];
   const items: GkMenuItem[] = [
@@ -100,6 +132,33 @@ const ctxItems = computed((): GkMenuItem[] => {
 });
 
 async function onCtxSelect(id: string) {
+  if (ctxTreeNode.value) {
+    const n = ctxTreeNode.value;
+    errorBanner.value = "";
+    try {
+      if (id === "tree-open" && n.kind === "file") {
+        await selectCommitTreeFile(n.path);
+      } else if (id === "tree-reveal") {
+        await showPathInFileManager(n.path);
+      } else if (id === "tree-copy") {
+        await navigator.clipboard.writeText(n.path);
+      } else if (id === "tree-history" && n.kind === "file") {
+        const rows = await fileHistory(n.path, 20);
+        if (!rows.length) {
+          window.alert(t("ctx.file.noCommitHistory"));
+          return;
+        }
+        fileHistoryPath.value = n.path;
+        fileHistoryRows.value = rows;
+        fileHistoryIndex.value = 0;
+        fileHistoryOpen.value = true;
+        void loadFileHistoryPatch();
+      }
+    } catch (e) {
+      errorBanner.value = String(e);
+    }
+    return;
+  }
   const oid = ctxOid.value;
   if (!oid) return;
   errorBanner.value = "";
@@ -133,6 +192,48 @@ async function onCtxSelect(id: string) {
   }
 }
 
+const selectedFileHistoryCommit = computed(() => fileHistoryRows.value[fileHistoryIndex.value] ?? null);
+
+function closeFileHistoryModal() {
+  fileHistoryOpen.value = false;
+  fileHistoryPath.value = "";
+  fileHistoryRows.value = [];
+  fileHistoryIndex.value = 0;
+  fileHistoryPatch.value = "";
+  fileHistoryPatchLoading.value = false;
+}
+
+watch(fileHistoryIndex, () => {
+  if (!fileHistoryOpen.value) return;
+  void loadFileHistoryPatch();
+});
+
+async function openSelectedHistoryCommit() {
+  const c = selectedFileHistoryCommit.value;
+  if (!c) return;
+  closeFileHistoryModal();
+  await selectCommitView(c.id);
+}
+
+async function loadFileHistoryPatch() {
+  const c = selectedFileHistoryCommit.value;
+  if (!c || !fileHistoryPath.value) {
+    fileHistoryPatch.value = "";
+    return;
+  }
+  fileHistoryPatchLoading.value = true;
+  try {
+    fileHistoryPatch.value = await invoke<string>("git_commit_file_patch", {
+      oid: c.id,
+      path: fileHistoryPath.value,
+    });
+  } catch (e) {
+    fileHistoryPatch.value = String(e);
+  } finally {
+    fileHistoryPatchLoading.value = false;
+  }
+}
+
 const commitTimeLabel = computed(() => {
   const u = selectedCommitDetails.value?.timeUnix;
   if (u == null) return "";
@@ -141,6 +242,15 @@ const commitTimeLabel = computed(() => {
 
 async function onPickChangedPath(path: string) {
   await selectCommitDiffFile(path);
+}
+
+function showInFileManagerLabel(): string {
+  const platform = (navigator.platform || "").toLowerCase();
+  const ua = (navigator.userAgent || "").toLowerCase();
+  const probe = `${platform} ${ua}`;
+  if (probe.includes("win")) return t("ctx.file.showInExplorer");
+  if (probe.includes("mac")) return t("ctx.file.showInFinder");
+  return t("ctx.file.showInLinuxFileManager");
 }
 
 function onMainRowsResizeStart(ev: PointerEvent) {
@@ -368,6 +478,7 @@ function onTreeColsResizeStart(ev: PointerEvent) {
                 v-if="commitBrowseTree.length"
                 :nodes="commitBrowseTree"
                 @pick="(p) => void selectCommitTreeFile(p)"
+                @node-context="onOpenTreeNodeContext"
               />
               <p v-else class="py-4 text-center text-[11px] text-neutral-500">{{ t("git.sectionEmpty") }}</p>
             </div>
@@ -400,8 +511,92 @@ function onTreeColsResizeStart(ev: PointerEvent) {
       :x="ctxX"
       :y="ctxY"
       :items="ctxItems"
-      @close="ctxOpen = false"
+      @close="
+        ctxOpen = false;
+        ctxOid = null;
+        ctxTreeNode = null;
+      "
       @select="onCtxSelect"
     />
+
+    <Teleport to="body">
+      <div
+        v-if="fileHistoryOpen"
+        class="fixed inset-0 z-[230] flex items-center justify-center bg-black/55 p-4"
+        @click.self="closeFileHistoryModal"
+      >
+        <div
+          class="flex h-[min(78vh,680px)] w-[min(860px,96vw)] min-h-0 flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#171c23]"
+        >
+          <div class="flex items-center justify-between border-b border-zinc-200 px-4 py-2 dark:border-white/10">
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-zinc-900 dark:text-neutral-100">
+                {{ t("ctx.file.showCommitHistory") }}
+              </p>
+              <p class="truncate font-mono text-[11px] text-neutral-500">{{ fileHistoryPath }}</p>
+            </div>
+            <button
+              type="button"
+              class="rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+              @click="closeFileHistoryModal"
+            >
+              {{ t("windowPrefs.close") }}
+            </button>
+          </div>
+          <div class="flex min-h-0 flex-1 divide-x divide-zinc-200 dark:divide-white/10">
+            <ul class="w-[360px] shrink-0 overflow-y-auto p-2">
+              <li v-for="(c, i) in fileHistoryRows" :key="c.id">
+                <button
+                  type="button"
+                  class="w-full rounded px-2 py-1.5 text-left hover:bg-zinc-100 dark:hover:bg-white/5"
+                  :class="i === fileHistoryIndex ? 'bg-violet-500/15' : ''"
+                  @click="fileHistoryIndex = i"
+                >
+                  <p class="font-mono text-[11px] text-violet-700 dark:text-violet-300">{{ c.id.slice(0, 12) }}</p>
+                  <p class="truncate text-[12px] text-zinc-800 dark:text-neutral-100">{{ c.summary || "(no message)" }}</p>
+                  <p class="text-[11px] text-neutral-500">{{ new Date(c.time_unix * 1000).toLocaleString() }}</p>
+                </button>
+              </li>
+            </ul>
+            <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-3">
+              <template v-if="selectedFileHistoryCommit">
+                <p class="font-mono text-[11px] text-violet-700 dark:text-violet-300">
+                  {{ selectedFileHistoryCommit.id }}
+                </p>
+                <p class="mt-1 text-sm font-semibold text-zinc-900 dark:text-neutral-100">
+                  {{ selectedFileHistoryCommit.summary || "(no message)" }}
+                </p>
+                <p class="mt-1 whitespace-pre-wrap text-[12px] text-neutral-700 dark:text-neutral-300">
+                  {{ selectedFileHistoryCommit.body || t("git.sectionEmpty") }}
+                </p>
+                <p class="mt-2 text-[11px] text-neutral-500">
+                  {{ selectedFileHistoryCommit.author }} ·
+                  {{ new Date(selectedFileHistoryCommit.time_unix * 1000).toLocaleString() }}
+                </p>
+                <div class="mt-3">
+                  <button
+                    type="button"
+                    class="rounded bg-violet-600 px-2 py-1 text-xs font-semibold text-white hover:bg-violet-500"
+                    @click="openSelectedHistoryCommit"
+                  >
+                    {{ t("ctx.commit.viewPatch") }}
+                  </button>
+                </div>
+                <div class="mt-3 border-t border-zinc-200 pt-3 dark:border-white/10">
+                  <p class="mb-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                    {{ t("ctx.file.codeChanges") }}
+                  </p>
+                  <p v-if="fileHistoryPatchLoading" class="text-xs text-neutral-500">
+                    {{ t("ctx.file.loadingCodeChanges") }}
+                  </p>
+                  <GkDiffContent v-else-if="fileHistoryPatch" :text="fileHistoryPatch" />
+                  <p v-else class="text-xs text-neutral-500">{{ t("git.sectionEmpty") }}</p>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </section>
 </template>
