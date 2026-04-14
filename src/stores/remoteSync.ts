@@ -4,6 +4,18 @@ import { computed, ref } from "vue";
 import { refresh } from "./repoWorkspace";
 
 export type RemoteOpKind = "fetch" | "pull" | "push";
+export type PullRunOptions = {
+  remote?: string | null;
+  branch?: string | null;
+  rebase?: boolean;
+  autostash?: boolean;
+};
+export type PushRunOptions = {
+  remote?: string | null;
+  branch?: string | null;
+  force?: boolean;
+  tags?: boolean;
+};
 
 export type GitRemoteProgressPayload = {
   operation: string;
@@ -61,7 +73,10 @@ export function closeRemoteLogs() {
   remoteLogsOpen.value = false;
 }
 
-export async function runRemoteGitOp(kind: RemoteOpKind): Promise<void> {
+export async function runRemoteGitOp(
+  kind: RemoteOpKind,
+  options?: PullRunOptions | PushRunOptions,
+): Promise<void> {
   if (remoteGitRunning.value) return;
 
   await setupRemoteProgressListener();
@@ -76,7 +91,10 @@ export async function runRemoteGitOp(kind: RemoteOpKind): Promise<void> {
   const cmd = kind === "fetch" ? "git_fetch" : kind === "pull" ? "git_pull" : "git_push";
 
   try {
-    const outcome = await invoke<GitRemoteOutcome>(cmd);
+    const outcome = await invoke<GitRemoteOutcome>(
+      cmd,
+      kind === "fetch" ? undefined : { options },
+    );
     if (outcome.log?.trim()) {
       remoteLog.value = `${outcome.log.trim()}\n`;
     }

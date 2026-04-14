@@ -5,7 +5,7 @@ use git2::{
     ResetType, Sort, Status, StatusOptions,
 };
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -509,12 +509,49 @@ fn push_default_remote_name(repo: &Repository) -> Result<String, String> {
     }
 }
 
-fn build_git_remote_cmd_args(repo: &Repository, op: &str) -> Result<Vec<String>, String> {
+fn build_git_remote_cmd_args(
+    repo: &Repository,
+    op: &str,
+    pull: Option<&PullRunOptions>,
+    push: Option<&PushRunOptions>,
+) -> Result<Vec<String>, String> {
     match op {
         "fetch" => Ok(vec!["fetch".into(), "--progress".into()]),
-        "pull" => Ok(vec!["pull".into(), "--progress".into()]),
+        "pull" => {
+            let mut args = vec!["pull".into(), "--progress".into()];
+            if let Some(o) = pull {
+                if o.rebase.unwrap_or(false) {
+                    args.push("--rebase".into());
+                }
+                if o.autostash.unwrap_or(false) {
+                    args.push("--autostash".into());
+                }
+                if let Some(r) = o.remote.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    args.push(r.to_string());
+                    if let Some(b) = o.branch.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                        args.push(b.to_string());
+                    }
+                }
+            }
+            Ok(args)
+        }
         "push" => {
             let mut args = vec!["push".into(), "--progress".into()];
+            if let Some(o) = push {
+                if o.force.unwrap_or(false) {
+                    args.push("--force-with-lease".into());
+                }
+                if o.tags.unwrap_or(false) {
+                    args.push("--tags".into());
+                }
+                if let Some(r) = o.remote.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    args.push(r.to_string());
+                    if let Some(b) = o.branch.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                        args.push(b.to_string());
+                    }
+                    return Ok(args);
+                }
+            }
             if push_needs_set_upstream(repo)? {
                 args.push("--set-upstream".into());
                 args.push(push_default_remote_name(repo)?);
@@ -529,7 +566,13 @@ fn build_git_remote_cmd_args(repo: &Repository, op: &str) -> Result<Vec<String>,
 /// Run fetch/pull/push with `--progress`. Reads **stdout and stderr** concurrently (avoids Windows pipe
 /// deadlocks and captures messages Git writes to stdout, e.g. "Already up to date.").
 /// Calls `on_line` for every line; stderr lines include a parsed percentage when present.
-pub fn run_git_remote_progress<F>(repo: &Repository, op: &str, mut on_line: F) -> Result<String, String>
+pub fn run_git_remote_progress<F>(
+    repo: &Repository,
+    op: &str,
+    pull: Option<&PullRunOptions>,
+    push: Option<&PushRunOptions>,
+    mut on_line: F,
+) -> Result<String, String>
 where
     F: FnMut(&str, Option<u8>),
 {
@@ -537,7 +580,7 @@ where
         .workdir()
         .ok_or_else(|| "Bare repository is not supported".to_string())?;
 
-    let args = build_git_remote_cmd_args(repo, op)?;
+    let args = build_git_remote_cmd_args(repo, op, pull, push)?;
 
     let mut cmd = Command::new("git");
     cmd
@@ -1055,6 +1098,24 @@ pub struct CommitDetails {
     pub author: String,
     pub author_email: String,
     pub time_unix: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRunOptions {
+    pub remote: Option<String>,
+    pub branch: Option<String>,
+    pub rebase: Option<bool>,
+    pub autostash: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PushRunOptions {
+    pub remote: Option<String>,
+    pub branch: Option<String>,
+    pub force: Option<bool>,
+    pub tags: Option<bool>,
 }
 
 pub fn commit_details(repo: &Repository, oid_hex: &str) -> Result<CommitDetails, String> {

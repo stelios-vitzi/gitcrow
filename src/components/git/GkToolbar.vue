@@ -13,6 +13,7 @@ import {
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
+  branches,
   errorBanner,
   openGitBashForCurrentRepo,
   openRepository,
@@ -25,13 +26,20 @@ import {
   undoLastGitAction,
   unpushedCommitOids,
 } from "../../stores/repoWorkspace";
-import { remoteGitRunning, runRemoteGitOp } from "../../stores/remoteSync";
+import { remoteGitRunning, runRemoteGitOp, type PullRunOptions, type PushRunOptions } from "../../stores/remoteSync";
 import { shellModals } from "../../stores/shellUi";
 
 const { t } = useI18n();
 
 const busy = ref(false);
 const recentOpen = ref(false);
+const remoteOptionsOpen = ref<null | "pull" | "push">(null);
+const pullRebase = ref(false);
+const pullAutoStash = ref(false);
+const pushForce = ref(false);
+const pushTags = ref(false);
+const selectedRemote = ref("origin");
+const selectedBranch = ref("");
 
 const toolbarBusy = computed(() => busy.value || remoteGitRunning.value);
 
@@ -51,7 +59,17 @@ function projectNameFromPath(path: string): string {
 
 async function runRemote(kind: "fetch" | "pull" | "push") {
   errorBanner.value = "";
-  await runRemoteGitOp(kind);
+  if (kind === "fetch") {
+    await runRemoteGitOp(kind);
+    return;
+  }
+  const b = summary.value?.branch?.trim();
+  selectedBranch.value = b || "main";
+  const remotes = branches.value
+    .filter((x) => x.is_remote)
+    .map((x) => x.name.split("/")[0] || "origin");
+  selectedRemote.value = remotes[0] || "origin";
+  remoteOptionsOpen.value = kind;
 }
 
 async function onRefresh() {
@@ -107,6 +125,49 @@ function onRecentToggle(e: Event) {
 function openGitCommands() {
   shellModals.gitCommands = true;
 }
+
+function closeRemoteOptions() {
+  remoteOptionsOpen.value = null;
+}
+
+async function confirmRemoteOptions() {
+  if (!remoteOptionsOpen.value) return;
+  const kind = remoteOptionsOpen.value;
+  errorBanner.value = "";
+  try {
+    if (kind === "pull") {
+      const opts: PullRunOptions = {
+        remote: selectedRemote.value,
+        branch: selectedBranch.value,
+        rebase: pullRebase.value,
+        autostash: pullAutoStash.value,
+      };
+      await runRemoteGitOp("pull", opts);
+    } else {
+      const opts: PushRunOptions = {
+        remote: selectedRemote.value,
+        branch: selectedBranch.value,
+        force: pushForce.value,
+        tags: pushTags.value,
+      };
+      await runRemoteGitOp("push", opts);
+    }
+    remoteOptionsOpen.value = null;
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
+
+const remoteNames = computed(() => {
+  const s = new Set<string>();
+  for (const b of branches.value) {
+    if (!b.is_remote) continue;
+    const r = b.name.split("/")[0];
+    if (r) s.add(r);
+  }
+  if (s.size === 0) s.add("origin");
+  return [...s];
+});
 </script>
 
 <template>
@@ -250,4 +311,78 @@ function openGitCommands() {
       </button>
     </div>
   </div>
+  <Teleport to="body">
+    <div
+      v-if="remoteOptionsOpen"
+      class="fixed inset-0 z-[160] flex items-center justify-center bg-black/55 p-4"
+      @click.self="closeRemoteOptions"
+    >
+      <div
+        class="w-full max-w-[520px] rounded-xl border border-zinc-200 bg-white p-4 shadow-2xl dark:border-white/10 dark:bg-[#1e2229]"
+      >
+        <div class="mb-3 flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-zinc-900 dark:text-neutral-100">
+            {{ remoteOptionsOpen === "push" ? t("gk.pushOptionsTitle") : t("gk.pullOptionsTitle") }}
+          </h3>
+          <button
+            type="button"
+            class="rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+            @click="closeRemoteOptions"
+          >
+            {{ t("windowPrefs.close") }}
+          </button>
+        </div>
+        <div class="space-y-2">
+          <label class="block text-xs text-zinc-700 dark:text-neutral-300">
+            {{ t("gk.remoteFieldRemote") }}
+            <select
+              v-model="selectedRemote"
+              class="mt-1 w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs dark:border-white/15 dark:bg-black/20"
+            >
+              <option v-for="r in remoteNames" :key="r" :value="r">{{ r }}</option>
+            </select>
+          </label>
+          <label class="block text-xs text-zinc-700 dark:text-neutral-300">
+            {{ t("gk.remoteFieldBranch") }}
+            <input
+              v-model="selectedBranch"
+              class="mt-1 w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs dark:border-white/15 dark:bg-black/20"
+            />
+          </label>
+          <label v-if="remoteOptionsOpen === 'pull'" class="mt-1 flex items-center gap-2 text-xs text-zinc-700 dark:text-neutral-300">
+            <input v-model="pullRebase" type="checkbox" />
+            {{ t("gk.pullOptionRebase") }}
+          </label>
+          <label v-if="remoteOptionsOpen === 'pull'" class="flex items-center gap-2 text-xs text-zinc-700 dark:text-neutral-300">
+            <input v-model="pullAutoStash" type="checkbox" />
+            {{ t("gk.pullOptionAutostash") }}
+          </label>
+          <label v-if="remoteOptionsOpen === 'push'" class="mt-1 flex items-center gap-2 text-xs text-zinc-700 dark:text-neutral-300">
+            <input v-model="pushTags" type="checkbox" />
+            {{ t("gk.pushOptionTags") }}
+          </label>
+          <label v-if="remoteOptionsOpen === 'push'" class="flex items-center gap-2 text-xs text-zinc-700 dark:text-neutral-300">
+            <input v-model="pushForce" type="checkbox" />
+            {{ t("gk.pushOptionForce") }}
+          </label>
+        </div>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            class="rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+            @click="closeRemoteOptions"
+          >
+            {{ t("common.cancel") }}
+          </button>
+          <button
+            type="button"
+            class="rounded bg-violet-600 px-2 py-1 text-xs font-semibold text-white hover:bg-violet-500"
+            @click="confirmRemoteOptions"
+          >
+            {{ remoteOptionsOpen === "push" ? t("gk.push") : t("gk.pull") }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>

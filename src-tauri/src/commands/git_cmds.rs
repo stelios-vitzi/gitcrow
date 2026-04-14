@@ -625,15 +625,47 @@ pub struct GitRemoteOutcome {
     pub log: String,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPullOptions {
+    pub remote: Option<String>,
+    pub branch: Option<String>,
+    pub rebase: Option<bool>,
+    pub autostash: Option<bool>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPushOptions {
+    pub remote: Option<String>,
+    pub branch: Option<String>,
+    pub force: Option<bool>,
+    pub tags: Option<bool>,
+}
+
 fn run_remote_with_events(
     state: &AppState,
     app: &AppHandle,
     op: &'static str,
+    pull: Option<&GitPullOptions>,
+    push: Option<&GitPushOptions>,
 ) -> Result<GitRemoteOutcome, String> {
     let app = app.clone();
     let op_label = op.to_string();
     with_repo(state, |repo| {
-        git::run_git_remote_progress(repo, op, |line, pct| {
+        let pull_opts = pull.map(|o| git::PullRunOptions {
+            remote: o.remote.clone(),
+            branch: o.branch.clone(),
+            rebase: o.rebase,
+            autostash: o.autostash,
+        });
+        let push_opts = push.map(|o| git::PushRunOptions {
+            remote: o.remote.clone(),
+            branch: o.branch.clone(),
+            force: o.force,
+            tags: o.tags,
+        });
+        git::run_git_remote_progress(repo, op, pull_opts.as_ref(), push_opts.as_ref(), |line, pct| {
             let _ = app.emit(
                 "git-remote-progress",
                 GitRemoteProgressEvent {
@@ -650,19 +682,27 @@ fn run_remote_with_events(
 #[tauri::command]
 pub fn git_fetch(state: State<AppState>, app: AppHandle) -> Result<GitRemoteOutcome, String> {
     log_git_command(&state, "git fetch");
-    run_remote_with_events(&state, &app, "fetch")
+    run_remote_with_events(&state, &app, "fetch", None, None)
 }
 
 #[tauri::command]
-pub fn git_pull(state: State<AppState>, app: AppHandle) -> Result<GitRemoteOutcome, String> {
+pub fn git_pull(
+    state: State<AppState>,
+    app: AppHandle,
+    options: Option<GitPullOptions>,
+) -> Result<GitRemoteOutcome, String> {
     log_git_command(&state, "git pull");
-    run_remote_with_events(&state, &app, "pull")
+    run_remote_with_events(&state, &app, "pull", options.as_ref(), None)
 }
 
 #[tauri::command]
-pub fn git_push(state: State<AppState>, app: AppHandle) -> Result<GitRemoteOutcome, String> {
+pub fn git_push(
+    state: State<AppState>,
+    app: AppHandle,
+    options: Option<GitPushOptions>,
+) -> Result<GitRemoteOutcome, String> {
     log_git_command(&state, "git push");
-    run_remote_with_events(&state, &app, "push")
+    run_remote_with_events(&state, &app, "push", None, options.as_ref())
 }
 
 #[tauri::command]
