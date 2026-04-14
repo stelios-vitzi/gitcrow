@@ -20,6 +20,11 @@ onMounted(() => {
   void loadRecentList();
 });
 
+function projectNameFromPath(path: string): string {
+  const parts = path.split(/[/\\]/).filter(Boolean);
+  return parts[parts.length - 1] || path;
+}
+
 async function pickParent() {
   const r = await open({ directory: true, multiple: false });
   if (r === null) return;
@@ -121,10 +126,11 @@ async function openRecent(path: string) {
             <button
               type="button"
               class="block w-full truncate rounded-md px-3 py-2 text-left text-neutral-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-neutral-400 dark:hover:bg-white/5 dark:hover:text-neutral-200"
+              :title="p"
               :disabled="busy"
               @click="openRecent(p)"
             >
-              {{ p }}
+              {{ projectNameFromPath(p) }}
             </button>
           </li>
         </ul>

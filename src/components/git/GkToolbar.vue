@@ -36,6 +36,11 @@ const repoLabel = computed(() => {
   return parts[parts.length - 1] || p;
 });
 
+function projectNameFromPath(path: string): string {
+  const parts = path.split(/[/\\]/).filter(Boolean);
+  return parts[parts.length - 1] || path;
+}
+
 async function runRemote(kind: "fetch" | "pull" | "push") {
   errorBanner.value = "";
   await runRemoteGitOp(kind);
@@ -146,9 +151,10 @@ function onRecentToggle(e: Event) {
             <button
               type="button"
               class="block w-full truncate px-3 py-2 text-left text-neutral-700 hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/5"
+              :title="p"
               @click="pickRecent(p)"
             >
-              {{ p }}
+              {{ projectNameFromPath(p) }}
             </button>
           </li>
         </ul>
