@@ -100,6 +100,12 @@ const remoteProgress = computed(() => {
   return Math.min(100, Math.max(0, remotePercent.value ?? 0));
 });
 
+const remoteLatestLineLabel = computed(() => {
+  if (remoteLastLine.value) return remoteLastLine.value;
+  if (remotePhase.value === "success") return t("gk.remoteActivityNoChanges");
+  return t("gk.remoteSyncNoOutput");
+});
+
 async function checkoutBranch(name: string, isRemote: boolean) {
   if (busyCheckout.value) return;
   busyCheckout.value = true;
@@ -533,7 +539,7 @@ async function onCtxSelect(id: string) {
           />
         </div>
         <p class="mt-1 truncate text-[10px] text-neutral-600 dark:text-neutral-400">
-          {{ remoteLastLine || t("gk.remoteSyncNoOutput") }}
+          {{ remoteLatestLineLabel }}
         </p>
         <div class="mt-1 flex justify-end">
           <button

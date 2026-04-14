@@ -335,7 +335,8 @@
         "example": "git apply --cached -",
         "desc": "Apply a patch to the index (staged area), optionally in reverse."
       }
-    }
+    },
+    "remoteActivityNoChanges": "No new updates from remote."
   },
   "ctx": {
     "branchNamePrompt": "New branch name (spaces become hyphens)",
