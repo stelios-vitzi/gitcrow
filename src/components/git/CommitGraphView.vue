@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { DOT_R, layoutCommitGraph, ROW_H } from "../../git/commitGraphLayout";
+import { DOT_R, layoutCommitGraph, PAD_Y, ROW_H } from "../../git/commitGraphLayout";
 import type { GraphCommit } from "../../types/git";
 
 const props = withDefaults(
@@ -47,6 +47,39 @@ function refMatchesCheckout(refName: string): boolean {
   if (i >= 0 && refName.slice(i + 1) === b) return true;
   return false;
 }
+
+function parseHexRgb(hex: string): { r: number; g: number; b: number } | null {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+/** Tinted pill + border from the same hex as the graph line/dot for this row. */
+function branchRefPillStyle(lineColor: string): Record<string, string> {
+  const rgb = parseHexRgb(lineColor);
+  if (!rgb) return {};
+  const { r, g, b } = rgb;
+  return {
+    backgroundColor: `rgba(${r},${g},${b},0.22)`,
+    borderColor: `rgba(${r},${g},${b},0.55)`,
+  };
+}
+
+/** Row shows the checked-out branch ref — tint list + graph strip to match branch line color. */
+function rowHasCheckoutRef(n: { commit: GraphCommit }): boolean {
+  if (!props.checkoutBranch?.trim()) return false;
+  return n.commit.ref_names.some((r) => refMatchesCheckout(r));
+}
+
+function checkoutRowListBg(lineColor: string): Record<string, string> {
+  const rgb = parseHexRgb(lineColor);
+  if (!rgb) return {};
+  const { r, g, b } = rgb;
+  return {
+    backgroundColor: `rgba(${r},${g},${b},0.1)`,
+  };
+}
 </script>
 
 <template>
@@ -66,6 +99,17 @@ function refMatchesCheckout(refName: string): boolean {
       :height="layout.svgHeight"
       :aria-label="t('git.graphTitle')"
     >
+      <rect
+        v-for="n in layout.nodes"
+        :key="'rowbg' + n.commit.id"
+        v-show="rowHasCheckoutRef(n)"
+        x="0"
+        :y="PAD_Y + n.row * ROW_H"
+        :width="layout.graphInnerWidth"
+        :height="ROW_H"
+        :fill="n.color"
+        fill-opacity="0.11"
+      />
       <path
         v-for="(e, ei) in layout.edges"
         :key="'e' + ei"
@@ -85,7 +129,8 @@ function refMatchesCheckout(refName: string): boolean {
         :cy="n.cy"
         :r="DOT_R + 3.5"
         fill="none"
-        stroke="rgb(14 165 233 / 0.55)"
+        :stroke="n.color"
+        stroke-opacity="0.55"
         stroke-width="1.5"
       />
       <circle
@@ -111,18 +156,26 @@ function refMatchesCheckout(refName: string): boolean {
         stroke-width="1"
       />
     </svg>
-    <div class="flex min-w-0 flex-1 flex-col border-l border-zinc-200 dark:border-white/10">
+    <div
+      class="flex min-w-0 flex-1 flex-col border-l border-zinc-200 dark:border-white/10"
+      :style="{ paddingTop: PAD_Y + 'px', paddingBottom: PAD_Y + 'px' }"
+    >
       <button
         v-for="n in layout.nodes"
         :key="n.commit.id"
         type="button"
-        class="flex w-full min-w-0 shrink-0 items-center gap-3 border-b border-zinc-100 px-2 py-0.5 text-left transition-colors dark:border-white/5"
+        class="box-border flex w-full min-w-0 shrink-0 items-center gap-3 overflow-hidden border-b border-zinc-100 px-2 py-0 text-left transition-colors dark:border-white/5"
         :class="
           selectedId === n.commit.id
             ? 'bg-violet-100 ring-1 ring-inset ring-violet-400/50 dark:bg-violet-500/15 dark:ring-violet-500/40'
-            : 'hover:bg-zinc-50 dark:hover:bg-white/5'
+            : rowHasCheckoutRef(n)
+              ? ''
+              : 'hover:bg-zinc-50 dark:hover:bg-white/5'
         "
-        :style="{ minHeight: ROW_H + 'px' }"
+        :style="[
+          { height: ROW_H + 'px' },
+          selectedId !== n.commit.id && rowHasCheckoutRef(n) ? checkoutRowListBg(n.color) : {},
+        ]"
         @click="emit('select', n.commit.id)"
         @contextmenu.prevent.stop="emit('openContext', n.commit.id, $event)"
       >
@@ -143,12 +196,13 @@ function refMatchesCheckout(refName: string): boolean {
             <span
               v-for="r in n.commit.ref_names"
               :key="r"
-              class="max-w-[9rem] shrink-0 truncate rounded border px-1.5 py-px font-mono text-[10px] font-medium"
+              class="max-w-[9rem] shrink-0 truncate rounded border border-solid px-1.5 py-px font-mono text-[10px] text-zinc-900 dark:text-neutral-100"
               :class="
                 refMatchesCheckout(r)
-                  ? 'border-violet-500/70 bg-violet-500/20 text-violet-950 ring-1 ring-inset ring-violet-400/50 dark:border-violet-400/60 dark:bg-violet-500/20 dark:text-violet-100 dark:ring-violet-400/35'
-                  : 'border-sky-500/35 bg-sky-500/10 text-sky-900 dark:border-sky-500/35 dark:bg-sky-500/10 dark:text-sky-100'
+                  ? 'font-bold ring-1 ring-inset ring-violet-500/75 dark:ring-violet-400/55'
+                  : 'font-medium'
               "
+              :style="branchRefPillStyle(n.color)"
               :title="r"
               >{{ r }}</span
             >
