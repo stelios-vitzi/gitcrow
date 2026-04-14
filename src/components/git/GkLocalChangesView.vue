@@ -45,6 +45,7 @@ async function bulkUnstageStaged() {
 
 const splitColsActive = ref(false);
 const splitRowsActive = ref(false);
+const RESIZER_PX = 4;
 
 function onInspectorResizeStart(ev: PointerEvent) {
   ev.preventDefault();
@@ -129,22 +130,28 @@ function onRowsResizeStart(ev: PointerEvent) {
 
       <div class="flex min-h-0 flex-1 flex-col" data-local-split-host>
         <template v-if="changesViewMode === 'list'">
-          <div class="flex min-h-0 min-w-0 flex-col" :style="{ height: `${layoutPrefs.localTopPanePct}%` }">
+          <div
+            class="flex min-h-0 min-w-0 flex-col"
+            :style="{ height: `calc(${layoutPrefs.localTopPanePct}% - ${RESIZER_PX / 2}px)` }"
+          >
             <GkChangeFileList variant="working" density="panel" />
           </div>
           <div
-            class="h-1 shrink-0 cursor-row-resize bg-transparent transition-colors hover:bg-violet-500/30"
+            class="h-1 shrink-0 cursor-row-resize bg-zinc-200/90 transition-colors hover:bg-violet-500/30 dark:bg-white/10"
             :class="splitRowsActive ? 'bg-violet-500/40' : ''"
             @pointerdown="onRowsResizeStart"
           />
-          <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            class="flex min-h-0 min-w-0 flex-col"
+            :style="{ height: `calc(${100 - layoutPrefs.localTopPanePct}% - ${RESIZER_PX / 2}px)` }"
+          >
             <GkChangeFileList variant="staged" density="panel" />
           </div>
         </template>
         <template v-else>
           <div
             class="flex min-h-0 min-w-0 flex-col overflow-hidden"
-            :style="{ height: `${layoutPrefs.localTopPanePct}%` }"
+            :style="{ height: `calc(${layoutPrefs.localTopPanePct}% - ${RESIZER_PX / 2}px)` }"
           >
             <div
               class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-1 border-b border-zinc-200 px-2 py-1 dark:border-white/10"
@@ -174,11 +181,14 @@ function onRowsResizeStart(ev: PointerEvent) {
             </div>
           </div>
           <div
-            class="h-1 shrink-0 cursor-row-resize bg-transparent transition-colors hover:bg-violet-500/30"
+            class="h-1 shrink-0 cursor-row-resize bg-zinc-200/90 transition-colors hover:bg-violet-500/30 dark:bg-white/10"
             :class="splitRowsActive ? 'bg-violet-500/40' : ''"
             @pointerdown="onRowsResizeStart"
           />
-          <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div
+            class="flex min-h-0 min-w-0 flex-col overflow-hidden"
+            :style="{ height: `calc(${100 - layoutPrefs.localTopPanePct}% - ${RESIZER_PX / 2}px)` }"
+          >
             <div
               class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-1 border-b border-zinc-200 px-2 py-1 dark:border-white/10"
             >

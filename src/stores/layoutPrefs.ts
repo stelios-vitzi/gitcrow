@@ -30,6 +30,8 @@ export const layoutPrefs = reactive<LayoutPrefs>({ ...defaults });
 let loaded = false;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let windowTrackBound = false;
+let windowUnlisten: (() => void) | null = null;
+let closeUnlisten: (() => void) | null = null;
 
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
@@ -60,6 +62,14 @@ async function persistNow() {
   } catch {
     /* noop: web preview or unavailable storage */
   }
+}
+
+export async function flushLayoutPrefs() {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  await persistNow();
 }
 
 function schedulePersist() {
@@ -99,7 +109,18 @@ export async function applySavedWindowSize() {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     const { LogicalSize } = await import("@tauri-apps/api/dpi");
     const win = getCurrentWindow();
-    await win.setSize(new LogicalSize(w, h));
+    // In dev, initial set can be ignored until the native window is fully ready.
+    const apply = async () => {
+      await win.setSize(new LogicalSize(w, h));
+    };
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await apply();
+    setTimeout(() => {
+      void apply();
+    }, 180);
+    setTimeout(() => {
+      void apply();
+    }, 520);
   } catch {
     /* noop in browser/dev preview */
   }
@@ -108,10 +129,33 @@ export async function applySavedWindowSize() {
 export function startWindowSizeTracking() {
   if (windowTrackBound) return;
   windowTrackBound = true;
-  const update = () => {
-    setLayoutPref("windowWidth", window.innerWidth);
-    setLayoutPref("windowHeight", window.innerHeight);
+  const updateFromDom = () => {
+    setLayoutPref("windowWidth", Math.round(window.innerWidth));
+    setLayoutPref("windowHeight", Math.round(window.innerHeight));
   };
-  window.addEventListener("resize", update);
-  update();
+  updateFromDom();
+  window.addEventListener("resize", updateFromDom);
+  window.addEventListener("beforeunload", () => {
+    void flushLayoutPrefs();
+  });
+
+  void (async () => {
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      const size = await win.innerSize();
+      setLayoutPref("windowWidth", Math.round(size.width));
+      setLayoutPref("windowHeight", Math.round(size.height));
+      windowUnlisten = await win.onResized(async () => {
+        const sz = await win.innerSize();
+        setLayoutPref("windowWidth", Math.round(sz.width));
+        setLayoutPref("windowHeight", Math.round(sz.height));
+      });
+      closeUnlisten = await win.onCloseRequested(() => {
+        void flushLayoutPrefs();
+      });
+    } catch {
+      /* browser/dev preview fallback already active */
+    }
+  })();
 }
