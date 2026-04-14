@@ -5,6 +5,7 @@ import {
   CloudDownload,
   History,
   RotateCw,
+  Terminal,
   X,
 } from "lucide-vue-next";
 import { computed, ref } from "vue";
@@ -12,6 +13,7 @@ import { useI18n } from "vue-i18n";
 import {
   closeCurrentTab,
   errorBanner,
+  openGitBashForCurrentRepo,
   openRepository,
   recentRepos,
   refresh,
@@ -52,6 +54,15 @@ async function onRefresh() {
     await refresh();
   } finally {
     busy.value = false;
+  }
+}
+
+async function onOpenGitBash() {
+  errorBanner.value = "";
+  try {
+    await openGitBashForCurrentRepo();
+  } catch (e) {
+    errorBanner.value = String(e);
   }
 }
 
@@ -159,6 +170,15 @@ function onRecentToggle(e: Event) {
           </li>
         </ul>
       </details>
+      <button
+        type="button"
+        class="icon-btn"
+        :title="t('gk.openGitBash')"
+        :disabled="toolbarBusy"
+        @click="onOpenGitBash"
+      >
+        <Terminal aria-hidden="true" />
+      </button>
 
       <button
         type="button"

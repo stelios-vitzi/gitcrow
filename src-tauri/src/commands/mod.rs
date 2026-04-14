@@ -4,6 +4,8 @@ use crate::db;
 use crate::user_identity;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use tauri::{AppHandle, State};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +92,118 @@ pub fn set_app_meta(state: State<AppState>, key: String, value: String) -> Resul
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
     app.exit(0);
+}
+
+fn current_repo_path(state: &State<AppState>) -> Result<PathBuf, String> {
+    let guard = state.current_repo.lock().map_err(|e| e.to_string())?;
+    guard
+        .clone()
+        .ok_or_else(|| "No repository is currently open".to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn launch_git_bash_in(dir: &Path) -> Result<(), String> {
+    let candidates = [
+        PathBuf::from(r"C:\Program Files\Git\git-bash.exe"),
+        PathBuf::from(r"C:\Program Files (x86)\Git\git-bash.exe"),
+    ];
+    let arg = format!("--cd={}", dir.display());
+    for exe in candidates {
+        if !exe.exists() {
+            continue;
+        }
+        return Command::new(exe)
+            .arg(&arg)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Could not open Git Bash: {e}"));
+    }
+    Command::new("git-bash.exe")
+        .arg(&arg)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Git Bash not found. Install Git for Windows or add git-bash.exe to PATH. {e}"))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn launch_git_bash_in(_dir: &Path) -> Result<(), String> {
+    Err("Git Bash launcher is currently supported on Windows only.".to_string())
+}
+
+#[tauri::command]
+pub fn open_git_bash_current_repo(state: State<AppState>) -> Result<(), String> {
+    let repo = current_repo_path(&state)?;
+    launch_git_bash_in(&repo)
+}
+
+#[tauri::command]
+pub fn open_in_file_manager(state: State<AppState>, path: String) -> Result<(), String> {
+    let input = path.trim();
+    if input.is_empty() {
+        return Err("Path is empty".to_string());
+    }
+    let repo = current_repo_path(&state)?;
+    let target = {
+        let p = Path::new(input);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            repo.join(p)
+        }
+    };
+    let target = std::fs::canonicalize(&target).unwrap_or(target);
+
+    #[cfg(target_os = "windows")]
+    {
+        if target.is_dir() {
+            Command::new("explorer")
+                .arg(&target)
+                .spawn()
+                .map_err(|e| format!("Could not open Explorer: {e}"))?;
+        } else {
+            Command::new("explorer")
+                .arg(format!("/select,{}", target.display()))
+                .spawn()
+                .map_err(|e| format!("Could not open Explorer: {e}"))?;
+        }
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if target.is_dir() {
+            Command::new("open")
+                .arg(&target)
+                .spawn()
+                .map_err(|e| format!("Could not open Finder: {e}"))?;
+        } else {
+            Command::new("open")
+                .args(["-R", &target.to_string_lossy()])
+                .spawn()
+                .map_err(|e| format!("Could not open Finder: {e}"))?;
+        }
+        return Ok(());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let open_target = if target.is_dir() {
+            target
+        } else {
+            target
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| target.clone())
+        };
+        Command::new("xdg-open")
+            .arg(open_target)
+            .spawn()
+            .map_err(|e| format!("Could not open file manager: {e}"))?;
+        return Ok(());
+    }
+
+    #[allow(unreachable_code)]
+    Err("Unsupported OS".to_string())
 }
 
 #[cfg(test)]

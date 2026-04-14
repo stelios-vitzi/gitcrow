@@ -226,7 +226,8 @@
     "bottomTabFiles": "Files",
     "bottomTabChanges": "Changes",
     "filesViewToggle": "HEAD files view mode",
-    "newBranchNoCommits": "Create at least one commit before creating a branch."
+    "newBranchNoCommits": "Create at least one commit before creating a branch.",
+    "openGitBash": "Open Git Bash"
   },
   "ctx": {
     "branchNamePrompt": "New branch name (spaces become hyphens)",
@@ -267,7 +268,11 @@
       "confirmDeleteUntracked": "Permanently delete “{path}”?",
       "confirmDeleteUntrackedMany": "Permanently delete {count} untracked file(s)?",
       "confirmDiscardFolder": "Discard unstaged changes for {count} file(s) under “{path}”?",
-      "confirmDeleteUntrackedFolder": "Permanently delete {count} untracked file(s) under “{path}”?"
+      "confirmDeleteUntrackedFolder": "Permanently delete {count} untracked file(s) under “{path}”?",
+      "showInFileManager": "Show in Explorer/Finder",
+      "showInExplorer": "Show in Explorer",
+      "showInFinder": "Show in Finder",
+      "showInLinuxFileManager": "Show in File Manager"
     }
   }
 }

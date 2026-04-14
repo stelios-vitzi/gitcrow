@@ -226,7 +226,8 @@
     "bottomTabFiles": "Αρχεία",
     "bottomTabChanges": "Αλλαγές",
     "filesViewToggle": "Τρόπος προβολής αρχείων HEAD",
-    "newBranchNoCommits": "Δημιουργήστε τουλάχιστον ένα commit πριν δημιουργήσετε κλάδο."
+    "newBranchNoCommits": "Δημιουργήστε τουλάχιστον ένα commit πριν δημιουργήσετε κλάδο.",
+    "openGitBash": "Άνοιγμα Git Bash"
   },
   "ctx": {
     "branchNamePrompt": "Όνομα νέου κλάδου (τα κενά γίνονται παύλες)",
@@ -267,7 +268,11 @@
       "confirmDeleteUntracked": "Οριστική διαγραφή του «{path}»;",
       "confirmDeleteUntrackedMany": "Οριστική διαγραφή {count} μη tracked αρχείων;",
       "confirmDiscardFolder": "Απόρριψη μη staged αλλαγών για {count} αρχείο/α κάτω από το «{path}»;",
-      "confirmDeleteUntrackedFolder": "Οριστική διαγραφή {count} μη tracked αρχείου/ων κάτω από το «{path}»;"
+      "confirmDeleteUntrackedFolder": "Οριστική διαγραφή {count} μη tracked αρχείου/ων κάτω από το «{path}»;",
+      "showInFileManager": "Εμφάνιση σε Explorer/Finder",
+      "showInExplorer": "Εμφάνιση στον Explorer",
+      "showInFinder": "Εμφάνιση στο Finder",
+      "showInLinuxFileManager": "Εμφάνιση στον διαχειριστή αρχείων"
     }
   }
 }

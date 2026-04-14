@@ -41,6 +41,8 @@ pub fn run() {
             commands::get_git_accounts,
             commands::set_git_accounts,
             commands::quit_app,
+            commands::open_git_bash_current_repo,
+            commands::open_in_file_manager,
             commands::git_cmds::git_get_current_repo,
             commands::git_cmds::git_open_repo,
             commands::git_cmds::git_clone_repo,

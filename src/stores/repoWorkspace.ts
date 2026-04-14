@@ -334,6 +334,17 @@ export async function closeCurrentTab() {
   await closeTab(activeTabId.value);
 }
 
+export async function openGitBashForCurrentRepo() {
+  errorBanner.value = "";
+  await invoke("open_git_bash_current_repo");
+}
+
+/** Open Explorer/Finder at a tracked file/folder path (relative to current repo). */
+export async function showPathInFileManager(path: string) {
+  errorBanner.value = "";
+  await invoke("open_in_file_manager", { path });
+}
+
 export async function restoreSession() {
   await loadRecentList();
 

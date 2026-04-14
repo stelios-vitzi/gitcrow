@@ -25,6 +25,7 @@ import {
   selectFileForDiff,
   selectFileForPreview,
   selectedPath,
+  showPathInFileManager,
   stagePaths,
   status,
   unstagePaths,
@@ -41,6 +42,15 @@ const props = defineProps<{
 const { t } = useI18n();
 
 const collapsedDirs = ref(new Set<string>());
+
+function showInFileManagerLabel(): string {
+  const platform = (navigator.platform || "").toLowerCase();
+  const ua = (navigator.userAgent || "").toLowerCase();
+  const probe = `${platform} ${ua}`;
+  if (probe.includes("win")) return t("ctx.file.showInExplorer");
+  if (probe.includes("mac")) return t("ctx.file.showInFinder");
+  return t("ctx.file.showInLinuxFileManager");
+}
 
 /** Base indent per depth; file rows add extra padding so files sit right of their parent dir. */
 const TREE_INDENT_STEP = 14;
@@ -308,11 +318,15 @@ const ctxItems = computed((): GkMenuItem[] => {
   if (ctxIsDir.value) {
     const refs = collectDescendantFileRefs(props.nodes, path);
     if (refs.length === 0) {
-      return [{ id: "copy", label: t("ctx.file.copyFolderPath") }];
+      return [
+        { id: "reveal", label: showInFileManagerLabel() },
+        { id: "copy", label: t("ctx.file.copyFolderPath") },
+      ];
     }
     if (props.variant === "staged") {
       return [
         { id: "unstage-all", label: t("ctx.file.unstageAllInFolder") },
+        { id: "reveal", label: showInFileManagerLabel() },
         { id: "copy", label: t("ctx.file.copyFolderPath") },
       ];
     }
@@ -333,6 +347,7 @@ const ctxItems = computed((): GkMenuItem[] => {
         danger: true,
       });
     }
+    items.push({ id: "reveal", label: showInFileManagerLabel() });
     items.push({ id: "copy", label: t("ctx.file.copyFolderPath") });
     return items;
   }
@@ -340,6 +355,7 @@ const ctxItems = computed((): GkMenuItem[] => {
     if (changesSelStaged.value.size === 0) return [];
     return [
       { id: "unstage", label: t("git.unstage") },
+      { id: "reveal", label: showInFileManagerLabel() },
       { id: "copy", label: t("ctx.file.copyPath") },
     ];
   }
@@ -353,6 +369,7 @@ const ctxItems = computed((): GkMenuItem[] => {
   if (untracked.length > 0) {
     items.push({ id: "delete", label: t("ctx.file.deleteUntracked"), danger: true });
   }
+  items.push({ id: "reveal", label: showInFileManagerLabel() });
   items.push({ id: "copy", label: t("ctx.file.copyPath") });
   return items;
 });
@@ -391,6 +408,8 @@ async function onCtxSelect(id: string) {
         }
       } else if (id === "copy") {
         await navigator.clipboard.writeText(path);
+      } else if (id === "reveal") {
+        await showPathInFileManager(path);
       }
       return;
     }
@@ -399,6 +418,8 @@ async function onCtxSelect(id: string) {
       if (sel.length === 0) return;
       if (id === "unstage") {
         await unstagePaths(sel);
+      } else if (id === "reveal") {
+        await showPathInFileManager(sel[0]!);
       } else if (id === "copy") {
         await navigator.clipboard.writeText(sel.join("\n"));
       }
@@ -434,6 +455,8 @@ async function onCtxSelect(id: string) {
       }
     } else if (id === "copy") {
       await navigator.clipboard.writeText(sel.join("\n"));
+    } else if (id === "reveal") {
+      await showPathInFileManager(sel[0]!);
     }
   } catch (e) {
     errorBanner.value = String(e);

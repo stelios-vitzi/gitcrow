@@ -21,6 +21,7 @@ import {
   selectFileForDiff,
   selectFileForPreview,
   selectedPath,
+  showPathInFileManager,
   stagePaths,
   status,
   unstagePaths,
@@ -41,6 +42,15 @@ const props = withDefaults(
 const { t } = useI18n();
 
 let clickOpenTimer: ReturnType<typeof setTimeout> | null = null;
+
+function showInFileManagerLabel(): string {
+  const platform = (navigator.platform || "").toLowerCase();
+  const ua = (navigator.userAgent || "").toLowerCase();
+  const probe = `${platform} ${ua}`;
+  if (probe.includes("win")) return t("ctx.file.showInExplorer");
+  if (probe.includes("mac")) return t("ctx.file.showInFinder");
+  return t("ctx.file.showInLinuxFileManager");
+}
 
 const stagedPathsOrdered = computed(() => stagedPathList(status.value));
 const workingEntries = computed(() => buildWorkingRows(status.value));
@@ -192,6 +202,7 @@ const ctxItems = computed((): GkMenuItem[] => {
     if (changesSelStaged.value.size === 0) return [];
     return [
       { id: "unstage", label: t("git.unstage") },
+      { id: "reveal", label: showInFileManagerLabel() },
       { id: "copy", label: t("ctx.file.copyPath") },
     ];
   }
@@ -205,6 +216,7 @@ const ctxItems = computed((): GkMenuItem[] => {
   if (untracked.length > 0) {
     items.push({ id: "delete", label: t("ctx.file.deleteUntracked"), danger: true });
   }
+  items.push({ id: "reveal", label: showInFileManagerLabel() });
   items.push({ id: "copy", label: t("ctx.file.copyPath") });
   return items;
 });
@@ -217,6 +229,8 @@ async function onCtxSelect(id: string) {
       if (sel.length === 0) return;
       if (id === "unstage") {
         await unstagePaths(sel);
+      } else if (id === "reveal") {
+        await showPathInFileManager(sel[0]!);
       } else if (id === "copy") {
         await navigator.clipboard.writeText(sel.join("\n"));
       }
@@ -254,6 +268,8 @@ async function onCtxSelect(id: string) {
       }
     } else if (id === "copy") {
       await navigator.clipboard.writeText(sel.join("\n"));
+    } else if (id === "reveal") {
+      await showPathInFileManager(sel[0]!);
     }
   } catch (e) {
     errorBanner.value = String(e);
