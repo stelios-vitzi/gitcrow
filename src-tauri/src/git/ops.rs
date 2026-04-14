@@ -2,7 +2,7 @@ use crate::user_identity;
 use git2::{
     build::{CheckoutBuilder, RepoBuilder},
     BranchType, CherrypickOptions, Diff, DiffFormat, DiffOptions, FetchOptions, Oid, Repository,
-    Sort, Status, StatusOptions,
+    ResetType, Sort, Status, StatusOptions,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -260,12 +260,23 @@ pub fn checkout_remote_track(repo: &Repository, remote_branch_name: &str) -> Res
     Ok(())
 }
 
+/// After writing a new `HEAD` commit from an in-memory merge, sync index + working tree (like `git reset --hard`).
+fn reset_head_to_commit(repo: &Repository, commit_id: Oid) -> Result<(), String> {
+    let obj = repo.find_object(commit_id, None).map_err(|e| e.to_string())?;
+    repo
+        .reset(&obj, ResetType::Hard, None)
+        .map_err(|e| e.to_string())
+}
+
 /// Merge `their` commit into the current branch (two-parent merge commit if needed).
 pub fn merge_commit_into_head(repo: &Repository, oid_hex: &str, conn: &Connection) -> Result<(), String> {
     let oid = Oid::from_str(oid_hex.trim()).map_err(|e| e.to_string())?;
     let their = repo.find_commit(oid).map_err(|e| e.to_string())?;
     let head = repo.head().map_err(|e| e.to_string())?;
     let our = head.peel_to_commit().map_err(|e| e.to_string())?;
+    if our.id() == their.id() {
+        return Err("Already at this commit — nothing to merge.".to_string());
+    }
     let mut index = repo
         .merge_commits(&our, &their, None)
         .map_err(|e| e.to_string())?;
@@ -281,15 +292,17 @@ pub fn merge_commit_into_head(repo: &Repository, oid_hex: &str, conn: &Connectio
     let short = oid_hex.trim();
     let short7 = short.chars().take(7).collect::<String>();
     let msg = format!("Merge commit {short7}");
-    repo.commit(
-        Some("HEAD"),
-        &sig,
-        &sig,
-        &msg,
-        &tree,
-        &[&our, &their],
-    )
-    .map_err(|e| e.to_string())?;
+    let new_oid = repo
+        .commit(
+            Some("HEAD"),
+            &sig,
+            &sig,
+            &msg,
+            &tree,
+            &[&our, &their],
+        )
+        .map_err(|e| e.to_string())?;
+    reset_head_to_commit(repo, new_oid)?;
     Ok(())
 }
 
@@ -317,8 +330,10 @@ pub fn cherry_pick_commit(repo: &Repository, oid_hex: &str, conn: &Connection) -
         "{}",
         commit.message().unwrap_or("cherry-pick").trim()
     );
-    repo.commit(Some("HEAD"), &sig, &sig, &msg, &tree, &[&parent])
+    let new_oid = repo
+        .commit(Some("HEAD"), &sig, &sig, &msg, &tree, &[&parent])
         .map_err(|e| e.to_string())?;
+    reset_head_to_commit(repo, new_oid)?;
     Ok(())
 }
 

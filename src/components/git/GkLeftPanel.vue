@@ -2,6 +2,7 @@
 import { Cloud, GitBranch } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { sanitizeBranchName } from "../../git/branchName";
 import type { GkMenuItem } from "../../types/contextMenu";
 import { leftPanelWorkspace } from "../../stores/shellUi";
 import {
@@ -133,9 +134,9 @@ async function onCtxSelect(id: string) {
     } else if (id === "rename" && !ctxIsRemote.value) {
       const next = window.prompt(t("ctx.branchRenamePrompt"), name);
       if (next === null) return;
-      const trimmed = next.trim();
-      if (!trimmed || trimmed === name) return;
-      await renameLocalBranch(name, trimmed);
+      const clean = sanitizeBranchName(next);
+      if (!clean || clean === name) return;
+      await renameLocalBranch(name, next);
     } else if (id === "delete" && !ctxIsRemote.value) {
       if (!window.confirm(t("ctx.branch.confirmDelete", { name }))) return;
       await deleteLocalBranch(name);

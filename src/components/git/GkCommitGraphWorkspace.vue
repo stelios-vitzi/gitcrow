@@ -56,8 +56,8 @@ const ctxItems = computed((): GkMenuItem[] => {
     { id: "copy", label: t("ctx.commit.copyOid") },
     { id: "branch", label: t("ctx.commit.createBranch") },
     { id: "detach", label: t("ctx.commit.checkoutDetached") },
-    { id: "rebase", label: t("ctx.commit.rebaseOnto") },
     { id: "merge", label: t("ctx.commit.mergeIntoHead") },
+    { id: "rebase", label: t("ctx.commit.rebaseOnto") },
     { id: "cherry", label: t("ctx.commit.cherryPick") },
   ];
 });
@@ -74,15 +74,19 @@ async function onCtxSelect(id: string) {
     } else if (id === "branch") {
       const name = window.prompt(t("ctx.branchNamePrompt"), "");
       if (name === null) return;
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      await createBranchAt(trimmed, oid, true);
+      await createBranchAt(name, oid, true);
     } else if (id === "detach") {
       await checkoutDetached(oid);
     } else if (id === "rebase") {
       if (!window.confirm(t("ctx.commit.confirmRebase"))) return;
       await rebaseOnto(oid);
     } else if (id === "merge") {
+      const branch = status.value?.branch?.trim() || t("ctx.commit.mergeDetachedHead");
+      const row = graphCommits.value.find((c) => c.id === oid);
+      const summary = row?.summary?.trim() || "";
+      const label =
+        summary.length > 72 ? `${summary.slice(0, 72)}…` : summary || oid.slice(0, 7);
+      if (!window.confirm(t("ctx.commit.confirmMerge", { branch, label }))) return;
       await mergeCommit(oid);
     } else if (id === "cherry") {
       await cherryPickCommit(oid);

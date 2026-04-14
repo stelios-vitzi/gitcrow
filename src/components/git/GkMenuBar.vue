@@ -96,11 +96,9 @@ async function menuNewBranch(ev: Event) {
   }
   const name = window.prompt(t("ctx.branchNamePrompt"), "");
   if (name === null) return;
-  const trimmed = name.trim();
-  if (!trimmed) return;
   errorBanner.value = "";
   try {
-    await createBranchAt(trimmed, oid, true);
+    await createBranchAt(name, oid, true);
   } catch (e) {
     errorBanner.value = String(e);
   }

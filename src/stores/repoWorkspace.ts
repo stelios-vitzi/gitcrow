@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { computed, ref } from "vue";
 import { clearChangesSelection } from "./changesSelection";
+import { sanitizeBranchName } from "../git/branchName";
 import type {
   BranchInfo,
   CommitDetails,
@@ -461,8 +462,13 @@ export async function checkoutDetached(oid: string) {
 }
 
 export async function createBranchAt(name: string, oid: string, checkout: boolean) {
+  const clean = sanitizeBranchName(name);
+  if (!clean) {
+    errorBanner.value = "";
+    return;
+  }
   errorBanner.value = "";
-  await invoke("git_create_branch_at", { name, oid, checkout });
+  await invoke("git_create_branch_at", { name: clean, oid, checkout });
   await refresh();
   if (checkout) {
     clearCommitSelection();
@@ -476,8 +482,13 @@ export async function deleteLocalBranch(name: string) {
 }
 
 export async function renameLocalBranch(oldName: string, newName: string) {
+  const clean = sanitizeBranchName(newName);
+  if (!clean) {
+    errorBanner.value = "";
+    return;
+  }
   errorBanner.value = "";
-  await invoke("git_rename_local_branch", { oldName, newName });
+  await invoke("git_rename_local_branch", { oldName, newName: clean });
   await refresh();
 }
 
@@ -492,12 +503,14 @@ export async function mergeCommit(oid: string) {
   errorBanner.value = "";
   await invoke("git_merge_commit", { oid });
   await refresh();
+  clearCommitSelection();
 }
 
 export async function cherryPickCommit(oid: string) {
   errorBanner.value = "";
   await invoke("git_cherry_pick", { oid });
   await refresh();
+  clearCommitSelection();
 }
 
 export async function rebaseOnto(ontoOid: string) {

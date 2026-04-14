@@ -229,7 +229,7 @@
     "newBranchNoCommits": "Create at least one commit before creating a branch."
   },
   "ctx": {
-    "branchNamePrompt": "New branch name",
+    "branchNamePrompt": "New branch name (spaces become hyphens)",
     "branchRenamePrompt": "Rename branch to",
     "branch": {
       "checkout": "Check out branch",
@@ -245,9 +245,11 @@
       "createBranch": "Create branch here…",
       "checkoutDetached": "Check out this commit (detached)",
       "rebaseOnto": "Rebase current branch onto this commit",
-      "mergeIntoHead": "Merge into current branch",
+      "mergeIntoHead": "Merge this commit into current branch…",
       "cherryPick": "Cherry-pick this commit",
-      "confirmRebase": "Rebase the current branch onto this commit? Uncommitted changes may cause the rebase to fail."
+      "confirmRebase": "Rebase the current branch onto this commit? Uncommitted changes may cause the rebase to fail.",
+      "confirmMerge": "Merge “{label}” into “{branch}”?\n\nCreates a merge commit if the histories have diverged. Uncommitted changes in your working tree can cause this to fail.",
+      "mergeDetachedHead": "(detached HEAD)"
     },
     "file": {
       "discardDialogTitle": "Are you sure?",
