@@ -267,6 +267,68 @@ pub fn create_stash(repo: &Repository, message: &str) -> Result<(), String> {
     }
 }
 
+fn normalize_stash_ref(raw: &str) -> Result<String, String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return Err("Stash reference is empty".to_string());
+    }
+    if let Some((left, _)) = t.split_once(':') {
+        return normalize_stash_ref(left);
+    }
+    if t.starts_with("stash@{") && t.ends_with('}') {
+        return Ok(t.to_string());
+    }
+    if t.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(format!("stash@{{{t}}}"));
+    }
+    Err("Invalid stash reference".to_string())
+}
+
+pub fn stash_apply(repo: &Repository, stash_ref: &str) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let rf = normalize_stash_ref(stash_ref)?;
+    run_git_in_workdir(wd, &["stash", "apply", rf.as_str()])
+}
+
+pub fn stash_pop(repo: &Repository, stash_ref: &str) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let rf = normalize_stash_ref(stash_ref)?;
+    run_git_in_workdir(wd, &["stash", "pop", rf.as_str()])
+}
+
+pub fn stash_drop(repo: &Repository, stash_ref: &str) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let rf = normalize_stash_ref(stash_ref)?;
+    run_git_in_workdir(wd, &["stash", "drop", rf.as_str()])
+}
+
+pub fn stash_show_patch(repo: &Repository, stash_ref: &str) -> Result<String, String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let rf = normalize_stash_ref(stash_ref)?;
+    let out = Command::new("git")
+        .current_dir(wd)
+        .args(["stash", "show", "-p", rf.as_str()])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string());
+    }
+    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    Err(if err.is_empty() {
+        "Could not show stash patch.".to_string()
+    } else {
+        err
+    })
+}
+
 pub fn add_submodule(repo: &Repository, url: &str, path: &str) -> Result<(), String> {
     let u = url.trim();
     let p = path.trim();
@@ -447,6 +509,41 @@ pub fn rebase_onto_commit(repo: &Repository, onto_oid: &str) -> Result<(), Strin
         );
     }
     Ok(())
+}
+
+pub fn rebase_continue(repo: &Repository) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    run_git_in_workdir(wd, &["rebase", "--continue"])
+}
+
+pub fn rebase_abort(repo: &Repository) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    run_git_in_workdir(wd, &["rebase", "--abort"])
+}
+
+pub fn cherry_pick_continue(repo: &Repository) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    run_git_in_workdir(wd, &["cherry-pick", "--continue"])
+}
+
+pub fn cherry_pick_abort(repo: &Repository) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    run_git_in_workdir(wd, &["cherry-pick", "--abort"])
+}
+
+pub fn merge_abort(repo: &Repository) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    run_git_in_workdir(wd, &["merge", "--abort"])
 }
 
 fn parse_git_progress_percent(line: &str) -> Option<u8> {

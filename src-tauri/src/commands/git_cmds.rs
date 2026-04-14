@@ -520,6 +520,29 @@ pub fn git_create_stash(state: State<AppState>, message: String) -> Result<(), S
 }
 
 #[tauri::command]
+pub fn git_stash_apply(state: State<AppState>, stash_ref: String) -> Result<(), String> {
+    log_git_command(&state, "git stash apply <stash>");
+    with_repo(&state, |repo| git::stash_apply(repo, &stash_ref))
+}
+
+#[tauri::command]
+pub fn git_stash_pop(state: State<AppState>, stash_ref: String) -> Result<(), String> {
+    log_git_command(&state, "git stash pop <stash>");
+    with_repo(&state, |repo| git::stash_pop(repo, &stash_ref))
+}
+
+#[tauri::command]
+pub fn git_stash_drop(state: State<AppState>, stash_ref: String) -> Result<(), String> {
+    log_git_command(&state, "git stash drop <stash>");
+    with_repo(&state, |repo| git::stash_drop(repo, &stash_ref))
+}
+
+#[tauri::command]
+pub fn git_stash_show_patch(state: State<AppState>, stash_ref: String) -> Result<String, String> {
+    with_repo(&state, |repo| git::stash_show_patch(repo, &stash_ref))
+}
+
+#[tauri::command]
 pub fn git_add_submodule(state: State<AppState>, url: String, path: String) -> Result<(), String> {
     log_git_command(&state, "git submodule add <url> <path>");
     with_repo(&state, |repo| git::add_submodule(repo, &url, &path))
@@ -618,6 +641,36 @@ pub fn git_rebase_onto(state: State<AppState>, onto_oid: String) -> Result<(), S
         },
     );
     Ok(())
+}
+
+#[tauri::command]
+pub fn git_rebase_continue(state: State<AppState>) -> Result<(), String> {
+    log_git_command(&state, "git rebase --continue");
+    with_repo(&state, git::rebase_continue)
+}
+
+#[tauri::command]
+pub fn git_rebase_abort(state: State<AppState>) -> Result<(), String> {
+    log_git_command(&state, "git rebase --abort");
+    with_repo(&state, git::rebase_abort)
+}
+
+#[tauri::command]
+pub fn git_cherry_pick_continue(state: State<AppState>) -> Result<(), String> {
+    log_git_command(&state, "git cherry-pick --continue");
+    with_repo(&state, git::cherry_pick_continue)
+}
+
+#[tauri::command]
+pub fn git_cherry_pick_abort(state: State<AppState>) -> Result<(), String> {
+    log_git_command(&state, "git cherry-pick --abort");
+    with_repo(&state, git::cherry_pick_abort)
+}
+
+#[tauri::command]
+pub fn git_merge_abort(state: State<AppState>) -> Result<(), String> {
+    log_git_command(&state, "git merge --abort");
+    with_repo(&state, git::merge_abort)
 }
 
 #[derive(Clone, Serialize)]

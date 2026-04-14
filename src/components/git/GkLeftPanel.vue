@@ -19,6 +19,10 @@ import {
   graphCommits,
   hasLocalChanges,
   renameLocalBranch,
+  stashApply,
+  stashDrop,
+  stashPop,
+  stashShowPatch,
   stashes,
   status,
   submodules,
@@ -72,6 +76,7 @@ const ctxY = ref(0);
 const ctxBranchName = ref<string | null>(null);
 const ctxIsRemote = ref(false);
 const ctxIsHead = ref(false);
+const ctxStashName = ref<string | null>(null);
 const ctxSection = ref<"local" | "remote" | "tags" | "stashes" | "submodules" | null>(null);
 
 const localBranchesOpen = ref<boolean | null>(null);
@@ -116,6 +121,23 @@ type GitCommandLogEntry = {
 const recentCmdLogsOpen = ref(false);
 const recentCmdLogsLoading = ref(false);
 const recentCmdLogs = ref<GitCommandLogEntry[]>([]);
+const stashPatchOpen = ref(false);
+const stashPatchTitle = ref("");
+const stashPatchText = ref("");
+
+function toStashConflictMessage(raw: unknown, op: "apply" | "pop"): string {
+  const text = String(raw ?? "");
+  const low = text.toLowerCase();
+  if (
+    low.includes("conflict") ||
+    low.includes("unmerged") ||
+    low.includes("could not restore untracked files") ||
+    low.includes("would be overwritten by merge")
+  ) {
+    return op === "pop" ? t("ctx.stash.popConflict") : t("ctx.stash.applyConflict");
+  }
+  return text;
+}
 
 function formatLogDateTime(ms: number): string {
   try {
@@ -172,10 +194,20 @@ function openBranchContext(
   isRemote: boolean,
   isHead: boolean,
 ) {
+  ctxStashName.value = null;
   ctxSection.value = null;
   ctxBranchName.value = name;
   ctxIsRemote.value = isRemote;
   ctxIsHead.value = isHead;
+  ctxX.value = ev.clientX;
+  ctxY.value = ev.clientY;
+  ctxOpen.value = true;
+}
+
+function openStashContext(ev: MouseEvent, stashName: string) {
+  ctxSection.value = null;
+  ctxBranchName.value = null;
+  ctxStashName.value = stashName;
   ctxX.value = ev.clientX;
   ctxY.value = ev.clientY;
   ctxOpen.value = true;
@@ -223,6 +255,15 @@ const ctxItems = computed((): GkMenuItem[] => {
       { id: "section-copy-submodules", label: t("ctx.section.copyNames") },
     ];
   }
+  if (ctxStashName.value) {
+    return [
+      { id: "stash-apply", label: t("ctx.stash.apply") },
+      { id: "stash-pop", label: t("ctx.stash.pop") },
+      { id: "stash-show", label: t("ctx.stash.showPatch") },
+      { id: "stash-drop", label: t("ctx.stash.drop"), danger: true },
+      { id: "stash-copy", label: t("ctx.branch.copyName") },
+    ];
+  }
   const name = ctxBranchName.value;
   if (!name) return [];
   if (ctxIsRemote.value) {
@@ -249,6 +290,33 @@ const ctxItems = computed((): GkMenuItem[] => {
 });
 
 async function onCtxSelect(id: string) {
+  if (ctxStashName.value) {
+    const stashName = ctxStashName.value;
+    errorBanner.value = "";
+    try {
+      if (id === "stash-apply") {
+        await stashApply(stashName);
+      } else if (id === "stash-pop") {
+        await stashPop(stashName);
+      } else if (id === "stash-show") {
+        stashPatchTitle.value = stashName;
+        stashPatchText.value = await stashShowPatch(stashName);
+        stashPatchOpen.value = true;
+      } else if (id === "stash-drop") {
+        if (!window.confirm(t("ctx.stash.confirmDrop", { name: stashName }))) return;
+        await stashDrop(stashName);
+      } else if (id === "stash-copy") {
+        await navigator.clipboard.writeText(stashName);
+      }
+    } catch (e) {
+      if (id === "stash-apply" || id === "stash-pop") {
+        errorBanner.value = toStashConflictMessage(e, id === "stash-pop" ? "pop" : "apply");
+      } else {
+        errorBanner.value = String(e);
+      }
+    }
+    return;
+  }
   if (ctxSection.value) {
     errorBanner.value = "";
     try {
@@ -504,8 +572,14 @@ async function onCtxSelect(id: string) {
           <span class="ml-auto text-[9px] normal-case opacity-80">({{ stashes.length }})</span>
         </summary>
         <ul class="space-y-0.5">
-          <li v-for="s in stashes" :key="'s-' + s" class="rounded px-2 py-1 text-neutral-700 dark:text-neutral-300">
-            {{ s }}
+          <li v-for="s in stashes" :key="'s-' + s">
+            <button
+              type="button"
+              class="w-full rounded px-2 py-1 text-left text-neutral-700 hover:bg-zinc-200/80 dark:text-neutral-300 dark:hover:bg-white/5"
+              @contextmenu.prevent.stop="openStashContext($event, s)"
+            >
+              {{ s }}
+            </button>
           </li>
           <li v-if="!stashes.length" class="px-2 py-2 text-neutral-500">{{ t("git.sectionEmpty") }}</li>
         </ul>
@@ -657,6 +731,27 @@ async function onCtxSelect(id: string) {
       </div>
     </div>
 
+    <div
+      v-if="stashPatchOpen"
+      class="fixed bottom-3 left-[270px] z-[222] w-[min(780px,calc(100vw-290px))] rounded-lg border border-zinc-200 bg-white shadow-xl dark:border-white/10 dark:bg-[#1e2229]"
+    >
+      <div class="flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-white/10">
+        <p class="truncate text-xs font-semibold text-zinc-800 dark:text-neutral-100">
+          {{ t("ctx.stash.showPatch") }} — {{ stashPatchTitle }}
+        </p>
+        <button
+          type="button"
+          class="rounded px-2 py-1 text-[11px] text-zinc-600 hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+          @click="stashPatchOpen = false"
+        >
+          {{ t("windowPrefs.close") }}
+        </button>
+      </div>
+      <pre class="max-h-72 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-zinc-800 dark:text-neutral-200">{{
+        stashPatchText || t("git.sectionEmpty")
+      }}</pre>
+    </div>
+
     <GkContextMenu
       :open="ctxOpen"
       :x="ctxX"
@@ -665,6 +760,7 @@ async function onCtxSelect(id: string) {
       @close="
         ctxOpen = false;
         ctxSection = null;
+        ctxStashName = null;
       "
       @select="onCtxSelect"
     />

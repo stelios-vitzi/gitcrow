@@ -5,12 +5,17 @@ import { useI18n } from "vue-i18n";
 import { focusChangesNav, shellModals, showLeftPanel } from "../../stores/shellUi";
 import { openWindowPrefsModal } from "../../stores/windowPrefsModal";
 import {
+  cherryPickAbort,
+  cherryPickContinue,
   closeCurrentTab,
   createBranchAt,
   errorBanner,
   graphCommits,
+  mergeAbort,
   normalizeRepoPath,
   openRepository,
+  rebaseAbort,
+  rebaseContinue,
   redoLastGitAction,
   undoLastGitAction,
 } from "../../stores/repoWorkspace";
@@ -125,6 +130,56 @@ async function menuRedo(ev: Event) {
     errorBanner.value = String(e);
   }
 }
+
+async function menuRebaseContinue(ev: Event) {
+  closeDetails(ev);
+  errorBanner.value = "";
+  try {
+    await rebaseContinue();
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
+
+async function menuRebaseAbort(ev: Event) {
+  closeDetails(ev);
+  errorBanner.value = "";
+  try {
+    await rebaseAbort();
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
+
+async function menuCherryPickContinue(ev: Event) {
+  closeDetails(ev);
+  errorBanner.value = "";
+  try {
+    await cherryPickContinue();
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
+
+async function menuCherryPickAbort(ev: Event) {
+  closeDetails(ev);
+  errorBanner.value = "";
+  try {
+    await cherryPickAbort();
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
+
+async function menuMergeAbort(ev: Event) {
+  closeDetails(ev);
+  errorBanner.value = "";
+  try {
+    await mergeAbort();
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
 </script>
 
 <template>
@@ -193,6 +248,22 @@ async function menuRedo(ev: Event) {
         </button>
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuRemote($event, 'push')">
           {{ t("gk.push") }}
+        </button>
+        <div class="gk-menu-sep" role="separator" />
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuRebaseContinue($event)">
+          {{ t("menu.repositoryRebaseContinue") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuRebaseAbort($event)">
+          {{ t("menu.repositoryRebaseAbort") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuCherryPickContinue($event)">
+          {{ t("menu.repositoryCherryPickContinue") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuCherryPickAbort($event)">
+          {{ t("menu.repositoryCherryPickAbort") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuMergeAbort($event)">
+          {{ t("menu.repositoryMergeAbort") }}
         </button>
       </div>
     </details>

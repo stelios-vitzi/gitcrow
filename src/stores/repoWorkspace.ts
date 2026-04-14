@@ -549,6 +549,28 @@ export async function createStash(message: string) {
   await refresh();
 }
 
+export async function stashApply(stashRef: string) {
+  errorBanner.value = "";
+  await invoke("git_stash_apply", { stashRef });
+  await refresh();
+}
+
+export async function stashPop(stashRef: string) {
+  errorBanner.value = "";
+  await invoke("git_stash_pop", { stashRef });
+  await refresh();
+}
+
+export async function stashDrop(stashRef: string) {
+  errorBanner.value = "";
+  await invoke("git_stash_drop", { stashRef });
+  await refresh();
+}
+
+export async function stashShowPatch(stashRef: string): Promise<string> {
+  return invoke<string>("git_stash_show_patch", { stashRef });
+}
+
 export async function addSubmodule(url: string, path: string) {
   const u = url.trim();
   const p = path.trim();
@@ -599,6 +621,36 @@ export async function cherryPickCommit(oid: string) {
 export async function rebaseOnto(ontoOid: string) {
   errorBanner.value = "";
   await invoke("git_rebase_onto", { ontoOid });
+  await refresh();
+}
+
+export async function rebaseContinue() {
+  errorBanner.value = "";
+  await invoke("git_rebase_continue");
+  await refresh();
+}
+
+export async function rebaseAbort() {
+  errorBanner.value = "";
+  await invoke("git_rebase_abort");
+  await refresh();
+}
+
+export async function cherryPickContinue() {
+  errorBanner.value = "";
+  await invoke("git_cherry_pick_continue");
+  await refresh();
+}
+
+export async function cherryPickAbort() {
+  errorBanner.value = "";
+  await invoke("git_cherry_pick_abort");
+  await refresh();
+}
+
+export async function mergeAbort() {
+  errorBanner.value = "";
+  await invoke("git_merge_abort");
   await refresh();
 }
 

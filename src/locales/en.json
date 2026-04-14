@@ -35,7 +35,12 @@
     "repository": "Repository",
     "repositoryNewBranch": "New branch…",
     "repositoryUndo": "Undo last action",
-    "repositoryRedo": "Redo last action"
+    "repositoryRedo": "Redo last action",
+    "repositoryRebaseContinue": "Rebase: Continue",
+    "repositoryRebaseAbort": "Rebase: Abort",
+    "repositoryCherryPickContinue": "Cherry-pick: Continue",
+    "repositoryCherryPickAbort": "Cherry-pick: Abort",
+    "repositoryMergeAbort": "Merge: Abort"
   },
   "theme": {
     "light": "Light",
@@ -391,6 +396,15 @@
       "delete": "Delete branch",
       "copyName": "Copy branch name",
       "confirmDelete": "Delete local branch “{name}”?"
+    },
+    "stash": {
+      "apply": "Apply stash",
+      "pop": "Pop stash",
+      "drop": "Drop stash",
+      "showPatch": "Show stash patch",
+      "confirmDrop": "Drop stash “{name}”? This cannot be undone.",
+      "applyConflict": "Stash apply resulted in conflicts. Resolve conflicts, then continue working or run an abort command in terminal.",
+      "popConflict": "Stash pop resulted in conflicts. Resolve conflicts first; the stash entry may be kept for safety."
     },
     "section": {
       "createBranch": "Create branch…",

@@ -35,7 +35,12 @@
     "repository": "Αποθετήριο",
     "repositoryNewBranch": "Νέος κλάδος…",
     "repositoryUndo": "Αναίρεση τελευταίας ενέργειας",
-    "repositoryRedo": "Επανάληψη τελευταίας ενέργειας"
+    "repositoryRedo": "Επανάληψη τελευταίας ενέργειας",
+    "repositoryRebaseContinue": "Rebase: Συνέχεια",
+    "repositoryRebaseAbort": "Rebase: Ακύρωση",
+    "repositoryCherryPickContinue": "Cherry-pick: Συνέχεια",
+    "repositoryCherryPickAbort": "Cherry-pick: Ακύρωση",
+    "repositoryMergeAbort": "Merge: Ακύρωση"
   },
   "theme": {
     "light": "Φωτεινό",
@@ -391,6 +396,15 @@
       "delete": "Διαγραφή κλάδου",
       "copyName": "Αντιγραφή ονόματος κλάδου",
       "confirmDelete": "Διαγραφή τοπικού κλάδου «{name}»;"
+    },
+    "stash": {
+      "apply": "Εφαρμογή stash",
+      "pop": "Pop stash",
+      "drop": "Διαγραφή stash",
+      "showPatch": "Προβολή patch stash",
+      "confirmDrop": "Διαγραφή του stash «{name}»; Αυτή η ενέργεια δεν αναιρείται.",
+      "applyConflict": "Το stash apply δημιούργησε συγκρούσεις. Επιλύστε τις συγκρούσεις και συνεχίστε ή ακυρώστε από τερματικό.",
+      "popConflict": "Το stash pop δημιούργησε συγκρούσεις. Επιλύστε πρώτα τις συγκρούσεις· το stash μπορεί να διατηρήθηκε για ασφάλεια."
     },
     "section": {
       "createBranch": "Δημιουργία κλάδου…",
