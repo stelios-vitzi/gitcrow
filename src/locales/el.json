@@ -164,6 +164,8 @@
     "noRecent": "Δεν υπάρχουν πρόσφατα αποθετήρια.",
     "explorerTitle": "Εξερεύνηση",
     "graphTitle": "Γράφημα commit",
+    "graphDetails": "Λεπτομέρειες",
+    "closeDetails": "Κλείσιμο λεπτομερειών",
     "graphEmpty": "Δεν υπάρχουν commits προς εμφάνιση.",
     "graphHeadBadge": "HEAD",
     "graphBranchTipsTitle": "Άκρα κλάδων: {names}",

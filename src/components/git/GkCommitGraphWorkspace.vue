@@ -46,9 +46,9 @@ const ctxX = ref(0);
 const ctxY = ref(0);
 const ctxOid = ref<string | null>(null);
 const ctxTreeNode = ref<TreeNode | null>(null);
-const splitRowsActive = ref(false);
 const splitChangesColsActive = ref(false);
 const splitTreeColsActive = ref(false);
+const detailsDrawerOpen = ref(false);
 const fileHistoryOpen = ref(false);
 const fileHistoryPath = ref("");
 const fileHistoryRows = ref<LogEntry[]>([]);
@@ -81,6 +81,7 @@ function isCommitInCurrentHeadHistory(oid: string): boolean {
 }
 
 function onSelect(oid: string) {
+  detailsDrawerOpen.value = true;
   void selectCommitView(oid);
 }
 
@@ -272,26 +273,6 @@ function showInFileManagerLabel(): string {
   return t("ctx.file.showInLinuxFileManager");
 }
 
-function onMainRowsResizeStart(ev: PointerEvent) {
-  ev.preventDefault();
-  splitRowsActive.value = true;
-  const host = (ev.currentTarget as HTMLElement).closest("[data-graph-split-host]") as HTMLElement | null;
-  if (!host) return;
-  const onMove = (moveEv: PointerEvent) => {
-    const r = host.getBoundingClientRect();
-    if (r.height <= 0) return;
-    const pct = ((moveEv.clientY - r.top) / r.height) * 100;
-    setLayoutPref("graphTopPanePct", Math.round(Math.min(80, Math.max(30, pct))));
-  };
-  const onUp = () => {
-    splitRowsActive.value = false;
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", onUp);
-  };
-  window.addEventListener("pointermove", onMove);
-  window.addEventListener("pointerup", onUp);
-}
-
 function onChangesColsResizeStart(ev: PointerEvent) {
   ev.preventDefault();
   splitChangesColsActive.value = true;
@@ -332,15 +313,19 @@ function onTreeColsResizeStart(ev: PointerEvent) {
 </script>
 
 <template>
-  <section class="flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-[#14171e]" data-graph-split-host>
-    <div
-      class="flex min-h-0 flex-col border-b border-zinc-200 dark:border-white/10"
-      :style="{ height: `${layoutPrefs.graphTopPanePct}%` }"
-    >
+  <section class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-[#14171e]">
+    <div class="flex min-h-0 flex-1 flex-col">
       <header
-        class="flex h-9 shrink-0 items-center border-b border-zinc-200 px-3 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:border-white/10 dark:text-neutral-500"
+        class="flex h-9 shrink-0 items-center justify-between border-b border-zinc-200 px-3 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:border-white/10 dark:text-neutral-500"
       >
-        {{ t("git.graphTitle") }}
+        <span>{{ t("git.graphTitle") }}</span>
+        <button
+          type="button"
+          class="rounded-md px-2 py-1 text-[11px] font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+          @click="detailsDrawerOpen = true"
+        >
+          {{ t("git.graphDetails") }}
+        </button>
       </header>
       <div class="flex min-h-0 flex-1 flex-col p-2">
         <CommitGraphView
@@ -353,14 +338,15 @@ function onTreeColsResizeStart(ev: PointerEvent) {
         />
       </div>
     </div>
-
     <div
-      class="h-1 shrink-0 cursor-row-resize bg-transparent transition-colors hover:bg-violet-500/30"
-      :class="splitRowsActive ? 'bg-violet-500/40' : ''"
-      @pointerdown="onMainRowsResizeStart"
+      v-if="detailsDrawerOpen"
+      class="absolute inset-0 z-20 bg-black/25"
+      @click="detailsDrawerOpen = false"
     />
-
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div
+      class="absolute inset-y-0 right-0 z-30 flex min-h-0 w-[min(86%,980px)] min-w-[460px] flex-col border-l border-zinc-200 bg-zinc-50 shadow-2xl transition-transform dark:border-white/10 dark:bg-[#1a1f2a]"
+      :class="detailsDrawerOpen ? 'translate-x-0' : 'translate-x-full'"
+    >
       <div
         class="flex h-9 shrink-0 items-center gap-1 border-b border-zinc-200 px-2 dark:border-white/10"
         role="tablist"
@@ -408,6 +394,15 @@ function onTreeColsResizeStart(ev: PointerEvent) {
         >
           {{ t("gk.commitInspectorTree") }}
         </button>
+        <div class="ml-auto">
+          <button
+            type="button"
+            class="rounded-md px-2 py-1 text-[11px] font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+            @click="detailsDrawerOpen = false"
+          >
+            {{ t("git.closeDetails") }}
+          </button>
+        </div>
       </div>
 
       <div class="min-h-0 flex-1 overflow-hidden bg-zinc-50 dark:bg-[#1a1f2a]">

@@ -164,6 +164,8 @@
     "noRecent": "No recent repositories yet.",
     "explorerTitle": "Explorer",
     "graphTitle": "Commit graph",
+    "graphDetails": "Details",
+    "closeDetails": "Close details",
     "graphEmpty": "No commits to display.",
     "graphHeadBadge": "HEAD",
     "graphBranchTipsTitle": "Branch tips: {names}",
