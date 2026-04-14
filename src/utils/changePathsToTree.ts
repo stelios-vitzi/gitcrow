@@ -52,7 +52,9 @@ export function buildChangeTree(files: ChangeFileRef[]): ChangeTreeNode[] {
   const root: ChangeTreeNode[] = [];
 
   for (const f of files) {
-    const parts = f.path.replace(/\\/g, "/").split("/").filter(Boolean);
+    const normalized = f.path.replace(/\\/g, "/");
+    const isDirHint = normalized.endsWith("/");
+    const parts = normalized.split("/").filter(Boolean);
     if (parts.length === 0) continue;
 
     let siblings = root;
@@ -66,11 +68,13 @@ export function buildChangeTree(files: ChangeFileRef[]): ChangeTreeNode[] {
       let idx = siblings.findIndex((n) => n.name === name);
       if (idx === -1) {
         const node: ChangeTreeNode = isLeaf
-          ? { name, path: prefix, kind: "file", file: f }
+          ? isDirHint
+            ? { name, path: prefix, kind: "dir", children: [] }
+            : { name, path: prefix, kind: "file", file: f }
           : { name, path: prefix, kind: "dir", children: [] };
         siblings.push(node);
         idx = siblings.length - 1;
-      } else if (isLeaf) {
+      } else if (isLeaf && !isDirHint) {
         const n = siblings[idx]!;
         n.kind = "file";
         n.file = f;

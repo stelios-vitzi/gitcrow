@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "Vijigit"
+    "title": "GitCrow"
   },
   "shell": {
     "sidebar": "Αποθετήρια",
@@ -139,7 +139,7 @@
       "empty": "Δεν βρέθηκαν δημόσια κλειδιά SSH.",
       "generateTitle": "Δημιουργία νέου κλειδιού SSH",
       "keyNameRequired": "Το όνομα κλειδιού είναι υποχρεωτικό.",
-      "keyNamePlaceholder": "Όνομα αρχείου κλειδιού (π.χ. id_ed25519_vijigit)",
+      "keyNamePlaceholder": "Όνομα αρχείου κλειδιού (π.χ. id_ed25519_gitcrow)",
       "commentPlaceholder": "Σχόλιο (προαιρετικό, π.χ. email)",
       "passphrasePlaceholder": "Passphrase (προαιρετικό)",
       "generate": "Δημιουργία κλειδιού",

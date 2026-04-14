@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    vijigit_lib::run()
+    gitcrow_lib::run()
 }

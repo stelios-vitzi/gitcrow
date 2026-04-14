@@ -1,4 +1,4 @@
-# Vijigit
+# GitCrow
 
 Desktop Git client built with **Vue 3**, **Tauri 2**, **Tailwind CSS**, and **Rust**.
 
@@ -16,4 +16,4 @@ See the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for Web
 
 - [`src/`](src/) — Vue app (components, composables, locales, styles).
 - [`src-tauri/`](src-tauri/) — Rust backend, SQLite migrations, Tauri config.
-- [`design_vijigit/`](design_vijigit/) — UI reference and design tokens.
+- [`design_gitcrow/`](design_gitcrow/) — UI reference and design tokens.

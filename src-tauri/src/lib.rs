@@ -22,7 +22,7 @@ pub fn run() {
             let resolver = app.path();
             let app_data = resolver.app_data_dir()?;
             std::fs::create_dir_all(&app_data)?;
-            let db_path = app_data.join("vijigit.db");
+            let db_path = app_data.join("gitcrow.db");
             let conn = db::open_and_migrate(&db_path).map_err(|e| -> Box<dyn std::error::Error> {
                 e.into()
             })?;
@@ -31,8 +31,12 @@ pub fn run() {
                 current_repo: Mutex::new(None),
             });
             if let Some(win) = app.get_webview_window("main") {
-                if let Ok(decoded) = image::load_from_memory(include_bytes!("../icons/icon.png")) {
-                    let rgba = decoded.into_rgba8();
+                let icon_bytes_primary = include_bytes!("../../public/main-icon.png");
+                let icon_bytes_fallback = include_bytes!("../icons/icon.png");
+                let decoded = image::load_from_memory(icon_bytes_primary)
+                    .or_else(|_| image::load_from_memory(icon_bytes_fallback));
+                if let Ok(img) = decoded {
+                    let rgba = img.into_rgba8();
                     let (w, h) = rgba.dimensions();
                     let icon = Image::new_owned(rgba.into_raw(), w, h);
                     let _ = win.set_icon(icon);

@@ -86,7 +86,10 @@ function clearDirToggleTimer() {
 }
 
 function pathsUnderDir(dirPath: string) {
-  return collectDescendantFileRefs(props.nodes, dirPath).map((r) => r.path);
+  const files = collectDescendantFileRefs(props.nodes, dirPath).map((r) => r.path);
+  // For untracked empty/new directories, stage the directory path itself.
+  if (files.length === 0) return [dirPath];
+  return files;
 }
 
 function runDirBulkStageUnstage(dirPath: string) {

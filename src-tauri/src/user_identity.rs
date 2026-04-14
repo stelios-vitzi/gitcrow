@@ -72,7 +72,7 @@ fn derived_placeholder_email(name: &str) -> String {
         .take(48)
         .collect();
     let local = if slug.is_empty() { "user" } else { slug.as_str() };
-    format!("{local}@users.noreply.vijigit.local")
+    format!("{local}@users.noreply.gitcrow.local")
 }
 
 fn normalize_host(h: &str) -> String {
@@ -149,7 +149,7 @@ fn resolve_account_email(acc: &StoredGitAccount) -> String {
             } else if !host.is_empty() {
                 format!("{user}@{host}")
             } else {
-                format!("{user}@users.noreply.vijigit.local")
+                format!("{user}@users.noreply.gitcrow.local")
             }
         }
     }

@@ -1,12 +1,12 @@
 [package]
-name = "vijigit"
+name = "gitcrow"
 version = "0.1.0"
-description = "Vijigit — desktop Git client"
+description = "GitCrow — desktop Git client"
 authors = ["you"]
 edition = "2021"
 
 [lib]
-name = "vijigit_lib"
+name = "gitcrow_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -65,7 +65,7 @@ const sshKeys = ref<
 const sshLoading = ref(false);
 const sshError = ref("");
 const sshGenLoading = ref(false);
-const sshGenKeyName = ref("id_ed25519_vijigit");
+const sshGenKeyName = ref("id_ed25519_gitcrow");
 const sshGenComment = ref("");
 const sshGenPassphrase = ref("");
 

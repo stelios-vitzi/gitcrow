@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "Vijigit"
+    "title": "GitCrow"
   },
   "shell": {
     "sidebar": "Repositories",
@@ -139,7 +139,7 @@
       "empty": "No SSH public keys found yet.",
       "generateTitle": "Generate new SSH key",
       "keyNameRequired": "Key name is required.",
-      "keyNamePlaceholder": "Key file name (e.g. id_ed25519_vijigit)",
+      "keyNamePlaceholder": "Key file name (e.g. id_ed25519_gitcrow)",
       "commentPlaceholder": "Comment (optional, e.g. your email)",
       "passphrasePlaceholder": "Passphrase (optional)",
       "generate": "Generate key",

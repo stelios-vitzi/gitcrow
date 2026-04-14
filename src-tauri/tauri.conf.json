@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Vijigit",
+  "productName": "GitCrow",
   "version": "0.1.0",
-  "identifier": "com.vijigit.client",
+  "identifier": "com.gitcrow.client",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Vijigit",
+        "title": "GitCrow",
         "width": 1280,
         "height": 800,
         "decorations": false,

@@ -69,7 +69,7 @@ fn log_cmd_error(scope: &str, err: &str) -> String {
 }
 
 fn account_secret_service() -> &'static str {
-    "vijigit.git.provider.auth"
+    "gitcrow.git.provider.auth"
 }
 
 fn account_secret_key(account_id: &str) -> String {
