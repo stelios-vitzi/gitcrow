@@ -4,6 +4,8 @@ use crate::db;
 use crate::user_identity;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
+use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::{AppHandle, State};
@@ -44,6 +46,15 @@ pub struct LocalAccountsState {
     pub active_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeyInfo {
+    pub name: String,
+    pub public_key_path: String,
+    pub algorithm: String,
+    pub public_key: String,
+}
+
 fn log_cmd_error(scope: &str, err: &str) -> String {
     eprintln!("[rust:{scope}] {err}");
     err.to_string()
@@ -55,6 +66,63 @@ fn account_secret_service() -> &'static str {
 
 fn account_secret_key(account_id: &str) -> String {
     format!("account:{account_id}")
+}
+
+fn user_home_dir() -> Result<PathBuf, String> {
+    if let Ok(v) = env::var("HOME") {
+        let t = v.trim();
+        if !t.is_empty() {
+            return Ok(PathBuf::from(t));
+        }
+    }
+    if let Ok(v) = env::var("USERPROFILE") {
+        let t = v.trim();
+        if !t.is_empty() {
+            return Ok(PathBuf::from(t));
+        }
+    }
+    Err("Cannot resolve user home directory".to_string())
+}
+
+fn ssh_dir() -> Result<PathBuf, String> {
+    Ok(user_home_dir()?.join(".ssh"))
+}
+
+fn read_ssh_public_keys(dir: &Path) -> Result<Vec<SshKeyInfo>, String> {
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let entries = fs::read_dir(dir).map_err(|e| e.to_string())?;
+    for e in entries {
+        let entry = e.map_err(|e| e.to_string())?;
+        let p = entry.path();
+        if p.extension().and_then(|x| x.to_str()) != Some("pub") {
+            continue;
+        }
+        let name = match p.file_name().and_then(|x| x.to_str()) {
+            Some(v) => v.to_string(),
+            None => continue,
+        };
+        let content = fs::read_to_string(&p).map_err(|e| e.to_string())?;
+        let trimmed = content.trim().to_string();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let algorithm = trimmed
+            .split_whitespace()
+            .next()
+            .unwrap_or("unknown")
+            .to_string();
+        out.push(SshKeyInfo {
+            name,
+            public_key_path: p.to_string_lossy().to_string(),
+            algorithm,
+            public_key: trimmed,
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
 }
 
 #[tauri::command]
@@ -144,6 +212,54 @@ pub fn delete_git_account_secret(account_id: String) -> Result<(), String> {
         Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(log_cmd_error("delete_git_account_secret.delete", &e.to_string())),
     }
+}
+
+#[tauri::command]
+pub fn get_ssh_keys() -> Result<Vec<SshKeyInfo>, String> {
+    let dir = ssh_dir()?;
+    read_ssh_public_keys(&dir)
+}
+
+#[tauri::command]
+pub fn generate_ssh_key(
+    key_name: String,
+    comment: Option<String>,
+    passphrase: Option<String>,
+) -> Result<SshKeyInfo, String> {
+    let name = key_name.trim();
+    if name.is_empty() {
+        return Err("Key name is empty".to_string());
+    }
+    let dir = ssh_dir()?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let private_path = dir.join(name);
+    let public_path = dir.join(format!("{name}.pub"));
+    if private_path.exists() || public_path.exists() {
+        return Err(format!("SSH key already exists: {}", private_path.to_string_lossy()));
+    }
+    let c = comment.unwrap_or_default();
+    let p = passphrase.unwrap_or_default();
+    let output = Command::new("ssh-keygen")
+        .arg("-t")
+        .arg("ed25519")
+        .arg("-C")
+        .arg(c)
+        .arg("-f")
+        .arg(&private_path)
+        .arg("-N")
+        .arg(p)
+        .output()
+        .map_err(|e| format!("Failed to run ssh-keygen: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(format!("ssh-keygen failed: {msg}"));
+    }
+    let keys = read_ssh_public_keys(&dir)?;
+    keys.into_iter()
+        .find(|k| k.name == format!("{name}.pub"))
+        .ok_or_else(|| "Generated key but failed to read public key".to_string())
 }
 
 #[tauri::command]

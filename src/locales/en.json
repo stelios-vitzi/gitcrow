@@ -128,8 +128,22 @@
       "general": "General",
       "appearance": "Appearance",
       "accounts": "Accounts",
+      "ssh": "SSH",
       "git": "Git",
       "advanced": "Advanced"
+    },
+    "ssh": {
+      "title": "SSH keys",
+      "hint": "Manage SSH public keys used for Git remotes.",
+      "loading": "Loading SSH keys...",
+      "empty": "No SSH public keys found yet.",
+      "generateTitle": "Generate new SSH key",
+      "keyNameRequired": "Key name is required.",
+      "keyNamePlaceholder": "Key file name (e.g. id_ed25519_vijigit)",
+      "commentPlaceholder": "Comment (optional, e.g. your email)",
+      "passphrasePlaceholder": "Passphrase (optional)",
+      "generate": "Generate key",
+      "generating": "Generating..."
     },
     "content": {
       "general": "General app preferences will be shown here.",

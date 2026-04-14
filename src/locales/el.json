@@ -128,8 +128,22 @@
       "general": "Γενικά",
       "appearance": "Εμφάνιση",
       "accounts": "Λογαριασμοί",
+      "ssh": "SSH",
       "git": "Git",
       "advanced": "Για προχωρημένους"
+    },
+    "ssh": {
+      "title": "Κλειδιά SSH",
+      "hint": "Διαχείριση δημόσιων κλειδιών SSH για Git remotes.",
+      "loading": "Φόρτωση κλειδιών SSH...",
+      "empty": "Δεν βρέθηκαν δημόσια κλειδιά SSH.",
+      "generateTitle": "Δημιουργία νέου κλειδιού SSH",
+      "keyNameRequired": "Το όνομα κλειδιού είναι υποχρεωτικό.",
+      "keyNamePlaceholder": "Όνομα αρχείου κλειδιού (π.χ. id_ed25519_vijigit)",
+      "commentPlaceholder": "Σχόλιο (προαιρετικό, π.χ. email)",
+      "passphrasePlaceholder": "Passphrase (προαιρετικό)",
+      "generate": "Δημιουργία κλειδιού",
+      "generating": "Δημιουργία..."
     },
     "content": {
       "general": "Οι γενικές προτιμήσεις της εφαρμογής θα εμφανίζονται εδώ.",

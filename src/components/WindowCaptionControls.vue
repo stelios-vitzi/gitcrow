@@ -28,7 +28,7 @@ import {
 
 const { t } = useI18n();
 const maximized = ref(false);
-const prefsMenuKeys = ["general", "appearance", "accounts", "git", "advanced"] as const;
+const prefsMenuKeys = ["general", "appearance", "accounts", "ssh", "git", "advanced"] as const;
 const selectedPrefsMenu = ref<(typeof prefsMenuKeys)[number]>("general");
 const selectedPrefsLabel = computed(() => t(`windowPrefs.menu.${selectedPrefsMenu.value}`));
 const { preference, setPreference } = useTheme();
@@ -59,6 +59,15 @@ const linkedForm = ref<{
   token: "",
   secretStored: false,
 });
+const sshKeys = ref<
+  Array<{ name: string; publicKeyPath: string; algorithm: string; publicKey: string }>
+>([]);
+const sshLoading = ref(false);
+const sshError = ref("");
+const sshGenLoading = ref(false);
+const sshGenKeyName = ref("id_ed25519_vijigit");
+const sshGenComment = ref("");
+const sshGenPassphrase = ref("");
 
 function newAccountId(): string {
   const c = globalThis.crypto as Crypto | undefined;
@@ -81,8 +90,13 @@ watch(windowPrefsModalOpen, (open) => {
 });
 
 watch(selectedPrefsMenu, (next) => {
-  if (next !== "accounts") return;
-  void loadGitReadOnlyData();
+  if (next === "accounts") {
+    void loadGitReadOnlyData();
+    return;
+  }
+  if (next === "ssh") {
+    void loadSshKeys();
+  }
 });
 
 function selectPrefsTab(menuKey: (typeof prefsMenuKeys)[number]) {
@@ -276,6 +290,43 @@ async function onSaveLinkedProvider() {
     gitSaveError.value = String(e);
   } finally {
     gitSaveLoading.value = false;
+  }
+}
+
+async function loadSshKeys() {
+  if (sshLoading.value) return;
+  sshLoading.value = true;
+  sshError.value = "";
+  try {
+    sshKeys.value = await invoke("get_ssh_keys");
+  } catch (e) {
+    sshError.value = String(e);
+  } finally {
+    sshLoading.value = false;
+  }
+}
+
+async function onGenerateSshKey() {
+  if (sshGenLoading.value) return;
+  const keyName = sshGenKeyName.value.trim();
+  if (!keyName) {
+    sshError.value = t("windowPrefs.ssh.keyNameRequired");
+    return;
+  }
+  sshGenLoading.value = true;
+  sshError.value = "";
+  try {
+    await invoke("generate_ssh_key", {
+      keyName,
+      comment: sshGenComment.value.trim() || null,
+      passphrase: sshGenPassphrase.value,
+    });
+    sshGenPassphrase.value = "";
+    await loadSshKeys();
+  } catch (e) {
+    sshError.value = String(e);
+  } finally {
+    sshGenLoading.value = false;
   }
 }
 
@@ -811,6 +862,70 @@ function onClose() {
               <p class="text-sm leading-6 text-zinc-600 dark:text-neutral-300">
                 {{ t("windowPrefs.content.git") }}
               </p>
+            </div>
+
+            <div v-else-if="selectedPrefsMenu === 'ssh'" class="mt-5 max-w-2xl space-y-4">
+              <div class="rounded-md border border-zinc-200 bg-zinc-50 p-4 dark:border-white/10 dark:bg-white/5">
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
+                  {{ t("windowPrefs.ssh.title") }}
+                </p>
+                <p class="mt-2 text-sm leading-6 text-zinc-600 dark:text-neutral-300">
+                  {{ t("windowPrefs.ssh.hint") }}
+                </p>
+                <p v-if="sshLoading" class="mt-2 text-xs text-zinc-500 dark:text-neutral-400">
+                  {{ t("windowPrefs.ssh.loading") }}
+                </p>
+                <p v-else-if="!sshKeys.length" class="mt-2 text-xs text-zinc-500 dark:text-neutral-400">
+                  {{ t("windowPrefs.ssh.empty") }}
+                </p>
+                <ul v-else class="mt-2 space-y-2">
+                  <li
+                    v-for="k in sshKeys"
+                    :key="k.publicKeyPath"
+                    class="rounded border border-zinc-200 bg-white px-2 py-1.5 text-xs dark:border-white/10 dark:bg-[#10151d]"
+                  >
+                    <p class="font-mono text-zinc-800 dark:text-neutral-200">{{ k.name }} · {{ k.algorithm }}</p>
+                    <p class="mt-1 truncate text-zinc-500 dark:text-neutral-400" :title="k.publicKeyPath">{{ k.publicKeyPath }}</p>
+                  </li>
+                </ul>
+              </div>
+
+              <div class="rounded-md border border-zinc-200 bg-zinc-50 p-4 dark:border-white/10 dark:bg-white/5">
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
+                  {{ t("windowPrefs.ssh.generateTitle") }}
+                </p>
+                <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                  <input
+                    v-model="sshGenKeyName"
+                    type="text"
+                    class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                    :placeholder="t('windowPrefs.ssh.keyNamePlaceholder')"
+                  />
+                  <input
+                    v-model="sshGenComment"
+                    type="text"
+                    class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                    :placeholder="t('windowPrefs.ssh.commentPlaceholder')"
+                  />
+                  <input
+                    v-model="sshGenPassphrase"
+                    type="password"
+                    class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400 sm:col-span-2"
+                    :placeholder="t('windowPrefs.ssh.passphrasePlaceholder')"
+                  />
+                </div>
+                <div class="mt-3 flex justify-end">
+                  <button
+                    type="button"
+                    class="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
+                    :disabled="sshGenLoading"
+                    @click="onGenerateSshKey"
+                  >
+                    {{ sshGenLoading ? t("windowPrefs.ssh.generating") : t("windowPrefs.ssh.generate") }}
+                  </button>
+                </div>
+                <p v-if="sshError" class="mt-2 text-xs text-red-700 dark:text-red-300">{{ sshError }}</p>
+              </div>
             </div>
 
             <p v-else class="mt-3 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-neutral-300">

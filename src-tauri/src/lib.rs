@@ -54,6 +54,8 @@ pub fn run() {
             commands::get_local_accounts,
             commands::set_local_accounts,
             commands::debug_log,
+            commands::get_ssh_keys,
+            commands::generate_ssh_key,
             commands::quit_app,
             commands::open_git_bash_current_repo,
             commands::open_in_file_manager,
