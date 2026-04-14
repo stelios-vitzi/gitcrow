@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "highlight.js/styles/vs2015.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -128,4 +129,103 @@ body,
 .icon-btn,
 button {
   -webkit-app-region: no-drag;
+}
+
+/* Full syntax highlighting palette (VS Code Dark+ inspired) */
+.hljs {
+  color: #d4d4d4;
+  background: transparent;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-title,
+.hljs-section,
+.hljs-link,
+.hljs-meta .hljs-keyword {
+  color: #569cd6 !important;
+}
+
+.hljs-string,
+.hljs-title.class_,
+.hljs-title.class,
+.hljs-meta .hljs-string,
+.hljs-regexp {
+  color: #ce9178 !important;
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-code {
+  color: #b5cea8 !important;
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: #6a9955 !important;
+  font-style: italic;
+}
+
+.hljs-variable,
+.hljs-template-variable,
+.hljs-attr,
+.hljs-attribute,
+.hljs-name,
+.hljs-property,
+.hljs-params,
+.hljs-built_in {
+  color: #9cdcfe !important;
+}
+
+.hljs-function,
+.hljs-title.function_ {
+  color: #dcdcaa !important;
+}
+
+.hljs-type,
+.hljs-class .hljs-title {
+  color: #4ec9b0 !important;
+}
+
+.hljs-tag {
+  color: #569cd6 !important;
+}
+
+/* HTML/Vue tags should read as blue (names + brackets) */
+.hljs-tag .hljs-name {
+  color: #569cd6 !important;
+}
+
+/* HTML attributes in light blue */
+.hljs-tag .hljs-attr,
+.hljs-attribute {
+  color: #9cdcfe !important;
+}
+
+/* JavaScript/TypeScript function calls and declarations in yellow */
+.hljs-title.function_,
+.hljs-function .hljs-title,
+.hljs-function .hljs-title.function_ {
+  color: #dcdcaa !important;
+}
+
+/* JS language variables like `this`, `super` */
+.hljs-variable.language_ {
+  color: #569cd6 !important;
+}
+
+.hljs-doctag,
+.hljs-meta,
+.hljs-meta-keyword {
+  color: #c586c0;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 700;
 }

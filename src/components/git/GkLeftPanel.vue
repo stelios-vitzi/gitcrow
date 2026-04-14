@@ -46,6 +46,7 @@ import {
   runRemoteGitOp,
 } from "../../stores/remoteSync";
 import GkContextMenu from "./GkContextMenu.vue";
+import GkCodeBlock from "./GkCodeBlock.vue";
 
 const { t } = useI18n();
 
@@ -827,9 +828,9 @@ async function onCtxSelect(id: string) {
           {{ t("windowPrefs.close") }}
         </button>
       </div>
-      <pre class="max-h-72 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-zinc-800 dark:text-neutral-200">{{
-        stashPatchText || t("git.sectionEmpty")
-      }}</pre>
+      <div class="max-h-72 overflow-auto p-3">
+        <GkCodeBlock :text="stashPatchText || t('git.sectionEmpty')" language="diff" />
+      </div>
     </div>
 
     <GkContextMenu

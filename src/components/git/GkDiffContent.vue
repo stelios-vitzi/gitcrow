@@ -9,6 +9,7 @@ import {
   parseUnifiedDiffForDisplayWithHunks,
   type DiffDisplayLineWithHunk,
 } from "../../utils/parseUnifiedDiff";
+import { highlightCodeToHtml, inferLanguageFromPath } from "../../utils/codeHighlight";
 import { errorBanner, refresh, selectFileForDiff } from "../../stores/repoWorkspace";
 
 const props = withDefaults(
@@ -50,6 +51,11 @@ const useHunkUi = computed(() => {
 });
 
 const flatLines = computed(() => parseUnifiedDiffForDisplay(props.text ?? ""));
+const diffLanguage = computed(() => {
+  const inferred = inferLanguageFromPath(props.filePath);
+  if (!inferred) return null;
+  return inferred;
+});
 
 async function applyHunk(hunkIndex: number) {
   if (!props.filePath || !useHunkUi.value) return;
@@ -70,26 +76,31 @@ async function applyHunk(hunkIndex: number) {
 
 function lineClass(line: { kind: string }) {
   return {
-    "border-transparent text-zinc-700 dark:text-neutral-400": line.kind === "context",
-    "border-red-500/90 bg-red-500/10 text-red-900 dark:border-red-400 dark:bg-red-950/50 dark:text-red-100":
+    "border-transparent bg-[#1e1e1e] text-[#d4d4d4]":
+      line.kind === "context",
+    "border-[#f14c4c] bg-[#4b1818] text-[#ffd7d7]":
       line.kind === "remove",
-    "border-emerald-600/90 bg-emerald-500/10 text-emerald-900 dark:border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-100":
+    "border-[#3fb950] bg-[#153a22] text-[#cfeecf]":
       line.kind === "add",
   };
+}
+
+function highlightLine(raw: string): string {
+  return highlightCodeToHtml(raw, diffLanguage.value);
 }
 </script>
 
 <template>
-  <div class="font-mono text-[12px] leading-snug">
+  <div class="overflow-auto rounded-md border border-[#3c3c3c] bg-[#1e1e1e] font-mono text-[12px] leading-snug">
     <template v-if="useHunkUi">
       <div
         v-for="group in hunkLineGroups"
         :key="group.hunkIndex"
-        class="group/hunk relative mb-1.5 rounded-md border border-transparent transition-colors hover:border-zinc-300/90 dark:hover:border-white/15"
+        class="group/hunk relative mb-1.5 rounded-md border border-transparent transition-colors hover:border-[#3c3c3c]"
       >
         <button
           type="button"
-          class="absolute right-1 top-1 z-10 rounded border border-zinc-300 bg-white/95 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-700 opacity-0 shadow-sm transition-opacity hover:bg-zinc-50 group-hover/hunk:opacity-100 dark:border-white/15 dark:bg-[#252a33] dark:text-neutral-200 dark:hover:bg-white/10"
+          class="absolute right-1 top-1 z-10 rounded border border-[#3c3c3c] bg-[#252526] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#d4d4d4] opacity-0 shadow-sm transition-opacity hover:bg-[#2d2d2d] group-hover/hunk:opacity-100"
           :title="diffStaged ? t('git.unstageHunk') : t('git.stageHunk')"
           @click="applyHunk(group.hunkIndex)"
         >
@@ -98,10 +109,16 @@ function lineClass(line: { kind: string }) {
         <div
           v-for="(line, i) in group.lines"
           :key="group.hunkIndex + '-' + i"
-          class="border-l-2 py-0.5 pl-2 pr-16 break-all whitespace-pre-wrap"
+          class="grid grid-cols-[56px_56px_minmax(0,1fr)] border-l-2 py-0.5 pr-16"
           :class="lineClass(line)"
         >
-          {{ line.text }}
+          <span class="select-none border-r border-[#3c3c3c] px-2 text-right text-[#858585]">{{
+            line.oldLine ?? ""
+          }}</span>
+          <span class="select-none border-r border-[#3c3c3c] px-2 text-right text-[#858585]">{{
+            line.newLine ?? ""
+          }}</span>
+          <span class="hljs whitespace-pre break-all pr-1" v-html="highlightLine(line.text)" />
         </div>
       </div>
     </template>
@@ -109,12 +126,15 @@ function lineClass(line: { kind: string }) {
       <div
         v-for="(line, i) in flatLines"
         :key="'f-' + i"
-        class="border-l-2 py-0.5 pl-2 pr-1 break-all whitespace-pre-wrap"
+        class="grid grid-cols-[56px_56px_minmax(0,1fr)] border-l-2 py-0.5 pr-1"
         :class="lineClass(line)"
       >
-        {{ line.text }}
+        <span class="select-none border-r border-[#3c3c3c] px-2 text-right text-[#858585]">{{ line.oldLine ?? "" }}</span>
+        <span class="select-none border-r border-[#3c3c3c] px-2 text-right text-[#858585]">{{ line.newLine ?? "" }}</span>
+        <span class="hljs whitespace-pre break-all pr-1" v-html="highlightLine(line.text)" />
       </div>
     </template>
-    <p v-if="!flatLines.length" class="text-xs text-zinc-500 dark:text-neutral-500">—</p>
+    <p v-if="!flatLines.length" class="text-xs text-[#858585]">—</p>
   </div>
 </template>
+<style scoped></style>

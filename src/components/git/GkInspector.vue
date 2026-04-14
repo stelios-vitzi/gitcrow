@@ -12,6 +12,7 @@ import {
   selectFileForDiff,
 } from "../../stores/repoWorkspace";
 import GkDiffContent from "./GkDiffContent.vue";
+import GkCodeBlock from "./GkCodeBlock.vue";
 
 const { t } = useI18n();
 
@@ -95,10 +96,7 @@ async function setDiffMode(staged: boolean) {
         <p class="mb-2 text-[11px] text-zinc-500 dark:text-neutral-500">
           {{ t("git.previewSource", { source: preview.source }) }}
         </p>
-        <pre
-          class="font-mono text-[12px] leading-relaxed text-zinc-800 selection:bg-violet-500/20 dark:text-neutral-200"
-          >{{ preview.text }}</pre
-        >
+        <GkCodeBlock :text="preview.text" :path="selectedPath" />
       </template>
       <template v-else-if="centerMode === 'commit'">
         <GkDiffContent v-if="commitPatchText" :text="commitPatchText" />

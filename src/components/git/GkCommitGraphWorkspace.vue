@@ -37,6 +37,7 @@ import CommitGraphView from "./CommitGraphView.vue";
 import FileTree from "./FileTree.vue";
 import GkContextMenu from "./GkContextMenu.vue";
 import GkDiffContent from "./GkDiffContent.vue";
+import GkCodeBlock from "./GkCodeBlock.vue";
 
 const { t } = useI18n();
 
@@ -512,11 +513,7 @@ function onTreeColsResizeStart(ev: PointerEvent) {
               >
                 {{ commitTreePreviewPath }}
               </p>
-              <pre
-                v-if="commitTreePreviewPath"
-                class="font-mono text-[12px] leading-relaxed text-zinc-800 selection:bg-violet-500/20 dark:text-neutral-200"
-                >{{ commitTreePreviewText }}</pre
-              >
+              <GkCodeBlock v-if="commitTreePreviewPath" :text="commitTreePreviewText" :path="commitTreePreviewPath" />
               <p v-else class="text-xs text-zinc-500 dark:text-neutral-500">{{ t("gk.commitTreePickFile") }}</p>
             </div>
           </div>

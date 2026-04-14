@@ -2,6 +2,8 @@
 export type DiffDisplayLine = {
   kind: "context" | "add" | "remove";
   text: string;
+  oldLine: number | null;
+  newLine: number | null;
 };
 
 /** Strip legacy git2 double-prefix if present (F/H + normal patch line). */
@@ -47,10 +49,28 @@ export function parseUnifiedDiffForDisplay(patch: string): DiffDisplayLine[] {
   const out: DiffDisplayLine[] = [];
   if (!patch.trim()) return out;
 
+  let oldLn = 0;
+  let newLn = 0;
+  let inHunk = false;
+
+  function parseHunkHeader(line: string): { oldStart: number; newStart: number } | null {
+    const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line.trim());
+    if (!m) return null;
+    return { oldStart: Number(m[1]), newStart: Number(m[2]) };
+  }
+
   for (const raw of patch.split(/\r?\n/)) {
     const line = stripGit2Noise(raw);
     /* Trailing newline yields ""; real blank lines in unified diff use " " */
     if (line === "") {
+      continue;
+    }
+
+    const h = parseHunkHeader(line);
+    if (h) {
+      oldLn = h.oldStart;
+      newLn = h.newStart;
+      inHunk = true;
       continue;
     }
 
@@ -59,29 +79,41 @@ export function parseUnifiedDiffForDisplay(patch: string): DiffDisplayLine[] {
     }
 
     if (line.startsWith("Binary files ") && line.includes(" differ")) {
-      out.push({ kind: "context", text: line });
+      out.push({ kind: "context", text: line, oldLine: null, newLine: null });
       continue;
     }
 
     if (line.startsWith("-")) {
-      out.push({ kind: "remove", text: line.slice(1) });
+      const curOld = inHunk ? oldLn : 0;
+      out.push({ kind: "remove", text: line.slice(1), oldLine: inHunk ? curOld : null, newLine: null });
+      if (inHunk) oldLn += 1;
       continue;
     }
 
     if (line.startsWith("+")) {
-      out.push({ kind: "add", text: line.slice(1) });
+      const curNew = inHunk ? newLn : 0;
+      out.push({ kind: "add", text: line.slice(1), oldLine: null, newLine: inHunk ? curNew : null });
+      if (inHunk) newLn += 1;
       continue;
     }
 
     if (line.startsWith(" ") || line === "") {
+      const curOld = inHunk ? oldLn : 0;
+      const curNew = inHunk ? newLn : 0;
       out.push({
         kind: "context",
         text: line.startsWith(" ") ? line.slice(1) : "",
+        oldLine: inHunk ? curOld : null,
+        newLine: inHunk ? curNew : null,
       });
+      if (inHunk) {
+        oldLn += 1;
+        newLn += 1;
+      }
       continue;
     }
 
-    out.push({ kind: "context", text: line });
+    out.push({ kind: "context", text: line, oldLine: null, newLine: null });
   }
 
   return out;
@@ -95,14 +127,26 @@ export function parseUnifiedDiffForDisplayWithHunks(patch: string): DiffDisplayL
   if (!patch.trim()) return out;
 
   let hunkIndex = -1;
+  let oldLn = 0;
+  let newLn = 0;
+
+  function parseHunkHeader(line: string): { oldStart: number; newStart: number } | null {
+    const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line.trim());
+    if (!m) return null;
+    return { oldStart: Number(m[1]), newStart: Number(m[2]) };
+  }
+
   for (const raw of patch.split(/\r?\n/)) {
     const line = stripGit2Noise(raw);
     if (line === "") {
       continue;
     }
 
-    if (line.startsWith("@@") && line.length > 2) {
+    const h = parseHunkHeader(line);
+    if (h) {
       hunkIndex += 1;
+      oldLn = h.oldStart;
+      newLn = h.newStart;
       continue;
     }
 
@@ -113,17 +157,31 @@ export function parseUnifiedDiffForDisplayWithHunks(patch: string): DiffDisplayL
     const hi = Math.max(0, hunkIndex);
 
     if (line.startsWith("Binary files ") && line.includes(" differ")) {
-      out.push({ kind: "context", text: line, hunkIndex: hi });
+      out.push({ kind: "context", text: line, oldLine: null, newLine: null, hunkIndex: hi });
       continue;
     }
 
     if (line.startsWith("-")) {
-      out.push({ kind: "remove", text: line.slice(1), hunkIndex: hi });
+      out.push({
+        kind: "remove",
+        text: line.slice(1),
+        oldLine: oldLn || null,
+        newLine: null,
+        hunkIndex: hi,
+      });
+      oldLn += 1;
       continue;
     }
 
     if (line.startsWith("+")) {
-      out.push({ kind: "add", text: line.slice(1), hunkIndex: hi });
+      out.push({
+        kind: "add",
+        text: line.slice(1),
+        oldLine: null,
+        newLine: newLn || null,
+        hunkIndex: hi,
+      });
+      newLn += 1;
       continue;
     }
 
@@ -131,12 +189,16 @@ export function parseUnifiedDiffForDisplayWithHunks(patch: string): DiffDisplayL
       out.push({
         kind: "context",
         text: line.startsWith(" ") ? line.slice(1) : "",
+        oldLine: oldLn || null,
+        newLine: newLn || null,
         hunkIndex: hi,
       });
+      oldLn += 1;
+      newLn += 1;
       continue;
     }
 
-    out.push({ kind: "context", text: line, hunkIndex: hi });
+    out.push({ kind: "context", text: line, oldLine: null, newLine: null, hunkIndex: hi });
   }
 
   return out;
