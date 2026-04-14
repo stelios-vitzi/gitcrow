@@ -78,9 +78,9 @@ function lineClass(line: { kind: string }) {
   return {
     "border-transparent bg-[#1e1e1e] text-[#d4d4d4]":
       line.kind === "context",
-    "border-[#f14c4c] bg-[#4b1818] text-[#ffd7d7]":
+    "border-[#c98f8f] bg-[#3a2626] text-[#f1dede]":
       line.kind === "remove",
-    "border-[#3fb950] bg-[#153a22] text-[#cfeecf]":
+    "border-[#8dbf97] bg-[#22342a] text-[#dff0e2]":
       line.kind === "add",
   };
 }

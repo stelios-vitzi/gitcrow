@@ -27,7 +27,7 @@ import {
   unstagePaths,
 } from "../../stores/repoWorkspace";
 import { partitionWorkingPaths } from "../../utils/workingSelectionPartition";
-import GkChangeFileKindIcon from "./GkChangeFileKindIcon.vue";
+import GkFileTypeIcon from "./GkFileTypeIcon.vue";
 import GkContextMenu from "./GkContextMenu.vue";
 
 const props = withDefaults(
@@ -172,6 +172,22 @@ async function bulkUnstage() {
 }
 
 const pad = computed(() => (props.density === "bar" ? "p-2" : "px-2 py-1"));
+
+function statusDotClass(group: "staged" | "unstaged" | "untracked", label: string): string {
+  if (group === "untracked" || label === "??" || label === "A") {
+    return "bg-emerald-500";
+  }
+  if (label === "D") {
+    return "bg-rose-500";
+  }
+  if (label === "R") {
+    return "bg-sky-500";
+  }
+  if (label === "M" || group === "unstaged" || group === "staged") {
+    return "bg-amber-400";
+  }
+  return "bg-zinc-400";
+}
 
 const ctxOpen = ref(false);
 const ctxX = ref(0);
@@ -327,7 +343,13 @@ async function onCtxSelect(id: string) {
         @dblclick="onRowDblClick(e.path)"
         @contextmenu.prevent.stop="onRowContext($event, e.path, index, false)"
       >
-        <GkChangeFileKindIcon :label="e.label" group="staged" :path-hint="e.path" />
+        <span
+          class="h-2 w-2 shrink-0 rounded-full ring-1 ring-black/20 dark:ring-white/25"
+          :class="statusDotClass('staged', e.label)"
+          :title="e.label"
+          aria-hidden="true"
+        />
+        <GkFileTypeIcon :path="e.path" compact />
         <span class="min-w-0 flex-1 truncate text-left text-neutral-800 dark:text-neutral-200">
           {{ e.path }}
         </span>
@@ -355,11 +377,13 @@ async function onCtxSelect(id: string) {
         @dblclick="onRowDblClick(row.path)"
         @contextmenu.prevent.stop="onRowContext($event, row.path, index, row.isUntracked)"
       >
-        <GkChangeFileKindIcon
-          :label="row.label"
-          :group="row.isUntracked ? 'untracked' : 'unstaged'"
-          :path-hint="row.path"
+        <span
+          class="h-2 w-2 shrink-0 rounded-full ring-1 ring-black/20 dark:ring-white/25"
+          :class="statusDotClass(row.isUntracked ? 'untracked' : 'unstaged', row.label)"
+          :title="row.label"
+          aria-hidden="true"
         />
+        <GkFileTypeIcon :path="row.path" compact />
         <span
           class="min-w-0 flex-1 truncate text-left"
           :class="row.isUntracked ? 'text-neutral-600 dark:text-neutral-400' : 'text-neutral-800 dark:text-neutral-200'"

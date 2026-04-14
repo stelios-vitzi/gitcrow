@@ -31,7 +31,7 @@ import {
   unstagePaths,
 } from "../../stores/repoWorkspace";
 import { partitionWorkingPaths } from "../../utils/workingSelectionPartition";
-import GkChangeFileKindIcon from "./GkChangeFileKindIcon.vue";
+import GkFileTypeIcon from "./GkFileTypeIcon.vue";
 import GkContextMenu from "./GkContextMenu.vue";
 
 const props = defineProps<{
@@ -474,6 +474,22 @@ const folderIconClass = computed(() =>
     ? "fill-violet-500 stroke-violet-800 dark:fill-violet-400 dark:stroke-violet-200"
     : "fill-amber-500 stroke-amber-900 dark:fill-amber-400 dark:stroke-amber-200",
 );
+
+function statusDotClass(group: "staged" | "unstaged" | "untracked", label: string): string {
+  if (group === "untracked" || label === "??" || label === "A") {
+    return "bg-emerald-500";
+  }
+  if (label === "D") {
+    return "bg-rose-500";
+  }
+  if (label === "R") {
+    return "bg-sky-500";
+  }
+  if (label === "M" || group === "unstaged" || group === "staged") {
+    return "bg-amber-400";
+  }
+  return "bg-zinc-400";
+}
 </script>
 
 <template>
@@ -519,11 +535,13 @@ const folderIconClass = computed(() =>
             onRowContext($event, row.file.path, row.file.group, fileIndex(row.file.path))
           "
         >
-          <GkChangeFileKindIcon
-            :label="row.file.label"
-            :group="row.file.group"
-            :path-hint="row.file.path"
+          <span
+            class="h-2 w-2 shrink-0 rounded-full ring-1 ring-black/20 dark:ring-white/25"
+            :class="statusDotClass(row.file.group, row.file.label)"
+            :title="row.file.label"
+            aria-hidden="true"
           />
+          <GkFileTypeIcon :path="row.file.path" compact />
           <span class="min-w-0 flex-1 truncate text-neutral-700 dark:text-neutral-300">{{
             row.file.path
           }}</span>

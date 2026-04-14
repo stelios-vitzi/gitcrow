@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, File, Folder } from "lucide-vue-next";
+import {
+  ChevronDown,
+  ChevronRight,
+  Folder,
+} from "lucide-vue-next";
 import { ref } from "vue";
 import type { TreeNode } from "../../types/git";
+import GkFileTypeIcon from "./GkFileTypeIcon.vue";
 import FileTree from "./FileTree.vue";
 
 withDefaults(
@@ -32,6 +37,7 @@ function toggleDir(n: TreeNode) {
     [n.path]: !dirOpen(n),
   };
 }
+
 </script>
 
 <template>
@@ -66,7 +72,7 @@ function toggleDir(n: TreeNode) {
         @click="emit('pick', n.path)"
         @contextmenu.prevent.stop="emit('nodeContext', n, $event)"
       >
-        <File class="h-3.5 w-3.5 shrink-0 text-sky-500/90 dark:text-sky-400/90" aria-hidden="true" />
+        <GkFileTypeIcon :path="n.path" compact />
         <span class="min-w-0 truncate">{{ n.name }}</span>
       </button>
     </li>
