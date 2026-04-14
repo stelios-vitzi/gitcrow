@@ -31,21 +31,12 @@ const selectedPrefsMenu = ref<(typeof prefsMenuKeys)[number]>("general");
 const selectedPrefsLabel = computed(() => t(`windowPrefs.menu.${selectedPrefsMenu.value}`));
 const { preference, setPreference } = useTheme();
 const appVersion = ref("—");
-const gitTestOriginHost = ref("");
-const gitTestAccountHost = ref("");
 const gitReadLoading = ref(false);
 const gitReadError = ref("");
 const gitReadLoaded = ref(false);
 const gitSaveLoading = ref(false);
 const gitSaveMessage = ref("");
 const gitSaveError = ref("");
-const normalizedOriginHost = computed(() => normalizeHost(gitTestOriginHost.value));
-const normalizedAccountHost = computed(() => normalizeHost(gitTestAccountHost.value));
-const gitAccountsCount = computed(() => gitAccounts.value.length);
-const gitHostMatchState = computed<"idle" | "match" | "mismatch">(() => {
-  if (!normalizedOriginHost.value || !normalizedAccountHost.value) return "idle";
-  return normalizedOriginHost.value === normalizedAccountHost.value ? "match" : "mismatch";
-});
 
 watch(windowPrefsModalOpen, (open) => {
   if (!open) {
@@ -62,7 +53,7 @@ watch(windowPrefsModalOpen, (open) => {
 });
 
 watch(selectedPrefsMenu, (next) => {
-  if (next !== "git" && next !== "accounts") return;
+  if (next !== "accounts") return;
   void loadGitReadOnlyData();
 });
 
@@ -112,10 +103,6 @@ function closePrefsModal() {
 function onThemeChange(ev: Event) {
   const next = (ev.target as HTMLSelectElement).value as ThemePreference;
   void setPreference(next);
-}
-
-function normalizeHost(raw: string): string {
-  return raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
 }
 
 async function loadGitReadOnlyData() {
@@ -491,114 +478,9 @@ function onClose() {
             </div>
 
             <div v-else-if="selectedPrefsMenu === 'git'" class="mt-5 max-w-2xl">
-              <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
-                {{ t("prefs.hostedAccounts") }}
+              <p class="text-sm leading-6 text-zinc-600 dark:text-neutral-300">
+                {{ t("windowPrefs.content.git") }}
               </p>
-              <p class="mt-2 text-sm leading-6 text-zinc-600 dark:text-neutral-300">
-                {{ t("prefs.hostedAccountsHint") }}
-              </p>
-              <div
-                class="mt-4 rounded-md border border-zinc-200 bg-zinc-50 p-4 text-xs text-zinc-700 dark:border-white/10 dark:bg-white/5 dark:text-neutral-300"
-              >
-                <p v-if="gitReadLoading">{{ t("windowPrefs.git.readLoading") }}</p>
-                <p v-else-if="gitReadError" class="text-red-700 dark:text-red-300">{{ gitReadError }}</p>
-                <template v-else>
-                  <p>{{ t("windowPrefs.git.accountsCount", { count: gitAccountsCount }) }}</p>
-                  <p class="mt-1">{{ t("windowPrefs.git.profileName", { value: userProfile.name || "—" }) }}</p>
-                  <p class="mt-1">{{ t("windowPrefs.git.profileEmail", { value: userProfile.email || "—" }) }}</p>
-                  <p v-if="gitSaveError" class="mt-2 text-red-700 dark:text-red-300">{{ gitSaveError }}</p>
-                  <p
-                    v-if="gitSaveMessage"
-                    class="mt-2 text-emerald-700 dark:text-emerald-300"
-                  >
-                    {{ gitSaveMessage }}
-                  </p>
-                  <ul
-                    v-if="gitAccounts.length"
-                    class="mt-3 space-y-1.5 border-t border-zinc-200 pt-3 dark:border-white/10"
-                  >
-                    <li
-                      v-for="(acc, idx) in gitAccounts"
-                      :key="acc.id || `acc-${idx}`"
-                      class="font-mono text-[11px] text-zinc-600 dark:text-neutral-400"
-                    >
-                      {{ acc.provider }} · {{ acc.host || "—" }} · @{{ acc.username || "—" }}
-                    </li>
-                  </ul>
-                  <div class="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      class="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:hover:bg-white/10"
-                      :disabled="gitReadLoading || gitSaveLoading"
-                      @click="onAddGitAccount"
-                    >
-                      {{ t("prefs.addAccount") }}
-                    </button>
-                    <button
-                      type="button"
-                      class="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
-                      :disabled="gitReadLoading || gitSaveLoading"
-                      @click="onSaveGitAccounts"
-                    >
-                      {{
-                        gitSaveLoading
-                          ? t("windowPrefs.git.accountsSaving")
-                          : t("windowPrefs.git.saveAccounts")
-                      }}
-                    </button>
-                  </div>
-                </template>
-              </div>
-              <div class="mt-4 rounded-md border border-zinc-200 bg-zinc-50 p-4 dark:border-white/10 dark:bg-white/5">
-                <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
-                  {{ t("windowPrefs.git.hostTesterTitle") }}
-                </p>
-                <p class="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-neutral-300">
-                  {{ t("windowPrefs.git.hostTesterHint") }}
-                </p>
-                <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                  <label class="block">
-                    <span class="text-[11px] font-medium text-zinc-600 dark:text-neutral-400">{{
-                      t("windowPrefs.git.originHost")
-                    }}</span>
-                    <input
-                      v-model="gitTestOriginHost"
-                      type="text"
-                      class="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
-                      :placeholder="t('windowPrefs.git.originHostPlaceholder')"
-                    />
-                  </label>
-                  <label class="block">
-                    <span class="text-[11px] font-medium text-zinc-600 dark:text-neutral-400">{{
-                      t("windowPrefs.git.accountHost")
-                    }}</span>
-                    <input
-                      v-model="gitTestAccountHost"
-                      type="text"
-                      class="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
-                      :placeholder="t('windowPrefs.git.accountHostPlaceholder')"
-                    />
-                  </label>
-                </div>
-                <p
-                  class="mt-3 text-xs font-medium"
-                  :class="
-                    gitHostMatchState === 'match'
-                      ? 'text-emerald-700 dark:text-emerald-300'
-                      : gitHostMatchState === 'mismatch'
-                        ? 'text-amber-700 dark:text-amber-300'
-                        : 'text-zinc-600 dark:text-neutral-300'
-                  "
-                >
-                  {{
-                    gitHostMatchState === "match"
-                      ? t("windowPrefs.git.hostMatchYes")
-                      : gitHostMatchState === "mismatch"
-                        ? t("windowPrefs.git.hostMatchNo")
-                        : t("windowPrefs.git.hostMatchIdle")
-                  }}
-                </p>
-              </div>
             </div>
 
             <p v-else class="mt-3 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-neutral-300">
