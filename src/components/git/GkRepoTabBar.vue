@@ -10,6 +10,7 @@ import {
   normalizeRepoPath,
   openRepository,
   switchToTab,
+  tabHasLocalChanges,
   tabs,
 } from "../../stores/repoWorkspace";
 
@@ -66,7 +67,14 @@ async function pickOpenNewTab() {
           :aria-selected="activeTabId === tab.id"
           @click="switchToTab(tab.id)"
         >
-          {{ labelForPath(tab.path) }}
+          <span class="inline-flex items-center gap-1.5">
+            <span>{{ labelForPath(tab.path) }}</span>
+            <span
+              v-if="tabHasLocalChanges(tab.path)"
+              class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400/80 dark:bg-neutral-500/70"
+              aria-hidden="true"
+            />
+          </span>
         </button>
         <button
           type="button"

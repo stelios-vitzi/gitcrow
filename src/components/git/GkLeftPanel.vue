@@ -11,6 +11,7 @@ import {
   checkoutRemoteTrack,
   deleteLocalBranch,
   errorBanner,
+  hasLocalChanges,
   renameLocalBranch,
   status,
 } from "../../stores/repoWorkspace";
@@ -177,7 +178,14 @@ async function onCtxSelect(id: string) {
           :aria-selected="leftPanelWorkspace === 'localChanges'"
           @click="leftPanelWorkspace = 'localChanges'"
         >
-          {{ t("gk.workspaceLocalChanges") }}
+          <span class="inline-flex items-center gap-1">
+            <span>{{ t("gk.workspaceLocalChanges") }}</span>
+            <span
+              v-if="hasLocalChanges"
+              class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400/80 dark:bg-neutral-500/70"
+              aria-hidden="true"
+            />
+          </span>
         </button>
         <button
           type="button"

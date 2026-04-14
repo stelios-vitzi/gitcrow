@@ -18,6 +18,8 @@ export type CenterMode = "preview" | "diff" | "commit";
 
 export const tabs = ref<RepoTab[]>([]);
 export const activeTabId = ref<string | null>(null);
+/** Per-repo dirty cache keyed by normalized repo path (updated when that repo is active/refreshed). */
+export const tabLocalChangesByPath = ref<Record<string, boolean>>({});
 
 export const currentPath = ref<string | null>(null);
 export const summary = ref<RepoSummary | null>(null);
@@ -59,6 +61,21 @@ type PersistedWorkspaceV1 = {
 export const isRepoOpen = computed(() => currentPath.value !== null);
 
 export const activeTab = computed(() => tabs.value.find((t) => t.id === activeTabId.value) ?? null);
+
+function hasWorkingChanges(st: GitStatusSnapshot | null): boolean {
+  if (!st) return false;
+  return st.staged.length > 0 || st.unstaged.length > 0 || st.untracked.length > 0;
+}
+
+export const hasLocalChanges = computed(() => hasWorkingChanges(status.value));
+
+export function tabHasLocalChanges(path: string): boolean {
+  const normalized = normalizeRepoPath(path);
+  if (currentPath.value && pathsEqualRepo(currentPath.value, normalized)) {
+    return hasWorkingChanges(status.value);
+  }
+  return tabLocalChangesByPath.value[normalized] ?? false;
+}
 
 function newTabId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -180,6 +197,7 @@ export async function refresh() {
     unpushedCommitOids.value = [];
     commitIdentityPreview.value = null;
     clearChangesSelection();
+    tabLocalChangesByPath.value = {};
     return;
   }
   try {
@@ -198,6 +216,10 @@ export async function refresh() {
     unpushedCommitOids.value = unp;
     commitIdentityPreview.value = ident;
     summary.value = { path: p, branch: st.branch };
+    tabLocalChangesByPath.value = {
+      ...tabLocalChangesByPath.value,
+      [normalizeRepoPath(p)]: hasWorkingChanges(st),
+    };
     clearChangesSelection();
   } catch (e) {
     errorBanner.value = String(e);
@@ -275,7 +297,14 @@ export async function cloneRepository(url: string, parentDir: string) {
 export async function closeTab(tabId: string) {
   const idx = tabs.value.findIndex((t) => t.id === tabId);
   if (idx === -1) return;
+  const closing = tabs.value[idx];
   tabs.value = tabs.value.filter((t) => t.id !== tabId);
+  if (closing) {
+    const key = normalizeRepoPath(closing.path);
+    const next = { ...tabLocalChangesByPath.value };
+    delete next[key];
+    tabLocalChangesByPath.value = next;
+  }
   if (tabs.value.length === 0) {
     await invoke("git_close_repo");
     activeTabId.value = null;
