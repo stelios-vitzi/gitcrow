@@ -11,6 +11,8 @@ import {
   graphCommits,
   normalizeRepoPath,
   openRepository,
+  redoLastGitAction,
+  undoLastGitAction,
 } from "../../stores/repoWorkspace";
 import { runRemoteGitOp } from "../../stores/remoteSync";
 
@@ -103,6 +105,26 @@ async function menuNewBranch(ev: Event) {
     errorBanner.value = String(e);
   }
 }
+
+async function menuUndo(ev: Event) {
+  closeDetails(ev);
+  errorBanner.value = "";
+  try {
+    await undoLastGitAction();
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
+
+async function menuRedo(ev: Event) {
+  closeDetails(ev);
+  errorBanner.value = "";
+  try {
+    await redoLastGitAction();
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
 </script>
 
 <template>
@@ -155,6 +177,12 @@ async function menuNewBranch(ev: Event) {
       <div class="gk-menu-panel" role="menu">
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuNewBranch($event)">
           {{ t("menu.repositoryNewBranch") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuUndo($event)">
+          {{ t("menu.repositoryUndo") }}
+        </button>
+        <button type="button" role="menuitem" class="gk-menu-item" @click="menuRedo($event)">
+          {{ t("menu.repositoryRedo") }}
         </button>
         <div class="gk-menu-sep" role="separator" />
         <button type="button" role="menuitem" class="gk-menu-item" @click="menuRemote($event, 'fetch')">

@@ -33,7 +33,9 @@
     "viewShowStaging": "Show staging bar",
     "viewFocusChanges": "Open changes",
     "repository": "Repository",
-    "repositoryNewBranch": "New branch…"
+    "repositoryNewBranch": "New branch…",
+    "repositoryUndo": "Undo last action",
+    "repositoryRedo": "Redo last action"
   },
   "theme": {
     "light": "Light",
@@ -242,6 +244,10 @@
     "filesViewToggle": "HEAD files view mode",
     "newBranchNoCommits": "Create at least one commit before creating a branch.",
     "openGitBash": "Open Git Bash",
+    "undoShort": "Undo",
+    "redoShort": "Redo",
+    "undoLastAction": "Undo last action",
+    "redoLastAction": "Redo last action",
     "gitCommandsTitle": "Git commands",
     "infoTabCommands": "Commands",
     "infoTabGlossary": "Glossary",

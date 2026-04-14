@@ -5,6 +5,8 @@ import {
   CircleHelp,
   CloudDownload,
   History,
+  Undo2,
+  Redo2,
   RotateCw,
   Terminal,
 } from "lucide-vue-next";
@@ -14,9 +16,13 @@ import {
   errorBanner,
   openGitBashForCurrentRepo,
   openRepository,
+  redoAvailable,
+  redoLastGitAction,
   recentRepos,
   refresh,
   summary,
+  undoAvailable,
+  undoLastGitAction,
   unpushedCommitOids,
 } from "../../stores/repoWorkspace";
 import { remoteGitRunning, runRemoteGitOp } from "../../stores/remoteSync";
@@ -54,6 +60,24 @@ async function onRefresh() {
     await refresh();
   } finally {
     busy.value = false;
+  }
+}
+
+async function onUndo() {
+  errorBanner.value = "";
+  try {
+    await undoLastGitAction();
+  } catch (e) {
+    errorBanner.value = String(e);
+  }
+}
+
+async function onRedo() {
+  errorBanner.value = "";
+  try {
+    await redoLastGitAction();
+  } catch (e) {
+    errorBanner.value = String(e);
   }
 }
 
@@ -146,6 +170,26 @@ function openGitCommands() {
           {{ unpushedCount > 9 ? "9+" : unpushedCount }}
         </span>
       </span>
+      <button
+        type="button"
+        class="gk-toolbar-btn"
+        :title="t('gk.undoLastAction')"
+        :disabled="toolbarBusy || !undoAvailable"
+        @click="onUndo"
+      >
+        <Undo2 aria-hidden="true" />
+        <span class="hidden sm:inline">{{ t("gk.undoShort") }}</span>
+      </button>
+      <button
+        type="button"
+        class="gk-toolbar-btn"
+        :title="t('gk.redoLastAction')"
+        :disabled="toolbarBusy || !redoAvailable"
+        @click="onRedo"
+      >
+        <Redo2 aria-hidden="true" />
+        <span class="hidden sm:inline">{{ t("gk.redoShort") }}</span>
+      </button>
     </div>
 
     <!-- Right: recent + refresh + close -->

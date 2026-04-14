@@ -89,6 +89,9 @@ pub fn run() {
             commands::git_cmds::git_unpushed_commits,
             commands::git_cmds::git_apply_patch_cached,
             commands::git_cmds::git_command_log_last_3_days,
+            commands::git_cmds::git_undo_redo_state,
+            commands::git_cmds::git_undo_last_action,
+            commands::git_cmds::git_redo_last_action,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

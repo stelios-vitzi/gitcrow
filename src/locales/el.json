@@ -33,7 +33,9 @@
     "viewShowStaging": "Εμφάνιση γραμμής staging",
     "viewFocusChanges": "Άνοιγμα αλλαγών",
     "repository": "Αποθετήριο",
-    "repositoryNewBranch": "Νέος κλάδος…"
+    "repositoryNewBranch": "Νέος κλάδος…",
+    "repositoryUndo": "Αναίρεση τελευταίας ενέργειας",
+    "repositoryRedo": "Επανάληψη τελευταίας ενέργειας"
   },
   "theme": {
     "light": "Φωτεινό",
@@ -242,6 +244,10 @@
     "filesViewToggle": "Τρόπος προβολής αρχείων HEAD",
     "newBranchNoCommits": "Δημιουργήστε τουλάχιστον ένα commit πριν δημιουργήσετε κλάδο.",
     "openGitBash": "Άνοιγμα Git Bash",
+    "undoShort": "Αναίρεση",
+    "redoShort": "Επανάληψη",
+    "undoLastAction": "Αναίρεση τελευταίας ενέργειας",
+    "redoLastAction": "Επανάληψη τελευταίας ενέργειας",
     "gitCommandsTitle": "Εντολές Git",
     "infoTabCommands": "Εντολές",
     "infoTabGlossary": "Γλωσσάρι",

@@ -2,9 +2,10 @@ use crate::db;
 use crate::git;
 use crate::user_identity;
 use crate::AppState;
-use git2::Repository;
+use git2::{Oid, Repository, ResetType};
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::process::Command;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, State};
 
@@ -14,6 +15,33 @@ pub struct GitCommandLogEntry {
     pub command: String,
     pub user_name: String,
     pub run_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitUndoRedoState {
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitUndoRedoResult {
+    pub action_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum GitUndoAction {
+    CommitCreate { pre_head: String, post_head: String },
+    BranchCreate { name: String, target_oid: String },
+    BranchDelete { name: String, target_oid: String },
+    BranchRename { old_name: String, new_name: String },
+    StagePaths { paths: Vec<String> },
+    UnstagePaths { paths: Vec<String> },
+    DiscardPaths { paths: Vec<String>, patch: String },
+    MergeLike { pre_head: String, post_head: String },
+    StashCreate { message: String, top_oid: String },
 }
 
 fn with_repo<T, F>(state: &AppState, f: F) -> Result<T, String>
@@ -29,6 +57,14 @@ where
     };
     let repo = git::open_repo(&path_buf)?;
     f(&repo)
+}
+
+fn current_repo_path(state: &AppState) -> Result<PathBuf, String> {
+    let guard = state.current_repo.lock().map_err(|e| e.to_string())?;
+    guard
+        .as_ref()
+        .ok_or_else(|| "No repository open".to_string())
+        .cloned()
 }
 
 fn with_repo_conn<T, F>(state: &AppState, f: F) -> Result<T, String>
@@ -68,6 +104,189 @@ fn log_git_command(state: &AppState, command: &str) {
     };
     let user = current_user_for_log(&conn);
     let _ = db::insert_git_command_log(&conn, command, &user);
+}
+
+fn repo_head_oid(repo: &Repository) -> Result<String, String> {
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let c = head.peel_to_commit().map_err(|e| e.to_string())?;
+    Ok(c.id().to_string())
+}
+
+fn stash_top_oid(repo: &Repository) -> Option<String> {
+    let wd = repo.workdir()?;
+    let out = Command::new("git")
+        .current_dir(wd)
+        .args(["rev-parse", "-q", "--verify", "refs/stash"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+fn record_action(state: &AppState, action: &GitUndoAction) -> Result<(), String> {
+    let repo_path = current_repo_path(state)?
+        .to_string_lossy()
+        .to_string();
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let action_type = match action {
+        GitUndoAction::CommitCreate { .. } => "commit_create",
+        GitUndoAction::BranchCreate { .. } => "branch_create",
+        GitUndoAction::BranchDelete { .. } => "branch_delete",
+        GitUndoAction::BranchRename { .. } => "branch_rename",
+        GitUndoAction::StagePaths { .. } => "stage_paths",
+        GitUndoAction::UnstagePaths { .. } => "unstage_paths",
+        GitUndoAction::DiscardPaths { .. } => "discard_paths",
+        GitUndoAction::MergeLike { .. } => "merge_like",
+        GitUndoAction::StashCreate { .. } => "stash_create",
+    };
+    let payload = serde_json::to_string(action).map_err(|e| e.to_string())?;
+    db::insert_git_action(&conn, &repo_path, action_type, &payload).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn reset_to(repo: &Repository, oid_hex: &str, kind: ResetType) -> Result<(), String> {
+    let oid = Oid::from_str(oid_hex).map_err(|e| e.to_string())?;
+    let obj = repo.find_object(oid, None).map_err(|e| e.to_string())?;
+    repo.reset(&obj, kind, None).map_err(|e| e.to_string())
+}
+
+fn hard_reset_to(repo: &Repository, oid_hex: &str) -> Result<(), String> {
+    reset_to(repo, oid_hex, ResetType::Hard)
+}
+
+fn soft_reset_to(repo: &Repository, oid_hex: &str) -> Result<(), String> {
+    reset_to(repo, oid_hex, ResetType::Soft)
+}
+
+fn ensure_head(repo: &Repository, expected: &str, reason: &str) -> Result<(), String> {
+    let cur = repo_head_oid(repo)?;
+    if cur != expected {
+        return Err(reason.to_string());
+    }
+    Ok(())
+}
+
+fn ensure_clean_worktree(repo: &Repository, reason: &str) -> Result<(), String> {
+    let st = git::status_snapshot(repo)?;
+    if !st.staged.is_empty() || !st.unstaged.is_empty() || !st.untracked.is_empty() {
+        return Err(reason.to_string());
+    }
+    Ok(())
+}
+
+fn local_branch_tip_oid(repo: &Repository, name: &str) -> Result<String, String> {
+    let b = repo
+        .find_branch(name.trim(), git2::BranchType::Local)
+        .map_err(|e| e.to_string())?;
+    let c = b.get().peel_to_commit().map_err(|e| e.to_string())?;
+    Ok(c.id().to_string())
+}
+
+fn apply_action(repo: &Repository, action: &GitUndoAction, undo: bool) -> Result<(), String> {
+    match action {
+        GitUndoAction::CommitCreate { pre_head, post_head } => {
+            if undo {
+                ensure_head(repo, post_head, "Cannot undo commit safely: HEAD moved.")?;
+                // Non-destructive undo for commits: move HEAD back but keep index/worktree as-is.
+                // This preserves any changes made after the commit.
+                soft_reset_to(repo, pre_head)
+            } else {
+                ensure_head(repo, pre_head, "Cannot redo commit safely: HEAD moved.")?;
+                ensure_clean_worktree(
+                    repo,
+                    "Cannot redo commit safely: local changes detected. Please commit/stash/discard first.",
+                )?;
+                hard_reset_to(repo, post_head)
+            }
+        }
+        GitUndoAction::BranchCreate { name, target_oid } => {
+            if undo {
+                git::delete_local_branch(repo, name)
+            } else {
+                git::create_branch_at(repo, name, target_oid, false)
+            }
+        }
+        GitUndoAction::BranchDelete { name, target_oid } => {
+            if undo {
+                git::create_branch_at(repo, name, target_oid, false)
+            } else {
+                git::delete_local_branch(repo, name)
+            }
+        }
+        GitUndoAction::BranchRename { old_name, new_name } => {
+            if undo {
+                git::rename_local_branch(repo, new_name, old_name)
+            } else {
+                git::rename_local_branch(repo, old_name, new_name)
+            }
+        }
+        GitUndoAction::StagePaths { paths } => {
+            if undo {
+                git::unstage_paths(repo, paths)
+            } else {
+                git::stage_paths(repo, paths)
+            }
+        }
+        GitUndoAction::UnstagePaths { paths } => {
+            if undo {
+                git::stage_paths(repo, paths)
+            } else {
+                git::unstage_paths(repo, paths)
+            }
+        }
+        GitUndoAction::DiscardPaths { paths, patch } => {
+            if undo {
+                let wd = repo.workdir().ok_or_else(|| "Bare repository is not supported".to_string())?;
+                let mut child = Command::new("git")
+                    .current_dir(wd)
+                    .args(["apply", "-"])
+                    .stdin(std::process::Stdio::piped())
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+                if let Some(stdin) = child.stdin.as_mut() {
+                    use std::io::Write as _;
+                    stdin.write_all(patch.as_bytes()).map_err(|e| e.to_string())?;
+                }
+                let st = child.wait().map_err(|e| e.to_string())?;
+                if st.success() {
+                    Ok(())
+                } else {
+                    Err("Could not restore discarded changes.".to_string())
+                }
+            } else {
+                git::discard_workdir_paths(repo, paths)
+            }
+        }
+        GitUndoAction::MergeLike { pre_head, post_head } => {
+            if undo {
+                ensure_head(repo, post_head, "Cannot undo safely: HEAD moved.")?;
+                hard_reset_to(repo, pre_head)
+            } else {
+                ensure_head(repo, pre_head, "Cannot redo safely: HEAD moved.")?;
+                hard_reset_to(repo, post_head)
+            }
+        }
+        GitUndoAction::StashCreate { message, top_oid } => {
+            let wd = repo.workdir().ok_or_else(|| "Bare repository is not supported".to_string())?;
+            if undo {
+                let top = stash_top_oid(repo).unwrap_or_default();
+                if &top != top_oid {
+                    return Err("Cannot undo stash safely: stash stack changed.".to_string());
+                }
+                let st = Command::new("git")
+                    .current_dir(wd)
+                    .args(["stash", "drop", "stash@{0}"])
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                if st.success() { Ok(()) } else { Err("Could not drop latest stash.".to_string()) }
+            } else {
+                git::create_stash(repo, message)
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -128,13 +347,21 @@ pub fn git_status(state: State<AppState>) -> Result<git::GitStatusSnapshot, Stri
 #[tauri::command]
 pub fn git_stage(state: State<AppState>, paths: Vec<String>) -> Result<(), String> {
     log_git_command(&state, "git add <paths...>");
-    with_repo(&state, |repo| git::stage_paths(repo, &paths))
+    with_repo(&state, |repo| git::stage_paths(repo, &paths))?;
+    if !paths.is_empty() {
+        let _ = record_action(&state, &GitUndoAction::StagePaths { paths: paths.clone() });
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub fn git_unstage(state: State<AppState>, paths: Vec<String>) -> Result<(), String> {
     log_git_command(&state, "git reset <paths...>");
-    with_repo(&state, |repo| git::unstage_paths(repo, &paths))
+    with_repo(&state, |repo| git::unstage_paths(repo, &paths))?;
+    if !paths.is_empty() {
+        let _ = record_action(&state, &GitUndoAction::UnstagePaths { paths: paths.clone() });
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -144,7 +371,16 @@ pub fn git_commit(
     body: Option<String>,
 ) -> Result<String, String> {
     log_git_command(&state, "git commit -m <subject>");
-    with_repo_conn(&state, |repo, conn| git::commit(repo, subject, body, conn))
+    let pre = with_repo(&state, |repo| repo_head_oid(repo))?;
+    let new_oid = with_repo_conn(&state, |repo, conn| git::commit(repo, subject, body, conn))?;
+    let _ = record_action(
+        &state,
+        &GitUndoAction::CommitCreate {
+            pre_head: pre,
+            post_head: new_oid.clone(),
+        },
+    );
+    Ok(new_oid)
 }
 
 #[tauri::command]
@@ -240,7 +476,15 @@ pub fn git_create_branch_at(
     checkout: bool,
 ) -> Result<(), String> {
     log_git_command(&state, "git branch <name> <commit>");
-    with_repo(&state, |repo| git::create_branch_at(repo, &name, &oid, checkout))
+    with_repo(&state, |repo| git::create_branch_at(repo, &name, &oid, checkout))?;
+    let _ = record_action(
+        &state,
+        &GitUndoAction::BranchCreate {
+            name: name.clone(),
+            target_oid: oid.clone(),
+        },
+    );
+    Ok(())
 }
 
 #[tauri::command]
@@ -252,7 +496,17 @@ pub fn git_create_tag(state: State<AppState>, name: String) -> Result<(), String
 #[tauri::command]
 pub fn git_create_stash(state: State<AppState>, message: String) -> Result<(), String> {
     log_git_command(&state, "git stash push");
-    with_repo(&state, |repo| git::create_stash(repo, &message))
+    with_repo(&state, |repo| git::create_stash(repo, &message))?;
+    if let Ok(Some(top_oid)) = with_repo(&state, |repo| Ok(stash_top_oid(repo))) {
+        let _ = record_action(
+            &state,
+            &GitUndoAction::StashCreate {
+                message,
+                top_oid,
+            },
+        );
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -264,13 +518,30 @@ pub fn git_add_submodule(state: State<AppState>, url: String, path: String) -> R
 #[tauri::command]
 pub fn git_delete_local_branch(state: State<AppState>, name: String) -> Result<(), String> {
     log_git_command(&state, "git branch -d <name>");
-    with_repo(&state, |repo| git::delete_local_branch(repo, &name))
+    let target_oid = with_repo(&state, |repo| local_branch_tip_oid(repo, &name))?;
+    with_repo(&state, |repo| git::delete_local_branch(repo, &name))?;
+    let _ = record_action(
+        &state,
+        &GitUndoAction::BranchDelete {
+            name: name.clone(),
+            target_oid,
+        },
+    );
+    Ok(())
 }
 
 #[tauri::command]
 pub fn git_rename_local_branch(state: State<AppState>, old_name: String, new_name: String) -> Result<(), String> {
     log_git_command(&state, "git branch -m <old> <new>");
-    with_repo(&state, |repo| git::rename_local_branch(repo, &old_name, &new_name))
+    with_repo(&state, |repo| git::rename_local_branch(repo, &old_name, &new_name))?;
+    let _ = record_action(
+        &state,
+        &GitUndoAction::BranchRename {
+            old_name: old_name.clone(),
+            new_name: new_name.clone(),
+        },
+    );
+    Ok(())
 }
 
 #[tauri::command]
@@ -282,13 +553,33 @@ pub fn git_checkout_remote_track(state: State<AppState>, remote_branch_name: Str
 #[tauri::command]
 pub fn git_merge_commit(state: State<AppState>, oid: String) -> Result<(), String> {
     log_git_command(&state, "git merge <commit>");
-    with_repo_conn(&state, |repo, conn| git::merge_commit_into_head(repo, &oid, conn))
+    let pre = with_repo(&state, |repo| repo_head_oid(repo))?;
+    with_repo_conn(&state, |repo, conn| git::merge_commit_into_head(repo, &oid, conn))?;
+    let post = with_repo(&state, |repo| repo_head_oid(repo))?;
+    let _ = record_action(
+        &state,
+        &GitUndoAction::MergeLike {
+            pre_head: pre,
+            post_head: post,
+        },
+    );
+    Ok(())
 }
 
 #[tauri::command]
 pub fn git_cherry_pick(state: State<AppState>, oid: String) -> Result<(), String> {
     log_git_command(&state, "git cherry-pick <commit>");
-    with_repo_conn(&state, |repo, conn| git::cherry_pick_commit(repo, &oid, conn))
+    let pre = with_repo(&state, |repo| repo_head_oid(repo))?;
+    with_repo_conn(&state, |repo, conn| git::cherry_pick_commit(repo, &oid, conn))?;
+    let post = with_repo(&state, |repo| repo_head_oid(repo))?;
+    let _ = record_action(
+        &state,
+        &GitUndoAction::MergeLike {
+            pre_head: pre,
+            post_head: post,
+        },
+    );
+    Ok(())
 }
 
 #[tauri::command]
@@ -306,7 +597,17 @@ pub fn git_resolve_commit_identity(
 #[tauri::command]
 pub fn git_rebase_onto(state: State<AppState>, onto_oid: String) -> Result<(), String> {
     log_git_command(&state, "git rebase <onto>");
-    with_repo(&state, |repo| git::rebase_onto_commit(repo, &onto_oid))
+    let pre = with_repo(&state, |repo| repo_head_oid(repo))?;
+    with_repo(&state, |repo| git::rebase_onto_commit(repo, &onto_oid))?;
+    let post = with_repo(&state, |repo| repo_head_oid(repo))?;
+    let _ = record_action(
+        &state,
+        &GitUndoAction::MergeLike {
+            pre_head: pre,
+            post_head: post,
+        },
+    );
+    Ok(())
 }
 
 #[derive(Clone, Serialize)]
@@ -367,7 +668,30 @@ pub fn git_push(state: State<AppState>, app: AppHandle) -> Result<GitRemoteOutco
 #[tauri::command]
 pub fn git_discard_workdir(state: State<AppState>, paths: Vec<String>) -> Result<(), String> {
     log_git_command(&state, "git checkout -- <paths...>");
-    with_repo(&state, |repo| git::discard_workdir_paths(repo, &paths))
+    let patch = with_repo(&state, |repo| {
+        let mut all = String::new();
+        for p in &paths {
+            let d = git::diff_unstaged(repo, p)?;
+            if !d.trim().is_empty() {
+                all.push_str(&d);
+                if !all.ends_with('\n') {
+                    all.push('\n');
+                }
+            }
+        }
+        Ok(all)
+    })?;
+    with_repo(&state, |repo| git::discard_workdir_paths(repo, &paths))?;
+    if !patch.trim().is_empty() {
+        let _ = record_action(
+            &state,
+            &GitUndoAction::DiscardPaths {
+                paths: paths.clone(),
+                patch,
+            },
+        );
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -448,4 +772,55 @@ pub fn git_command_log_last_3_days(
             run_at_ms,
         })
         .collect())
+}
+
+#[tauri::command]
+pub fn git_undo_redo_state(state: State<AppState>) -> Result<GitUndoRedoState, String> {
+    let repo_path = current_repo_path(&state)?.to_string_lossy().to_string();
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let can_undo = db::latest_undo_action(&conn, &repo_path)
+        .map_err(|e| e.to_string())?
+        .is_some();
+    let can_redo = db::latest_redo_action(&conn, &repo_path)
+        .map_err(|e| e.to_string())?
+        .is_some();
+    Ok(GitUndoRedoState { can_undo, can_redo })
+}
+
+#[tauri::command]
+pub fn git_undo_last_action(state: State<AppState>) -> Result<GitUndoRedoResult, String> {
+    let repo_path = current_repo_path(&state)?.to_string_lossy().to_string();
+    let row = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        db::latest_undo_action(&conn, &repo_path).map_err(|e| e.to_string())?
+    }
+    .ok_or_else(|| "Nothing to undo.".to_string())?;
+    let action: GitUndoAction = serde_json::from_str(&row.payload_json).map_err(|e| e.to_string())?;
+    with_repo(&state, |repo| apply_action(repo, &action, true))?;
+    {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        db::mark_git_action_undone(&conn, row.id, true).map_err(|e| e.to_string())?;
+    }
+    Ok(GitUndoRedoResult {
+        action_type: row.action_type,
+    })
+}
+
+#[tauri::command]
+pub fn git_redo_last_action(state: State<AppState>) -> Result<GitUndoRedoResult, String> {
+    let repo_path = current_repo_path(&state)?.to_string_lossy().to_string();
+    let row = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        db::latest_redo_action(&conn, &repo_path).map_err(|e| e.to_string())?
+    }
+    .ok_or_else(|| "Nothing to redo.".to_string())?;
+    let action: GitUndoAction = serde_json::from_str(&row.payload_json).map_err(|e| e.to_string())?;
+    with_repo(&state, |repo| apply_action(repo, &action, false))?;
+    {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        db::mark_git_action_undone(&conn, row.id, false).map_err(|e| e.to_string())?;
+    }
+    Ok(GitUndoRedoResult {
+        action_type: row.action_type,
+    })
 }

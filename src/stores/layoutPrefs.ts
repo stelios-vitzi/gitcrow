@@ -30,8 +30,6 @@ export const layoutPrefs = reactive<LayoutPrefs>({ ...defaults });
 let loaded = false;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let windowTrackBound = false;
-let windowUnlisten: (() => void) | null = null;
-let closeUnlisten: (() => void) | null = null;
 
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
@@ -146,12 +144,12 @@ export function startWindowSizeTracking() {
       const size = await win.innerSize();
       setLayoutPref("windowWidth", Math.round(size.width));
       setLayoutPref("windowHeight", Math.round(size.height));
-      windowUnlisten = await win.onResized(async () => {
+      await win.onResized(async () => {
         const sz = await win.innerSize();
         setLayoutPref("windowWidth", Math.round(sz.width));
         setLayoutPref("windowHeight", Math.round(sz.height));
       });
-      closeUnlisten = await win.onCloseRequested(() => {
+      await win.onCloseRequested(() => {
         void flushLayoutPrefs();
       });
     } catch {

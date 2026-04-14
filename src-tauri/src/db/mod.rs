@@ -1,11 +1,24 @@
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/001_init.sql"),
     include_str!("../../migrations/002_recent_repos.sql"),
     include_str!("../../migrations/003_git_command_log.sql"),
+    include_str!("../../migrations/004_git_action_history.sql"),
 ];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitActionRow {
+    pub id: i64,
+    pub repo_path: String,
+    pub action_type: String,
+    pub payload_json: String,
+    pub created_at_ms: i64,
+    pub undone: bool,
+}
 
 /// Opens a SQLite database file, creates parent directories, and applies migrations.
 pub fn open_and_migrate(db_path: &Path) -> Result<Connection, String> {
@@ -94,6 +107,79 @@ pub fn list_git_command_log_recent(conn: &Connection, limit: usize) -> Result<Ve
         ))
     })?;
     rows.collect()
+}
+
+pub fn insert_git_action(
+    conn: &Connection,
+    repo_path: &str,
+    action_type: &str,
+    payload_json: &str,
+) -> Result<i64, rusqlite::Error> {
+    // Once a new action is recorded, redo chain is invalid.
+    conn.execute(
+        "DELETE FROM git_action_history WHERE repo_path = ?1 AND undone = 1",
+        params![repo_path],
+    )?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    conn.execute(
+        "INSERT INTO git_action_history (repo_path, action_type, payload_json, created_at_ms, undone)
+         VALUES (?1, ?2, ?3, ?4, 0)",
+        params![repo_path, action_type, payload_json, now_ms],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn latest_undo_action(conn: &Connection, repo_path: &str) -> Result<Option<GitActionRow>, rusqlite::Error> {
+    let mut stmt = conn.prepare(
+        "SELECT id, repo_path, action_type, payload_json, created_at_ms, undone
+         FROM git_action_history
+         WHERE repo_path = ?1 AND undone = 0
+         ORDER BY id DESC
+         LIMIT 1",
+    )?;
+    stmt.query_row(params![repo_path], |r| {
+        Ok(GitActionRow {
+            id: r.get(0)?,
+            repo_path: r.get(1)?,
+            action_type: r.get(2)?,
+            payload_json: r.get(3)?,
+            created_at_ms: r.get(4)?,
+            undone: r.get::<_, i64>(5)? != 0,
+        })
+    })
+    .optional()
+}
+
+pub fn latest_redo_action(conn: &Connection, repo_path: &str) -> Result<Option<GitActionRow>, rusqlite::Error> {
+    let mut stmt = conn.prepare(
+        "SELECT id, repo_path, action_type, payload_json, created_at_ms, undone
+         FROM git_action_history
+         WHERE repo_path = ?1 AND undone = 1
+         ORDER BY id ASC
+         LIMIT 1",
+    )?;
+    stmt.query_row(params![repo_path], |r| {
+        Ok(GitActionRow {
+            id: r.get(0)?,
+            repo_path: r.get(1)?,
+            action_type: r.get(2)?,
+            payload_json: r.get(3)?,
+            created_at_ms: r.get(4)?,
+            undone: r.get::<_, i64>(5)? != 0,
+        })
+    })
+    .optional()
+}
+
+pub fn mark_git_action_undone(conn: &Connection, id: i64, undone: bool) -> Result<(), rusqlite::Error> {
+    conn.execute(
+        "UPDATE git_action_history SET undone = ?2 WHERE id = ?1",
+        params![id, if undone { 1_i64 } else { 0_i64 }],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

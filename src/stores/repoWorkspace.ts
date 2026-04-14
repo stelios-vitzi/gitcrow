@@ -52,6 +52,8 @@ export const errorBanner = ref("");
 
 /** Resolved author for the next commit (from prefs + `origin` + repo config). */
 export const commitIdentityPreview = ref<CommitIdentityPreview | null>(null);
+export const undoAvailable = ref(false);
+export const redoAvailable = ref(false);
 
 const WORKSPACE_SESSION_KEY = "workspace_session_v1";
 
@@ -202,12 +204,14 @@ export async function refresh() {
     submodules.value = [];
     unpushedCommitOids.value = [];
     commitIdentityPreview.value = null;
+    undoAvailable.value = false;
+    redoAvailable.value = false;
     clearChangesSelection();
     tabLocalChangesByPath.value = {};
     return;
   }
   try {
-    const [st, tr, gc, br, tg, sh, sm, unp, ident] = await Promise.all([
+    const [st, tr, gc, br, tg, sh, sm, unp, ident, undoState] = await Promise.all([
       invoke<GitStatusSnapshot>("git_status"),
       invoke<TreeNode[]>("git_tree"),
       invoke<GraphCommit[]>("git_commit_graph", { limit: 150 }),
@@ -217,6 +221,7 @@ export async function refresh() {
       invoke<string[]>("git_list_submodules"),
       invoke<string[]>("git_unpushed_commits"),
       invoke<CommitIdentityPreview>("git_resolve_commit_identity"),
+      invoke<{ canUndo: boolean; canRedo: boolean }>("git_undo_redo_state"),
     ]);
     status.value = st;
     tree.value = tr;
@@ -227,6 +232,8 @@ export async function refresh() {
     submodules.value = sm;
     unpushedCommitOids.value = unp;
     commitIdentityPreview.value = ident;
+    undoAvailable.value = !!undoState?.canUndo;
+    redoAvailable.value = !!undoState?.canRedo;
     summary.value = { path: p, branch: st.branch };
     tabLocalChangesByPath.value = {
       ...tabLocalChangesByPath.value,
@@ -628,5 +635,17 @@ export async function submitCommit(subject: string, body: string) {
   diffText.value = "";
   preview.value = null;
   clearCommitSelection();
+}
+
+export async function undoLastGitAction() {
+  errorBanner.value = "";
+  await invoke("git_undo_last_action");
+  await refresh();
+}
+
+export async function redoLastGitAction() {
+  errorBanner.value = "";
+  await invoke("git_redo_last_action");
+  await refresh();
 }
 
