@@ -11,6 +11,7 @@ export const commitInspectorTab = ref<"commit" | "changes" | "tree">("commit");
 /** Clone repository modal (`GkCloneDialog`). */
 export const shellModals = reactive({
   clone: false,
+  gitCommands: false,
 });
 
 /** Flat list vs folder tree for working + staged change lists (local changes workspace). */

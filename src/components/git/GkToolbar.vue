@@ -2,16 +2,15 @@
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  CircleHelp,
   CloudDownload,
   History,
   RotateCw,
   Terminal,
-  X,
 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
-  closeCurrentTab,
   errorBanner,
   openGitBashForCurrentRepo,
   openRepository,
@@ -21,6 +20,7 @@ import {
   unpushedCommitOids,
 } from "../../stores/repoWorkspace";
 import { remoteGitRunning, runRemoteGitOp } from "../../stores/remoteSync";
+import { shellModals } from "../../stores/shellUi";
 
 const { t } = useI18n();
 
@@ -78,6 +78,10 @@ async function pickRecent(path: string) {
 
 function onRecentToggle(e: Event) {
   recentOpen.value = (e.target as HTMLDetailsElement).open;
+}
+
+function openGitCommands() {
+  shellModals.gitCommands = true;
 }
 </script>
 
@@ -152,7 +156,6 @@ function onRecentToggle(e: Event) {
           :title="t('gk.openRecent')"
         >
           <History aria-hidden="true" />
-          <span class="hidden md:inline">{{ t("gk.openRecent") }}</span>
         </summary>
         <ul
           class="absolute right-0 z-20 mt-1 max-h-56 min-w-[240px] overflow-y-auto rounded-md border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-white/10 dark:bg-[#252a33]"
@@ -179,6 +182,14 @@ function onRecentToggle(e: Event) {
       >
         <Terminal aria-hidden="true" />
       </button>
+      <button
+        type="button"
+        class="icon-btn"
+        :title="t('gk.gitCommandsTitle')"
+        @click="openGitCommands"
+      >
+        <CircleHelp aria-hidden="true" />
+      </button>
 
       <button
         type="button"
@@ -192,14 +203,6 @@ function onRecentToggle(e: Event) {
           class="motion-safe:transition-transform"
           :class="{ 'motion-safe:animate-spin': busy }"
         />
-      </button>
-      <button
-        type="button"
-        class="icon-btn text-red-500 hover:bg-red-500/10 dark:text-red-400"
-        :title="t('shell.closeTab')"
-        @click="closeCurrentTab"
-      >
-        <X aria-hidden="true" />
       </button>
     </div>
   </div>

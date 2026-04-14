@@ -227,7 +227,8 @@
     "bottomTabChanges": "Changes",
     "filesViewToggle": "HEAD files view mode",
     "newBranchNoCommits": "Create at least one commit before creating a branch.",
-    "openGitBash": "Open Git Bash"
+    "openGitBash": "Open Git Bash",
+    "gitCommandsTitle": "Git commands"
   },
   "ctx": {
     "branchNamePrompt": "New branch name (spaces become hyphens)",

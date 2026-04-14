@@ -227,7 +227,8 @@
     "bottomTabChanges": "Αλλαγές",
     "filesViewToggle": "Τρόπος προβολής αρχείων HEAD",
     "newBranchNoCommits": "Δημιουργήστε τουλάχιστον ένα commit πριν δημιουργήσετε κλάδο.",
-    "openGitBash": "Άνοιγμα Git Bash"
+    "openGitBash": "Άνοιγμα Git Bash",
+    "gitCommandsTitle": "Εντολές Git"
   },
   "ctx": {
     "branchNamePrompt": "Όνομα νέου κλάδου (τα κενά γίνονται παύλες)",
