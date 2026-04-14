@@ -40,54 +40,83 @@ pub struct LocalAccountsState {
     pub active_id: Option<String>,
 }
 
+fn log_cmd_error(scope: &str, err: &str) -> String {
+    eprintln!("[rust:{scope}] {err}");
+    err.to_string()
+}
+
 #[tauri::command]
 pub fn get_user_profile(state: State<AppState>) -> Result<UserProfile, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| log_cmd_error("get_user_profile.lock", &e.to_string()))?;
     let name = db::get_meta(&conn, user_identity::META_USER_NAME)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| log_cmd_error("get_user_profile.name", &e.to_string()))?
         .unwrap_or_default();
     let email = db::get_meta(&conn, user_identity::META_USER_EMAIL)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| log_cmd_error("get_user_profile.email", &e.to_string()))?
         .unwrap_or_default();
     Ok(UserProfile { name, email })
 }
 
 #[tauri::command]
 pub fn set_user_profile(state: State<AppState>, profile: UserProfile) -> Result<(), String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    db::set_meta(&conn, user_identity::META_USER_NAME, &profile.name).map_err(|e| e.to_string())?;
-    db::set_meta(&conn, user_identity::META_USER_EMAIL, &profile.email).map_err(|e| e.to_string())?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| log_cmd_error("set_user_profile.lock", &e.to_string()))?;
+    db::set_meta(&conn, user_identity::META_USER_NAME, &profile.name)
+        .map_err(|e| log_cmd_error("set_user_profile.name", &e.to_string()))?;
+    db::set_meta(&conn, user_identity::META_USER_EMAIL, &profile.email)
+        .map_err(|e| log_cmd_error("set_user_profile.email", &e.to_string()))?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn get_git_accounts(state: State<AppState>) -> Result<Vec<GitHostAccount>, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    let raw = db::get_meta(&conn, user_identity::META_GIT_ACCOUNTS).map_err(|e| e.to_string())?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| log_cmd_error("get_git_accounts.lock", &e.to_string()))?;
+    let raw = db::get_meta(&conn, user_identity::META_GIT_ACCOUNTS)
+        .map_err(|e| log_cmd_error("get_git_accounts.meta", &e.to_string()))?;
     match raw {
         None => Ok(Vec::new()),
         Some(s) if s.trim().is_empty() => Ok(Vec::new()),
-        Some(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),
+        Some(s) => serde_json::from_str(&s)
+            .map_err(|e| log_cmd_error("get_git_accounts.json", &e.to_string())),
     }
 }
 
 #[tauri::command]
 pub fn set_git_accounts(state: State<AppState>, accounts: Vec<GitHostAccount>) -> Result<(), String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    let json = serde_json::to_string(&accounts).map_err(|e| e.to_string())?;
-    db::set_meta(&conn, user_identity::META_GIT_ACCOUNTS, &json).map_err(|e| e.to_string())?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| log_cmd_error("set_git_accounts.lock", &e.to_string()))?;
+    let json = serde_json::to_string(&accounts)
+        .map_err(|e| log_cmd_error("set_git_accounts.json", &e.to_string()))?;
+    db::set_meta(&conn, user_identity::META_GIT_ACCOUNTS, &json)
+        .map_err(|e| log_cmd_error("set_git_accounts.meta", &e.to_string()))?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn get_local_accounts(state: State<AppState>) -> Result<LocalAccountsState, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    let raw = db::get_meta(&conn, user_identity::META_LOCAL_ACCOUNTS).map_err(|e| e.to_string())?;
-    let active = db::get_meta(&conn, user_identity::META_ACTIVE_LOCAL_ACCOUNT_ID).map_err(|e| e.to_string())?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| log_cmd_error("get_local_accounts.lock", &e.to_string()))?;
+    let raw = db::get_meta(&conn, user_identity::META_LOCAL_ACCOUNTS)
+        .map_err(|e| log_cmd_error("get_local_accounts.meta", &e.to_string()))?;
+    let active = db::get_meta(&conn, user_identity::META_ACTIVE_LOCAL_ACCOUNT_ID)
+        .map_err(|e| log_cmd_error("get_local_accounts.active_meta", &e.to_string()))?;
     let accounts = match raw {
         None => Vec::new(),
         Some(s) if s.trim().is_empty() => Vec::new(),
-        Some(s) => serde_json::from_str(&s).map_err(|e| e.to_string())?,
+        Some(s) => serde_json::from_str(&s)
+            .map_err(|e| log_cmd_error("get_local_accounts.json", &e.to_string()))?,
     };
     let active_id = active.and_then(|s| {
         let t = s.trim().to_string();
@@ -98,16 +127,35 @@ pub fn get_local_accounts(state: State<AppState>) -> Result<LocalAccountsState, 
 
 #[tauri::command]
 pub fn set_local_accounts(state: State<AppState>, data: LocalAccountsState) -> Result<(), String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    let json = serde_json::to_string(&data.accounts).map_err(|e| e.to_string())?;
-    db::set_meta(&conn, user_identity::META_LOCAL_ACCOUNTS, &json).map_err(|e| e.to_string())?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| log_cmd_error("set_local_accounts.lock", &e.to_string()))?;
+    let json = serde_json::to_string(&data.accounts)
+        .map_err(|e| log_cmd_error("set_local_accounts.json", &e.to_string()))?;
+    db::set_meta(&conn, user_identity::META_LOCAL_ACCOUNTS, &json)
+        .map_err(|e| log_cmd_error("set_local_accounts.meta", &e.to_string()))?;
     db::set_meta(
         &conn,
         user_identity::META_ACTIVE_LOCAL_ACCOUNT_ID,
         &data.active_id.unwrap_or_default(),
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| log_cmd_error("set_local_accounts.active_meta", &e.to_string()))?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn debug_log(scope: String, message: String, is_error: Option<bool>) {
+    let tag = if scope.trim().is_empty() {
+        "ui"
+    } else {
+        scope.trim()
+    };
+    if is_error.unwrap_or(false) {
+        eprintln!("[ui:{tag}] {message}");
+    } else {
+        println!("[ui:{tag}] {message}");
+    }
 }
 
 #[tauri::command]

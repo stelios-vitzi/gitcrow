@@ -105,28 +105,58 @@ function onThemeChange(ev: Event) {
   void setPreference(next);
 }
 
+async function debugUi(scope: string, message: string, isError = false) {
+  const line = `[accounts] ${message}`;
+  if (isError) console.error(line);
+  else console.log(line);
+  try {
+    await invoke("debug_log", { scope, message: line, isError });
+  } catch {
+    // ignore logging transport failures
+  }
+}
+
 async function loadGitReadOnlyData() {
-  if (gitReadLoaded.value || gitReadLoading.value) return;
+  if (gitReadLoaded.value || gitReadLoading.value) {
+    void debugUi("prefs.load.skip", `skip loaded=${gitReadLoaded.value} loading=${gitReadLoading.value}`);
+    return;
+  }
   gitReadLoading.value = true;
   gitReadError.value = "";
+  void debugUi("prefs.load.start", "loading user profile + accounts");
   try {
     await loadUserProfile();
+    void debugUi(
+      "prefs.load.success",
+      `loaded local=${localAccounts.value.length} linked=${gitAccounts.value.length}`,
+    );
   } catch (e) {
     gitReadError.value = String(e);
+    void debugUi("prefs.load.error", String(e), true);
   } finally {
     gitReadLoading.value = false;
     gitReadLoaded.value = true;
+    void debugUi("prefs.load.done", `loaded=${gitReadLoaded.value} loading=${gitReadLoading.value}`);
   }
 }
 
 function onAddGitAccount() {
-  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) return;
+  void debugUi(
+    "prefs.add-linked.click",
+    `clicked loaded=${gitReadLoaded.value} loading=${gitReadLoading.value} saving=${gitSaveLoading.value} before=${gitAccounts.value.length}`,
+  );
+  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) {
+    void debugUi("prefs.add-linked.blocked", "guard blocked action", true);
+    return;
+  }
   gitSaveMessage.value = "";
   gitSaveError.value = "";
   try {
     addGitAccount();
+    void debugUi("prefs.add-linked.success", `after=${gitAccounts.value.length}`);
   } catch (e) {
     gitSaveError.value = String(e);
+    void debugUi("prefs.add-linked.error", String(e), true);
   }
 }
 
@@ -156,8 +186,21 @@ async function onSaveGitAccounts() {
 }
 
 function onAddLocalAccount() {
-  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) return;
-  addLocalAccount();
+  void debugUi(
+    "prefs.add-local.click",
+    `clicked loaded=${gitReadLoaded.value} loading=${gitReadLoading.value} saving=${gitSaveLoading.value} before=${localAccounts.value.length}`,
+  );
+  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) {
+    void debugUi("prefs.add-local.blocked", "guard blocked action", true);
+    return;
+  }
+  try {
+    addLocalAccount();
+    void debugUi("prefs.add-local.success", `after=${localAccounts.value.length}`);
+  } catch (e) {
+    gitSaveError.value = String(e);
+    void debugUi("prefs.add-local.error", String(e), true);
+  }
 }
 
 function onRemoveLocalAccount(index: number) {
@@ -419,6 +462,18 @@ function onClose() {
                       @click="onAddLocalAccount"
                     >
                       {{ t("prefs.addLocalAccount") }}
+                    </button>
+                    <button
+                      type="button"
+                      class="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
+                      :disabled="!gitReadLoaded || gitReadLoading || gitSaveLoading"
+                      @click="onSaveGitAccounts"
+                    >
+                      {{
+                        gitSaveLoading
+                          ? t("windowPrefs.git.accountsSaving")
+                          : t("windowPrefs.git.saveAccounts")
+                      }}
                     </button>
                   </div>
                 </template>

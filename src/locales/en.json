@@ -64,7 +64,7 @@
     "userName": "Name",
     "userNamePlaceholder": "Your name",
     "userEmail": "Email",
-    "userEmailPlaceholder": "you@example.com",
+    "userEmailPlaceholder": "you{'@'}example.com",
     "hostedAccounts": "Hosted accounts",
     "linkedAccounts": "Linked provider accounts",
     "hostedAccountsHint": "Each row is keyed by Host (for example github.com). We compare it to the host of your origin remote so commits can use the right username and email.",
@@ -88,7 +88,7 @@
     "localAccountUseForCommits": "Use this account for commits",
     "removeAccount": "Remove",
     "sshSection": "SSH",
-    "sshBody": "Remotes that use git@host:… rely on your system’s SSH agent and keys (for example ~/.ssh/id_ed25519.pub on each host). Add the same public key in your Git host’s settings. HTTPS remotes use the credential helper or a token instead."
+    "sshBody": "Remotes that use git{'@'}host:… rely on your system’s SSH agent and keys (for example ~/.ssh/id_ed25519.pub on each host). Add the same public key in your Git host’s settings. HTTPS remotes use the credential helper or a token instead."
   },
   "window": {
     "minimize": "Minimize",
