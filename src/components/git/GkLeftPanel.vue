@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight, Cloud, GitBranch } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -105,6 +106,38 @@ const remoteLatestLineLabel = computed(() => {
   if (remotePhase.value === "success") return t("gk.remoteActivityNoChanges");
   return t("gk.remoteSyncNoOutput");
 });
+
+type GitCommandLogEntry = {
+  command: string;
+  userName: string;
+  runAtMs: number;
+};
+
+const recentCmdLogsOpen = ref(false);
+const recentCmdLogsLoading = ref(false);
+const recentCmdLogs = ref<GitCommandLogEntry[]>([]);
+
+function formatLogDateTime(ms: number): string {
+  try {
+    return new Date(ms).toLocaleString();
+  } catch {
+    return "";
+  }
+}
+
+async function openRecentCommandLogs() {
+  if (recentCmdLogsLoading.value) return;
+  recentCmdLogsLoading.value = true;
+  errorBanner.value = "";
+  try {
+    recentCmdLogs.value = await invoke<GitCommandLogEntry[]>("git_command_log_last_3_days", { limit: 300 });
+    recentCmdLogsOpen.value = true;
+  } catch (e) {
+    errorBanner.value = String(e);
+  } finally {
+    recentCmdLogsLoading.value = false;
+  }
+}
 
 async function checkoutBranch(name: string, isRemote: boolean) {
   if (busyCheckout.value) return;
@@ -541,7 +574,15 @@ async function onCtxSelect(id: string) {
         <p class="mt-1 truncate text-[10px] text-neutral-600 dark:text-neutral-400">
           {{ remoteLatestLineLabel }}
         </p>
-        <div class="mt-1 flex justify-end">
+        <div class="mt-1 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            class="rounded px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:text-neutral-300 dark:hover:bg-white/10"
+            :disabled="recentCmdLogsLoading"
+            @click="openRecentCommandLogs"
+          >
+            {{ t("gk.remoteShowRecents") }}
+          </button>
           <button
             type="button"
             class="rounded px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
@@ -573,6 +614,47 @@ async function onCtxSelect(id: string) {
       <pre class="max-h-60 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-zinc-800 dark:text-neutral-200">{{
         remoteLog || t("gk.remoteSyncNoOutput")
       }}</pre>
+    </div>
+
+    <div
+      v-if="recentCmdLogsOpen"
+      class="fixed bottom-3 left-[270px] z-[221] w-[min(420px,calc(100vw-290px))] rounded-lg border border-zinc-200 bg-white shadow-xl dark:border-white/10 dark:bg-[#1e2229]"
+    >
+      <div class="flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-white/10">
+        <p class="text-xs font-semibold text-zinc-800 dark:text-neutral-100">
+          {{ t("gk.remoteRecentCommandsTitle") }}
+        </p>
+        <button
+          type="button"
+          class="rounded px-2 py-1 text-[11px] text-zinc-600 hover:bg-zinc-100 dark:text-neutral-300 dark:hover:bg-white/10"
+          @click="recentCmdLogsOpen = false"
+        >
+          {{ t("windowPrefs.close") }}
+        </button>
+      </div>
+      <div class="max-h-72 overflow-auto p-2">
+        <p v-if="recentCmdLogsLoading" class="px-1 py-2 text-[11px] text-neutral-500">
+          {{ t("gk.remoteRecentCommandsLoading") }}
+        </p>
+        <p v-else-if="!recentCmdLogs.length" class="px-1 py-2 text-[11px] text-neutral-500">
+          {{ t("gk.remoteRecentCommandsEmpty") }}
+        </p>
+        <div v-else class="space-y-1.5">
+          <div
+            v-for="(entry, idx) in recentCmdLogs"
+            :key="`${entry.runAtMs}-${entry.command}-${idx}`"
+            class="rounded-md border border-zinc-200/90 bg-zinc-50/80 px-2 py-1.5 dark:border-white/10 dark:bg-black/20"
+          >
+            <p class="truncate font-mono text-[11px] text-zinc-800 dark:text-neutral-100">{{ entry.command }}</p>
+            <p class="mt-0.5 text-[10px] text-neutral-600 dark:text-neutral-400">
+              {{ formatLogDateTime(entry.runAtMs) }}
+            </p>
+            <p class="text-[10px] text-neutral-600 dark:text-neutral-400">
+              {{ t("gk.remoteRecentByUser", { user: entry.userName }) }}
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
 
     <GkContextMenu
