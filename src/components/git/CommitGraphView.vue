@@ -101,6 +101,17 @@ function checkoutRowListBg(lineColor: string): Record<string, string> {
     >
       <rect
         v-for="n in layout.nodes"
+        :key="'rowsel' + n.commit.id"
+        v-show="selectedId === n.commit.id"
+        x="0"
+        :y="PAD_Y + n.row * ROW_H"
+        :width="layout.graphInnerWidth"
+        :height="ROW_H"
+        fill="#8b5cf6"
+        fill-opacity="0.16"
+      />
+      <rect
+        v-for="n in layout.nodes"
         :key="'rowbg' + n.commit.id"
         v-show="rowHasCheckoutRef(n)"
         x="0"
