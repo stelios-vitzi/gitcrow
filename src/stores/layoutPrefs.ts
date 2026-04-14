@@ -7,6 +7,7 @@ type LayoutPrefs = {
   leftPanelWidth: number;
   localInspectorWidth: number;
   localTopPanePct: number;
+  localChangesViewMode: "list" | "tree";
   graphTopPanePct: number;
   commitInspectorListWidth: number;
   commitTreeListWidth: number;
@@ -18,6 +19,7 @@ const defaults: LayoutPrefs = {
   leftPanelWidth: 260,
   localInspectorWidth: 520,
   localTopPanePct: 50,
+  localChangesViewMode: "list",
   graphTopPanePct: 54,
   commitInspectorListWidth: 260,
   commitTreeListWidth: 280,
@@ -36,10 +38,12 @@ function clamp(n: number, min: number, max: number): number {
 }
 
 function sanitize(raw: Partial<LayoutPrefs>): LayoutPrefs {
+  const mode = raw.localChangesViewMode === "tree" ? "tree" : "list";
   return {
     leftPanelWidth: clamp(Number(raw.leftPanelWidth ?? defaults.leftPanelWidth), 220, 520),
     localInspectorWidth: clamp(Number(raw.localInspectorWidth ?? defaults.localInspectorWidth), 320, 900),
     localTopPanePct: clamp(Number(raw.localTopPanePct ?? defaults.localTopPanePct), 25, 75),
+    localChangesViewMode: mode,
     graphTopPanePct: clamp(Number(raw.graphTopPanePct ?? defaults.graphTopPanePct), 30, 80),
     commitInspectorListWidth: clamp(
       Number(raw.commitInspectorListWidth ?? defaults.commitInspectorListWidth),

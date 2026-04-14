@@ -42,7 +42,12 @@ async function refreshGitignoreState() {
 }
 
 onMounted(() => {
+  changesViewMode.value = layoutPrefs.localChangesViewMode;
   void refreshGitignoreState();
+});
+
+watch(changesViewMode, (mode) => {
+  setLayoutPref("localChangesViewMode", mode);
 });
 
 watch(
