@@ -408,8 +408,15 @@
       "applyConflict": "Το stash apply δημιούργησε συγκρούσεις. Επιλύστε τις συγκρούσεις και συνεχίστε ή ακυρώστε από τερματικό.",
       "popConflict": "Το stash pop δημιούργησε συγκρούσεις. Επιλύστε πρώτα τις συγκρούσεις· το stash μπορεί να διατηρήθηκε για ασφάλεια."
     },
+    "tag": {
+      "deleteLocal": "Διαγραφή τοπικού tag",
+      "deleteRemote": "Διαγραφή απομακρυσμένου tag",
+      "confirmDeleteLocal": "Διαγραφή τοπικού tag «{name}»;",
+      "confirmDeleteRemote": "Διαγραφή απομακρυσμένου tag «{name}» από {remote};"
+    },
     "section": {
       "createBranch": "Δημιουργία κλάδου…",
+      "cleanupMergedLocalBranches": "Καθαρισμός merged τοπικών κλάδων…",
       "createRemoteBranch": "Δημιουργία απομακρυσμένου κλάδου…",
       "createTag": "Δημιουργία tag…",
       "createStash": "Δημιουργία stash…",
@@ -417,6 +424,8 @@
       "fetch": "Fetch",
       "pruneRemoteBranches": "Καθαρισμός (prune) απομακρυσμένων κλάδων…",
       "copyNames": "Αντιγραφή ονομάτων",
+      "confirmCleanupMergedLocalBranches": "Διαγραφή merged τοπικών κλάδων εκτός από τον τρέχοντα και προστατευμένους (main/master/develop);",
+      "cleanupMergedLocalBranchesDone": "Αφαιρέθηκαν {count} merged τοπικοί κλάδοι.",
       "remoteNamePrompt": "Όνομα remote",
       "localBranchPrompt": "Τοπικός κλάδος πηγής",
       "remoteBranchPrompt": "Όνομα απομακρυσμένου κλάδου",

@@ -459,6 +459,67 @@ pub fn prune_remote(repo: &Repository, remote: Option<&str>) -> Result<(), Strin
     }
 }
 
+pub fn delete_local_tag(repo: &Repository, name: &str) -> Result<(), String> {
+    let tag = name.trim();
+    if tag.is_empty() {
+        return Err("Tag name is empty".to_string());
+    }
+    repo.tag_delete(tag).map_err(|e| e.to_string())
+}
+
+pub fn delete_remote_tag(repo: &Repository, remote: &str, tag: &str) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let r = remote.trim();
+    let t = tag.trim();
+    if r.is_empty() || t.is_empty() {
+        return Err("Remote and tag are required.".to_string());
+    }
+    let spec = format!(":refs/tags/{t}");
+    run_git_in_workdir(wd, &["push", r, spec.as_str()])
+}
+
+pub fn cleanup_merged_local_branches(repo: &Repository) -> Result<Vec<String>, String> {
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let current = head
+        .shorthand()
+        .ok_or_else(|| "Could not determine current branch".to_string())?
+        .to_string();
+    let current_oid = head
+        .target()
+        .ok_or_else(|| "Could not determine current branch tip".to_string())?;
+    let mut removed: Vec<String> = Vec::new();
+    let it = repo
+        .branches(Some(BranchType::Local))
+        .map_err(|e| e.to_string())?;
+    for row in it {
+        let (mut branch, _) = row.map_err(|e| e.to_string())?;
+        let Some(name) = branch.name().map_err(|e| e.to_string())?.map(str::to_string) else {
+            continue;
+        };
+        if name == current {
+            continue;
+        }
+        let low = name.to_lowercase();
+        if low == "main" || low == "master" || low == "develop" || low == "development" {
+            continue;
+        }
+        let Some(branch_oid) = branch.get().target() else {
+            continue;
+        };
+        let is_merged = repo
+            .graph_descendant_of(current_oid, branch_oid)
+            .unwrap_or(false);
+        if is_merged {
+            if branch.delete().is_ok() {
+                removed.push(name);
+            }
+        }
+    }
+    Ok(removed)
+}
+
 /// After writing a new `HEAD` commit from an in-memory merge, sync index + working tree (like `git reset --hard`).
 fn reset_head_to_commit(repo: &Repository, commit_id: Oid) -> Result<(), String> {
     let obj = repo.find_object(commit_id, None).map_err(|e| e.to_string())?;

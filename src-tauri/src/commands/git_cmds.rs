@@ -607,6 +607,24 @@ pub fn git_prune_remote(state: State<AppState>, remote: Option<String>) -> Resul
 }
 
 #[tauri::command]
+pub fn git_delete_local_tag(state: State<AppState>, name: String) -> Result<(), String> {
+    log_git_command(&state, "git tag -d <tag>");
+    with_repo(&state, |repo| git::delete_local_tag(repo, &name))
+}
+
+#[tauri::command]
+pub fn git_delete_remote_tag(state: State<AppState>, remote: String, tag: String) -> Result<(), String> {
+    log_git_command(&state, "git push <remote> :refs/tags/<tag>");
+    with_repo(&state, |repo| git::delete_remote_tag(repo, &remote, &tag))
+}
+
+#[tauri::command]
+pub fn git_cleanup_merged_local_branches(state: State<AppState>) -> Result<Vec<String>, String> {
+    log_git_command(&state, "git branch --merged");
+    with_repo(&state, git::cleanup_merged_local_branches)
+}
+
+#[tauri::command]
 pub fn git_merge_commit(state: State<AppState>, oid: String) -> Result<(), String> {
     log_git_command(&state, "git merge <commit>");
     let pre = with_repo(&state, |repo| repo_head_oid(repo))?;

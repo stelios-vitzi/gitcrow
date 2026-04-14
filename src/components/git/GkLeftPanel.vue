@@ -15,12 +15,15 @@ import {
   createBranchAt,
   createStash,
   createTag,
+  deleteLocalTag,
+  deleteRemoteTag,
   deleteRemoteBranch,
   deleteLocalBranch,
   errorBanner,
   graphCommits,
   hasLocalChanges,
   renameLocalBranch,
+  cleanupMergedLocalBranches,
   stashApply,
   stashDrop,
   stashPop,
@@ -80,6 +83,7 @@ const ctxBranchName = ref<string | null>(null);
 const ctxIsRemote = ref(false);
 const ctxIsHead = ref(false);
 const ctxStashName = ref<string | null>(null);
+const ctxTagName = ref<string | null>(null);
 const ctxSection = ref<"local" | "remote" | "tags" | "stashes" | "submodules" | null>(null);
 
 const localBranchesOpen = ref<boolean | null>(null);
@@ -198,6 +202,7 @@ function openBranchContext(
   isHead: boolean,
 ) {
   ctxStashName.value = null;
+  ctxTagName.value = null;
   ctxSection.value = null;
   ctxBranchName.value = name;
   ctxIsRemote.value = isRemote;
@@ -210,7 +215,18 @@ function openBranchContext(
 function openStashContext(ev: MouseEvent, stashName: string) {
   ctxSection.value = null;
   ctxBranchName.value = null;
+  ctxTagName.value = null;
   ctxStashName.value = stashName;
+  ctxX.value = ev.clientX;
+  ctxY.value = ev.clientY;
+  ctxOpen.value = true;
+}
+
+function openTagContext(ev: MouseEvent, tagName: string) {
+  ctxSection.value = null;
+  ctxBranchName.value = null;
+  ctxStashName.value = null;
+  ctxTagName.value = tagName;
   ctxX.value = ev.clientX;
   ctxY.value = ev.clientY;
   ctxOpen.value = true;
@@ -232,6 +248,7 @@ const ctxItems = computed((): GkMenuItem[] => {
     if (ctxSection.value === "local") {
       return [
         { id: "section-create-branch", label: t("ctx.section.createBranch") },
+        { id: "section-cleanup-merged-local", label: t("ctx.section.cleanupMergedLocalBranches") },
         { id: "section-copy-local", label: t("ctx.section.copyNames") },
       ];
     }
@@ -267,6 +284,13 @@ const ctxItems = computed((): GkMenuItem[] => {
       { id: "stash-show", label: t("ctx.stash.showPatch") },
       { id: "stash-drop", label: t("ctx.stash.drop"), danger: true },
       { id: "stash-copy", label: t("ctx.branch.copyName") },
+    ];
+  }
+  if (ctxTagName.value) {
+    return [
+      { id: "tag-delete-local", label: t("ctx.tag.deleteLocal"), danger: true },
+      { id: "tag-delete-remote", label: t("ctx.tag.deleteRemote"), danger: true },
+      { id: "tag-copy", label: t("ctx.branch.copyName") },
     ];
   }
   const name = ctxBranchName.value;
@@ -323,6 +347,26 @@ async function onCtxSelect(id: string) {
     }
     return;
   }
+  if (ctxTagName.value) {
+    const tagName = ctxTagName.value;
+    errorBanner.value = "";
+    try {
+      if (id === "tag-delete-local") {
+        if (!window.confirm(t("ctx.tag.confirmDeleteLocal", { name: tagName }))) return;
+        await deleteLocalTag(tagName);
+      } else if (id === "tag-delete-remote") {
+        const remote = window.prompt(t("ctx.section.remoteNamePrompt"), "origin");
+        if (remote === null || !remote.trim()) return;
+        if (!window.confirm(t("ctx.tag.confirmDeleteRemote", { name: tagName, remote: remote.trim() }))) return;
+        await deleteRemoteTag(remote.trim(), tagName);
+      } else if (id === "tag-copy") {
+        await navigator.clipboard.writeText(tagName);
+      }
+    } catch (e) {
+      errorBanner.value = String(e);
+    }
+    return;
+  }
   if (ctxSection.value) {
     errorBanner.value = "";
     try {
@@ -332,6 +376,12 @@ async function onCtxSelect(id: string) {
         const oid = graphCommits.value.find((c) => c.is_head)?.id ?? graphCommits.value[0]?.id;
         if (!oid) return;
         await createBranchAt(name, oid, true);
+      } else if (id === "section-cleanup-merged-local") {
+        if (!window.confirm(t("ctx.section.confirmCleanupMergedLocalBranches"))) return;
+        const removed = await cleanupMergedLocalBranches();
+        if (removed.length > 0) {
+          errorBanner.value = t("ctx.section.cleanupMergedLocalBranchesDone", { count: removed.length });
+        }
       } else if (id === "section-fetch") {
         await runRemoteGitOp("fetch");
       } else if (id === "section-create-remote-branch") {
@@ -574,8 +624,14 @@ async function onCtxSelect(id: string) {
           <span class="ml-auto text-[9px] normal-case opacity-80">({{ tags.length }})</span>
         </summary>
         <ul class="space-y-0.5">
-          <li v-for="tg in tags" :key="'t-' + tg" class="rounded px-2 py-1 text-neutral-700 dark:text-neutral-300">
-            {{ tg }}
+          <li v-for="tg in tags" :key="'t-' + tg">
+            <button
+              type="button"
+              class="w-full rounded px-2 py-1 text-left text-neutral-700 hover:bg-zinc-200/80 dark:text-neutral-300 dark:hover:bg-white/5"
+              @contextmenu.prevent.stop="openTagContext($event, tg)"
+            >
+              {{ tg }}
+            </button>
           </li>
           <li v-if="!tags.length" class="px-2 py-2 text-neutral-500">{{ t("git.sectionEmpty") }}</li>
         </ul>
@@ -785,6 +841,7 @@ async function onCtxSelect(id: string) {
         ctxOpen = false;
         ctxSection = null;
         ctxStashName = null;
+        ctxTagName = null;
       "
       @select="onCtxSelect"
     />

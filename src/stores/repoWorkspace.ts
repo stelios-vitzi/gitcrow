@@ -622,6 +622,25 @@ export async function pruneRemote(remote?: string) {
   await refresh();
 }
 
+export async function deleteLocalTag(name: string) {
+  errorBanner.value = "";
+  await invoke("git_delete_local_tag", { name });
+  await refresh();
+}
+
+export async function deleteRemoteTag(remote: string, tag: string) {
+  errorBanner.value = "";
+  await invoke("git_delete_remote_tag", { remote, tag });
+  await refresh();
+}
+
+export async function cleanupMergedLocalBranches(): Promise<string[]> {
+  errorBanner.value = "";
+  const removed = await invoke<string[]>("git_cleanup_merged_local_branches");
+  await refresh();
+  return removed;
+}
+
 export async function mergeCommit(oid: string) {
   errorBanner.value = "";
   await invoke("git_merge_commit", { oid });

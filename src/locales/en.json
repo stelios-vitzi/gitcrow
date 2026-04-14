@@ -408,8 +408,15 @@
       "applyConflict": "Stash apply resulted in conflicts. Resolve conflicts, then continue working or run an abort command in terminal.",
       "popConflict": "Stash pop resulted in conflicts. Resolve conflicts first; the stash entry may be kept for safety."
     },
+    "tag": {
+      "deleteLocal": "Delete local tag",
+      "deleteRemote": "Delete remote tag",
+      "confirmDeleteLocal": "Delete local tag “{name}”?",
+      "confirmDeleteRemote": "Delete remote tag “{name}” from {remote}?"
+    },
     "section": {
       "createBranch": "Create branch…",
+      "cleanupMergedLocalBranches": "Clean up merged local branches…",
       "createRemoteBranch": "Create remote branch…",
       "createTag": "Create tag…",
       "createStash": "Create stash…",
@@ -417,6 +424,8 @@
       "fetch": "Fetch",
       "pruneRemoteBranches": "Prune remote branches…",
       "copyNames": "Copy names",
+      "confirmCleanupMergedLocalBranches": "Delete merged local branches except current and protected branches (main/master/develop)?",
+      "cleanupMergedLocalBranchesDone": "Removed {count} merged local branches.",
       "remoteNamePrompt": "Remote name",
       "localBranchPrompt": "Local source branch",
       "remoteBranchPrompt": "Remote branch name",
