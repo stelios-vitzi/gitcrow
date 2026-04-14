@@ -342,6 +342,18 @@
       "copyName": "Αντιγραφή ονόματος κλάδου",
       "confirmDelete": "Διαγραφή τοπικού κλάδου «{name}»;"
     },
+    "section": {
+      "createBranch": "Δημιουργία κλάδου…",
+      "createTag": "Δημιουργία tag…",
+      "createStash": "Δημιουργία stash…",
+      "addSubmodule": "Προσθήκη submodule…",
+      "fetch": "Fetch",
+      "copyNames": "Αντιγραφή ονομάτων",
+      "tagNamePrompt": "Όνομα νέου tag",
+      "stashMessagePrompt": "Μήνυμα stash (προαιρετικό)",
+      "submoduleUrlPrompt": "URL submodule",
+      "submodulePathPrompt": "Διαδρομή submodule"
+    },
     "commit": {
       "viewPatch": "Προβολή λεπτομερειών commit",
       "copyOid": "Αντιγραφή hash commit",

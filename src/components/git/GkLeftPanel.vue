@@ -6,11 +6,16 @@ import { sanitizeBranchName } from "../../git/branchName";
 import type { GkMenuItem } from "../../types/contextMenu";
 import { leftPanelWorkspace } from "../../stores/shellUi";
 import {
+  addSubmodule,
   branches,
   checkoutLocalBranch,
   checkoutRemoteTrack,
+  createBranchAt,
+  createStash,
+  createTag,
   deleteLocalBranch,
   errorBanner,
+  graphCommits,
   hasLocalChanges,
   renameLocalBranch,
   stashes,
@@ -18,6 +23,7 @@ import {
   submodules,
   tags,
 } from "../../stores/repoWorkspace";
+import { runRemoteGitOp } from "../../stores/remoteSync";
 import GkContextMenu from "./GkContextMenu.vue";
 
 const { t } = useI18n();
@@ -55,6 +61,7 @@ const ctxY = ref(0);
 const ctxBranchName = ref<string | null>(null);
 const ctxIsRemote = ref(false);
 const ctxIsHead = ref(false);
+const ctxSection = ref<"local" | "remote" | "tags" | "stashes" | "submodules" | null>(null);
 
 const localBranchesOpen = ref<boolean | null>(null);
 const remoteBranchesOpen = ref<boolean | null>(null);
@@ -104,6 +111,7 @@ function openBranchContext(
   isRemote: boolean,
   isHead: boolean,
 ) {
+  ctxSection.value = null;
   ctxBranchName.value = name;
   ctxIsRemote.value = isRemote;
   ctxIsHead.value = isHead;
@@ -112,7 +120,48 @@ function openBranchContext(
   ctxOpen.value = true;
 }
 
+function openSectionContext(
+  ev: MouseEvent,
+  section: "local" | "remote" | "tags" | "stashes" | "submodules",
+) {
+  ctxSection.value = section;
+  ctxBranchName.value = null;
+  ctxX.value = ev.clientX;
+  ctxY.value = ev.clientY;
+  ctxOpen.value = true;
+}
+
 const ctxItems = computed((): GkMenuItem[] => {
+  if (ctxSection.value) {
+    if (ctxSection.value === "local") {
+      return [
+        { id: "section-create-branch", label: t("ctx.section.createBranch") },
+        { id: "section-copy-local", label: t("ctx.section.copyNames") },
+      ];
+    }
+    if (ctxSection.value === "remote") {
+      return [
+        { id: "section-fetch", label: t("ctx.section.fetch") },
+        { id: "section-copy-remote", label: t("ctx.section.copyNames") },
+      ];
+    }
+    if (ctxSection.value === "tags") {
+      return [
+        { id: "section-create-tag", label: t("ctx.section.createTag") },
+        { id: "section-copy-tags", label: t("ctx.section.copyNames") },
+      ];
+    }
+    if (ctxSection.value === "stashes") {
+      return [
+        { id: "section-create-stash", label: t("ctx.section.createStash") },
+        { id: "section-copy-stashes", label: t("ctx.section.copyNames") },
+      ];
+    }
+    return [
+      { id: "section-add-submodule", label: t("ctx.section.addSubmodule") },
+      { id: "section-copy-submodules", label: t("ctx.section.copyNames") },
+    ];
+  }
   const name = ctxBranchName.value;
   if (!name) return [];
   if (ctxIsRemote.value) {
@@ -139,6 +188,46 @@ const ctxItems = computed((): GkMenuItem[] => {
 });
 
 async function onCtxSelect(id: string) {
+  if (ctxSection.value) {
+    errorBanner.value = "";
+    try {
+      if (id === "section-create-branch") {
+        const name = window.prompt(t("ctx.branchNamePrompt"), "");
+        if (name === null) return;
+        const oid = graphCommits.value.find((c) => c.is_head)?.id ?? graphCommits.value[0]?.id;
+        if (!oid) return;
+        await createBranchAt(name, oid, true);
+      } else if (id === "section-fetch") {
+        await runRemoteGitOp("fetch");
+      } else if (id === "section-create-tag") {
+        const name = window.prompt(t("ctx.section.tagNamePrompt"), "");
+        if (name === null) return;
+        await createTag(name);
+      } else if (id === "section-create-stash") {
+        const msg = window.prompt(t("ctx.section.stashMessagePrompt"), "") ?? "";
+        await createStash(msg);
+      } else if (id === "section-add-submodule") {
+        const url = window.prompt(t("ctx.section.submoduleUrlPrompt"), "");
+        if (url === null) return;
+        const path = window.prompt(t("ctx.section.submodulePathPrompt"), "");
+        if (path === null) return;
+        await addSubmodule(url, path);
+      } else if (id === "section-copy-local") {
+        await navigator.clipboard.writeText(localBranches.value.map((b) => b.name).join("\n"));
+      } else if (id === "section-copy-remote") {
+        await navigator.clipboard.writeText(remoteBranches.value.map((b) => b.name).join("\n"));
+      } else if (id === "section-copy-tags") {
+        await navigator.clipboard.writeText(tags.value.join("\n"));
+      } else if (id === "section-copy-stashes") {
+        await navigator.clipboard.writeText(stashes.value.join("\n"));
+      } else if (id === "section-copy-submodules") {
+        await navigator.clipboard.writeText(submodules.value.join("\n"));
+      }
+    } catch (e) {
+      errorBanner.value = String(e);
+    }
+    return;
+  }
   const name = ctxBranchName.value;
   if (!name) return;
   errorBanner.value = "";
@@ -225,7 +314,10 @@ async function onCtxSelect(id: string) {
         :open="sectionIsOpen(localBranchesOpen, localBranches.length > 0)"
         @toggle="localBranchesOpen = ($event.currentTarget as HTMLDetailsElement).open"
       >
-        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+        <summary
+          class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5"
+          @contextmenu.prevent.stop="openSectionContext($event, 'local')"
+        >
           <ChevronDown
             v-if="sectionIsOpen(localBranchesOpen, localBranches.length > 0)"
             class="h-3 w-3 shrink-0"
@@ -275,7 +367,10 @@ async function onCtxSelect(id: string) {
         :open="sectionIsOpen(remoteBranchesOpen, remoteBranches.length > 0)"
         @toggle="remoteBranchesOpen = ($event.currentTarget as HTMLDetailsElement).open"
       >
-        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+        <summary
+          class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5"
+          @contextmenu.prevent.stop="openSectionContext($event, 'remote')"
+        >
           <ChevronDown
             v-if="sectionIsOpen(remoteBranchesOpen, remoteBranches.length > 0)"
             class="h-3 w-3 shrink-0"
@@ -316,7 +411,10 @@ async function onCtxSelect(id: string) {
         :open="sectionIsOpen(tagsOpen, tags.length > 0)"
         @toggle="tagsOpen = ($event.currentTarget as HTMLDetailsElement).open"
       >
-        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+        <summary
+          class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5"
+          @contextmenu.prevent.stop="openSectionContext($event, 'tags')"
+        >
           <ChevronDown v-if="sectionIsOpen(tagsOpen, tags.length > 0)" class="h-3 w-3 shrink-0" />
           <ChevronRight v-else class="h-3 w-3 shrink-0" />
           <span>{{ t("gk.tags") }}</span>
@@ -335,7 +433,10 @@ async function onCtxSelect(id: string) {
         :open="sectionIsOpen(stashesOpen, stashes.length > 0)"
         @toggle="stashesOpen = ($event.currentTarget as HTMLDetailsElement).open"
       >
-        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+        <summary
+          class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5"
+          @contextmenu.prevent.stop="openSectionContext($event, 'stashes')"
+        >
           <ChevronDown v-if="sectionIsOpen(stashesOpen, stashes.length > 0)" class="h-3 w-3 shrink-0" />
           <ChevronRight v-else class="h-3 w-3 shrink-0" />
           <span>{{ t("gk.stashes") }}</span>
@@ -354,7 +455,10 @@ async function onCtxSelect(id: string) {
         :open="sectionIsOpen(submodulesOpen, submodules.length > 0)"
         @toggle="submodulesOpen = ($event.currentTarget as HTMLDetailsElement).open"
       >
-        <summary class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5">
+        <summary
+          class="mb-1 flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-500 hover:bg-zinc-200/70 dark:hover:bg-white/5"
+          @contextmenu.prevent.stop="openSectionContext($event, 'submodules')"
+        >
           <ChevronDown
             v-if="sectionIsOpen(submodulesOpen, submodules.length > 0)"
             class="h-3 w-3 shrink-0"
@@ -376,7 +480,10 @@ async function onCtxSelect(id: string) {
       :x="ctxX"
       :y="ctxY"
       :items="ctxItems"
-      @close="ctxOpen = false"
+      @close="
+        ctxOpen = false;
+        ctxSection = null;
+      "
       @select="onCtxSelect"
     />
   </aside>

@@ -342,6 +342,18 @@
       "copyName": "Copy branch name",
       "confirmDelete": "Delete local branch “{name}”?"
     },
+    "section": {
+      "createBranch": "Create branch…",
+      "createTag": "Create tag…",
+      "createStash": "Create stash…",
+      "addSubmodule": "Add submodule…",
+      "fetch": "Fetch",
+      "copyNames": "Copy names",
+      "tagNamePrompt": "New tag name",
+      "stashMessagePrompt": "Stash message (optional)",
+      "submoduleUrlPrompt": "Submodule URL",
+      "submodulePathPrompt": "Submodule path"
+    },
     "commit": {
       "viewPatch": "View commit details",
       "copyOid": "Copy commit hash",

@@ -527,6 +527,29 @@ export async function createBranchAt(name: string, oid: string, checkout: boolea
   }
 }
 
+export async function createTag(name: string) {
+  const clean = name.trim();
+  if (!clean) return;
+  errorBanner.value = "";
+  await invoke("git_create_tag", { name: clean });
+  await refresh();
+}
+
+export async function createStash(message: string) {
+  errorBanner.value = "";
+  await invoke("git_create_stash", { message });
+  await refresh();
+}
+
+export async function addSubmodule(url: string, path: string) {
+  const u = url.trim();
+  const p = path.trim();
+  if (!u || !p) return;
+  errorBanner.value = "";
+  await invoke("git_add_submodule", { url: u, path: p });
+  await refresh();
+}
+
 export async function deleteLocalBranch(name: string) {
   errorBanner.value = "";
   await invoke("git_delete_local_branch", { name });

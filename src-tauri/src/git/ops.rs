@@ -243,6 +243,45 @@ pub fn create_branch_at(
     Ok(())
 }
 
+pub fn create_tag_at_head(repo: &Repository, tag_name: &str) -> Result<(), String> {
+    let name = tag_name.trim();
+    if name.is_empty() {
+        return Err("Tag name is empty".to_string());
+    }
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let commit = head.peel_to_commit().map_err(|e| e.to_string())?;
+    repo.tag_lightweight(name, commit.as_object(), false)
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn create_stash(repo: &Repository, message: &str) -> Result<(), String> {
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    let msg = message.trim();
+    if msg.is_empty() {
+        run_git_in_workdir(wd, &["stash", "push"])
+    } else {
+        run_git_in_workdir(wd, &["stash", "push", "-m", msg])
+    }
+}
+
+pub fn add_submodule(repo: &Repository, url: &str, path: &str) -> Result<(), String> {
+    let u = url.trim();
+    let p = path.trim();
+    if u.is_empty() {
+        return Err("Submodule URL is empty".to_string());
+    }
+    if p.is_empty() {
+        return Err("Submodule path is empty".to_string());
+    }
+    let wd = repo
+        .workdir()
+        .ok_or_else(|| "Bare repository is not supported".to_string())?;
+    run_git_in_workdir(wd, &["submodule", "add", u, p])
+}
+
 pub fn delete_local_branch(repo: &Repository, name: &str) -> Result<(), String> {
     let mut branch = repo
         .find_branch(name.trim(), BranchType::Local)

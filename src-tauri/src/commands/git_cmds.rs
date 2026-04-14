@@ -213,6 +213,21 @@ pub fn git_create_branch_at(
 }
 
 #[tauri::command]
+pub fn git_create_tag(state: State<AppState>, name: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::create_tag_at_head(repo, &name))
+}
+
+#[tauri::command]
+pub fn git_create_stash(state: State<AppState>, message: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::create_stash(repo, &message))
+}
+
+#[tauri::command]
+pub fn git_add_submodule(state: State<AppState>, url: String, path: String) -> Result<(), String> {
+    with_repo(&state, |repo| git::add_submodule(repo, &url, &path))
+}
+
+#[tauri::command]
 pub fn git_delete_local_branch(state: State<AppState>, name: String) -> Result<(), String> {
     with_repo(&state, |repo| git::delete_local_branch(repo, &name))
 }
