@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Pencil, Trash2 } from "lucide-vue-next";
+import { CheckCircle2, Github, Gitlab, Pencil, Server, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useTheme, type ThemePreference } from "../composables/useTheme";
@@ -10,6 +10,7 @@ import {
   activeLocalAccountId,
   addGitAccount,
   addLocalAccount,
+  defaultHostForProvider,
   gitAccounts,
   loadUserProfile,
   localAccounts,
@@ -39,6 +40,20 @@ const gitSaveLoading = ref(false);
 const gitSaveMessage = ref("");
 const gitSaveError = ref("");
 const localAccountEditState = ref<Record<string, boolean>>({});
+const linkedProviders = ["github", "gitlab", "bitbucket", "other"] as const;
+type LinkedProviderKey = (typeof linkedProviders)[number];
+const selectedLinkedProvider = ref<LinkedProviderKey>("github");
+const linkedForm = ref<{ host: string; username: string; email: string }>({
+  host: defaultHostForProvider("github"),
+  username: "",
+  email: "",
+});
+
+function newAccountId(): string {
+  const c = globalThis.crypto as Crypto | undefined;
+  if (c && typeof c.randomUUID === "function") return c.randomUUID();
+  return `acc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 watch(windowPrefsModalOpen, (open) => {
   if (!open) {
@@ -128,6 +143,8 @@ async function loadGitReadOnlyData() {
   void debugUi("prefs.load.start", "loading user profile + accounts");
   try {
     await loadUserProfile();
+    const firstProvider = (gitAccounts.value[0]?.provider as LinkedProviderKey | undefined) ?? "github";
+    onSelectLinkedProvider(firstProvider);
     void debugUi(
       "prefs.load.success",
       `loaded local=${localAccounts.value.length} linked=${gitAccounts.value.length}`,
@@ -159,6 +176,69 @@ function onAddGitAccount() {
   } catch (e) {
     gitSaveError.value = String(e);
     void debugUi("prefs.add-linked.error", String(e), true);
+  }
+}
+
+const verifiedProviders = computed(() => {
+  const out = new Set<string>();
+  for (const acc of gitAccounts.value) {
+    if (acc.provider && acc.host.trim() && acc.username.trim()) out.add(acc.provider);
+  }
+  return out;
+});
+
+function onSelectLinkedProvider(provider: LinkedProviderKey) {
+  selectedLinkedProvider.value = provider;
+  const existing = gitAccounts.value.find((a) => a.provider === provider);
+  if (existing) {
+    linkedForm.value = {
+      host: existing.host ?? "",
+      username: existing.username ?? "",
+      email: existing.email ?? "",
+    };
+    return;
+  }
+  linkedForm.value = {
+    host: defaultHostForProvider(provider),
+    username: "",
+    email: "",
+  };
+}
+
+async function onSaveLinkedProvider() {
+  if (!gitReadLoaded.value || gitReadLoading.value || gitSaveLoading.value) return;
+  const provider = selectedLinkedProvider.value;
+  const host = linkedForm.value.host.trim();
+  const username = linkedForm.value.username.trim();
+  const email = linkedForm.value.email.trim();
+  if (!host || !username) {
+    gitSaveError.value = t("prefs.linkedProviderRequired");
+    return;
+  }
+  gitSaveLoading.value = true;
+  gitSaveMessage.value = "";
+  gitSaveError.value = "";
+  try {
+    const idx = gitAccounts.value.findIndex((a) => a.provider === provider);
+    const next = {
+      id: gitAccounts.value[idx]?.id ?? newAccountId(),
+      provider,
+      host,
+      username,
+      email: email || null,
+    };
+    if (idx >= 0) {
+      gitAccounts.value[idx] = next;
+    } else {
+      gitAccounts.value.push(next);
+    }
+    await persistGitAccounts();
+    await loadCommitIdentityPreview();
+    gitSaveMessage.value = t("windowPrefs.git.accountsSaved");
+  } catch (e) {
+    gitSaveError.value = String(e);
+  } finally {
+    gitSaveLoading.value = false;
   }
 }
 
@@ -579,39 +659,78 @@ function onClose() {
                 <p class="mt-2 text-sm leading-6 text-zinc-600 dark:text-neutral-300">
                   {{ t("prefs.hostedAccountsHint") }}
                 </p>
-                <ul
-                  v-if="gitAccounts.length"
-                  class="mt-3 space-y-1.5 border-t border-zinc-200 pt-3 dark:border-white/10"
-                >
-                  <li
-                    v-for="(acc, idx) in gitAccounts"
-                    :key="acc.id || `acc-${idx}`"
-                    class="font-mono text-[11px] text-zinc-600 dark:text-neutral-400"
-                  >
-                    {{ acc.provider }} · {{ acc.host || "—" }} · @{{ acc.username || "—" }}
-                  </li>
-                </ul>
-                <div class="mt-3 flex flex-wrap gap-2">
+                <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <button
+                    v-for="provider in linkedProviders"
+                    :key="provider"
                     type="button"
-                    class="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:hover:bg-white/10"
-                    :disabled="gitReadLoading || gitSaveLoading"
-                    @click="onAddGitAccount"
+                    class="relative rounded-md border p-2 transition-colors"
+                    :class="
+                      selectedLinkedProvider === provider
+                        ? 'border-violet-400 bg-violet-50 dark:border-violet-400/70 dark:bg-violet-500/10'
+                        : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-white/10 dark:bg-[#10151d] dark:hover:bg-white/10'
+                    "
+                    @click="onSelectLinkedProvider(provider)"
                   >
-                    {{ t("prefs.addAccount") }}
+                    <CheckCircle2
+                      v-if="verifiedProviders.has(provider)"
+                      class="absolute right-1.5 top-1.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
+                    />
+                    <div class="flex items-center justify-center">
+                      <Github v-if="provider === 'github'" class="h-5 w-5" />
+                      <Gitlab v-else-if="provider === 'gitlab'" class="h-5 w-5" />
+                      <span
+                        v-else-if="provider === 'bitbucket'"
+                        class="inline-flex h-5 w-5 items-center justify-center rounded bg-sky-600 text-[10px] font-bold text-white"
+                      >
+                        BB
+                      </span>
+                      <Server v-else class="h-5 w-5" />
+                    </div>
+                    <p class="mt-1 text-[11px] font-medium">
+                      {{ t(`prefs.accountProvider.${provider}`) }}
+                    </p>
                   </button>
-                  <button
-                    type="button"
-                    class="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
-                    :disabled="gitReadLoading || gitSaveLoading"
-                    @click="onSaveGitAccounts"
-                  >
-                    {{
-                      gitSaveLoading
-                        ? t("windowPrefs.git.accountsSaving")
-                        : t("windowPrefs.git.saveAccounts")
-                    }}
-                  </button>
+                </div>
+
+                <div class="mt-4 rounded-md border border-zinc-200 bg-white p-3 dark:border-white/10 dark:bg-[#10151d]">
+                  <p class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-neutral-400">
+                    {{ t(`prefs.accountProvider.${selectedLinkedProvider}`) }}
+                  </p>
+                  <div class="mt-2 grid gap-2 sm:grid-cols-3">
+                    <input
+                      v-model="linkedForm.host"
+                      type="text"
+                      class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                      :placeholder="t('prefs.accountHostPlaceholder')"
+                    />
+                    <input
+                      v-model="linkedForm.username"
+                      type="text"
+                      class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                      :placeholder="t('prefs.accountUsername')"
+                    />
+                    <input
+                      v-model="linkedForm.email"
+                      type="email"
+                      class="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 outline-none ring-zinc-400 transition focus:ring-1 dark:border-white/15 dark:bg-[#10151d] dark:text-neutral-200 dark:ring-neutral-400"
+                      :placeholder="t('prefs.accountEmailPlaceholder')"
+                    />
+                  </div>
+                  <div class="mt-3 flex justify-end">
+                    <button
+                      type="button"
+                      class="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
+                      :disabled="gitReadLoading || gitSaveLoading"
+                      @click="onSaveLinkedProvider"
+                    >
+                      {{
+                        gitSaveLoading
+                          ? t("windowPrefs.git.accountsSaving")
+                          : t("windowPrefs.git.saveAccounts")
+                      }}
+                    </button>
+                  </div>
                 </div>
                 <p v-if="gitSaveError" class="mt-2 text-red-700 dark:text-red-300">{{ gitSaveError }}</p>
                 <p
