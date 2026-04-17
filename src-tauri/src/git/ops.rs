@@ -1091,6 +1091,7 @@ pub fn status_snapshot(repo: &Repository) -> Result<GitStatusSnapshot, String> {
     let branch = head_branch(repo);
     let mut opts = StatusOptions::new();
     opts.include_untracked(true);
+    opts.recurse_untracked_dirs(true);
     opts.include_ignored(false);
     opts.include_unmodified(false);
 
