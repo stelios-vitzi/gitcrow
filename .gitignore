@@ -30,3 +30,9 @@ dist-ssr
 # Test / tooling
 coverage/
 .vitest/
+.nuxt/
+.output/
+.cache/
+src-tauri/gen/
+test-results/
+playwright-report/
