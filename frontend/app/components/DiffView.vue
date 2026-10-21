@@ -1,9 +1,55 @@
 <script setup lang="ts">
 import type { Diff } from '../types/bindings'
+import { languageForPath } from '../utils/language'
 import { diffLines } from '../utils/graph'
-const props = defineProps<{ diff: Diff; split: boolean; canStage: boolean; staged: boolean }>()
+const props = defineProps<{
+  diff: Diff
+  path: string
+  split: boolean
+  canStage: boolean
+  staged: boolean
+}>()
 defineEmits<{ hunk: [index: number] }>()
-const lines = computed(() => diffLines(props.diff.text))
+const tokens = ref<Record<number, string>>({})
+let worker: Worker | undefined
+let sequence = 0
+const parsed = computed(() => diffLines(props.diff.text))
+const lines = computed(() =>
+  parsed.value.map((line, index) => ({ ...line, html: tokens.value[index] })),
+)
+function highlight() {
+  tokens.value = {}
+  const id = ++sequence
+  const before: number[] = [],
+    after: number[] = []
+  parsed.value.forEach((line, index) => {
+    if (line.kind === 'context' || line.kind === 'remove') before.push(index)
+    if (line.kind === 'context' || line.kind === 'add') after.push(index)
+  })
+  if (!worker || props.diff.binary) return
+  worker.onmessage = (event) => {
+    if (id !== sequence || !event.data.lines || ![id * 2, id * 2 + 1].includes(event.data.id))
+      return
+    const indices = event.data.id === id * 2 ? before : after
+    const next = { ...tokens.value }
+    indices.forEach((index, i) => {
+      next[index] = event.data.lines[i] ?? ''
+    })
+    tokens.value = next
+  }
+  for (const [offset, indices] of [before, after].entries())
+    worker.postMessage({
+      id: id * 2 + offset,
+      text: indices.map((i) => parsed.value[i]!.text).join('\n'),
+      lang: languageForPath(props.path),
+    })
+}
+onMounted(() => {
+  worker = new Worker(new URL('../workers/highlight.ts', import.meta.url), { type: 'module' })
+  highlight()
+})
+watch(() => [props.diff.text, props.path], highlight)
+onBeforeUnmount(() => worker?.terminate())
 const groups = computed(() => {
   if (!props.split) return []
   const rows: { left?: (typeof lines.value)[number]; right?: (typeof lines.value)[number] }[] = []
@@ -49,11 +95,15 @@ const groups = computed(() => {
       <div v-for="(row, i) in groups" :key="i" class="split-row">
         <div :class="['diff-line', row.left?.kind]">
           <span class="line-no">{{ row.left?.old }}</span
-          ><code>{{ row.left?.text ?? ' ' }}</code>
+          ><code v-if="row.left?.html" v-html="row.left.html" /><code v-else>{{
+            row.left?.text ?? ' '
+          }}</code>
         </div>
         <div :class="['diff-line', row.right?.kind]">
           <span class="line-no">{{ row.right?.next }}</span
-          ><code>{{ row.right?.text ?? ' ' }}</code>
+          ><code v-if="row.right?.html" v-html="row.right.html" /><code v-else>{{
+            row.right?.text ?? ' '
+          }}</code>
         </div>
       </div>
     </div>
@@ -64,7 +114,7 @@ const groups = computed(() => {
         ><span class="line-mark">{{
           line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' '
         }}</span
-        ><code>{{ line.text || ' ' }}</code>
+        ><code v-if="line.html" v-html="line.html" /><code v-else>{{ line.text || ' ' }}</code>
       </div>
     </div>
   </div>

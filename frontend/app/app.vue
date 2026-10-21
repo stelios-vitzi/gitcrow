@@ -31,6 +31,7 @@ import {
 } from '@lucide/vue'
 import { open as chooseFolder } from '@tauri-apps/plugin-dialog'
 import type { Repository } from './types/bindings'
+import { pathTree } from './utils/tree'
 import { desktop } from './utils/api'
 import TerminalPane from './components/TerminalPane.vue'
 const w = useWorkspace()
@@ -154,6 +155,41 @@ const unstagedFiles = computed(() =>
 const localBranches = computed(() => refs.value.filter((r) => r.kind === 'local'))
 const remoteBranches = computed(() => refs.value.filter((r) => r.kind === 'remote'))
 const tags = computed(() => refs.value.filter((r) => r.kind === 'tag'))
+const branchNodes = (kind: string) =>
+  pathTree(
+    refs.value
+      .filter((r) => r.kind === kind)
+      .map((r) => ({
+        path: r.fullName.replace(
+          kind === 'local'
+            ? /^refs\/heads\//
+            : kind === 'remote'
+              ? /^refs\/remotes\//
+              : /^refs\/tags\//,
+          '',
+        ),
+        key: r.fullName,
+        current: r.current,
+      })),
+  )
+const localTree = computed(() => branchNodes('local'))
+const remoteTree = computed(() => branchNodes('remote'))
+const tagTree = computed(() => branchNodes('tag'))
+const fileTree = computed(() => pathTree(files.value.map((path) => ({ path, key: path }))))
+function selectRef(key: string) {
+  if (key.startsWith('refs/heads/')) void switchBranch(key.slice('refs/heads/'.length))
+  else if (key.startsWith('refs/remotes/')) branchDialog('track', key.slice('refs/remotes/'.length))
+  else {
+    const ref = refs.value.find((r) => r.fullName === key)
+    const commit = commits.value.find((c) => c.oid === ref?.oid)
+    if (commit) void w.select(commit)
+  }
+}
+function commitTab(snapshot: boolean) {
+  if (treeMode.value === snapshot) return
+  sourceMode.value = snapshot
+  treeMode.value = snapshot
+}
 const canWrite = computed(
   () => !!repository.value?.trusted && !repository.value?.bare && !busy.value,
 )
@@ -196,7 +232,7 @@ watch(sourceMode, () => {
   if (selectedPath.value) void w.loadFile(selectedPath.value, staged.value)
 })
 watch(treeMode, () => {
-  void w.details()
+  if (mode.value === 'history' && selected.value) void w.details()
 })
 async function openRepository() {
   if (!desktop() || busy.value) return
@@ -233,11 +269,20 @@ async function clone() {
   }
 }
 async function stage(paths: string[], unstage = false) {
-  if (repository.value)
+  if (repository.value && canWrite.value)
     await w.run(unstage ? 'Unstage files' : 'Stage files', {
       op: 'stage',
       repo: repository.value.id,
-      paths,
+      paths: [
+        ...new Set(
+          paths.flatMap((path) => {
+            if (!unstage && status.value.files.some((f) => f.oldPath === path && f.index === 'R'))
+              return []
+            const file = status.value.files.find((f) => f.path === path)
+            return file?.oldPath && (unstage || file.index !== 'R') ? [file.oldPath, path] : [path]
+          }),
+        ),
+      ],
       unstage,
     })
 }
@@ -487,11 +532,6 @@ onBeforeUnmount(() => {
         <X :size="14" />
       </button>
     </div>
-    <div v-if="busy" class="operation-banner" role="status">
-      <LoaderCircle class="spin" :size="15" /><strong>{{ busy }}</strong
-      ><span class="truncate">{{ progress || 'Working…' }}</span
-      ><button class="subtle small" @click="w.cancel">Cancel</button>
-    </div>
 
     <main v-if="!repository" class="welcome">
       <div class="welcome-content">
@@ -638,18 +678,12 @@ onBeforeUnmount(() => {
                 <Plus :size="14" />
               </button>
             </header>
-            <button
-              v-for="branch in localBranches"
-              :key="branch.fullName"
-              :class="['branch-item', { current: branch.current }]"
+            <RepositoryTree
+              :nodes="localTree"
+              kind="local"
               :disabled="!canWrite"
-              :title="branch.name"
-              @click="switchBranch(branch.name)"
-              :data-branch="branch.fullName"
-            >
-              <GitBranch :size="14" /><span class="truncate">{{ branch.name }}</span
-              ><Check v-if="branch.current" :size="13" />
-            </button>
+              @select="selectRef"
+            />
             <p v-if="!localBranches.length" class="sidebar-empty">No branches yet</p>
           </section>
           <section class="sidebar-section">
@@ -658,17 +692,12 @@ onBeforeUnmount(() => {
                 >Remotes <small>{{ remoteBranches.length }}</small></span
               >
             </header>
-            <button
-              v-for="branch in remoteBranches"
-              :key="branch.fullName"
-              class="branch-item remote"
-              :data-branch="branch.fullName"
-              :title="branch.name"
+            <RepositoryTree
+              :nodes="remoteTree"
+              kind="remote"
               :disabled="!canWrite"
-              @click="branchDialog('track', branch.name)"
-            >
-              <GitFork :size="14" /><span class="truncate">{{ branch.name }}</span>
-            </button>
+              @select="selectRef"
+            />
             <p v-if="!remoteBranches.length" class="sidebar-empty">No remote branches</p>
           </section>
           <section class="sidebar-section">
@@ -677,14 +706,7 @@ onBeforeUnmount(() => {
                 >Tags <small>{{ tags.length }}</small></span
               >
             </header>
-            <div
-              v-for="tag in tags"
-              :key="tag.fullName"
-              class="branch-item"
-              :data-branch="tag.fullName"
-            >
-              <Tag :size="14" /><span class="truncate">{{ tag.name }}</span>
-            </div>
+            <RepositoryTree :nodes="tagTree" kind="tag" @select="selectRef" />
             <p v-if="!tags.length" class="sidebar-empty">No tags</p>
           </section>
           <div class="sidebar-bottom">
@@ -793,6 +815,7 @@ onBeforeUnmount(() => {
                     <button
                       :title="file.oldPath ? `${file.oldPath} → ${file.path}` : file.path"
                       @click="w.loadFile(file.path, group.cached)"
+                      @dblclick="canWrite && !file.conflict && stage([file.path], group.cached)"
                     >
                       <span
                         :class="['file-status', { conflict: file.conflict }]"
@@ -861,29 +884,37 @@ onBeforeUnmount(() => {
                   message.split('\n').slice(1).join('\n').trim()
                 }}</pre>
               </header>
+              <div class="commit-tabs" role="tablist" aria-label="Commit files">
+                <button
+                  role="tab"
+                  :aria-selected="!treeMode"
+                  :class="{ active: !treeMode }"
+                  @click="commitTab(false)"
+                >
+                  Changes
+                </button>
+                <button
+                  role="tab"
+                  :aria-selected="treeMode"
+                  :class="{ active: treeMode }"
+                  @click="commitTab(true)"
+                >
+                  Snapshot
+                </button>
+              </div>
               <div class="file-group-header">
                 <span
                   >{{ treeMode ? 'Repository files' : 'Changed files' }}
                   <small>{{ files.length }}</small></span
-                ><button
-                  class="icon-button"
-                  :aria-label="treeMode ? 'Show changed files' : 'Show full file tree'"
-                  @click="treeMode = !treeMode"
                 >
-                  <FolderOpen :size="14" />
-                </button>
               </div>
               <div class="commit-files">
-                <button
-                  v-for="path in files"
-                  :key="path"
-                  :class="['tree-file', { active: selectedPath === path }]"
-                  :data-file-path="path"
-                  :title="path"
-                  @click="w.loadFile(path, false)"
-                >
-                  <FileCode2 :size="14" /><span class="truncate">{{ path }}</span>
-                </button>
+                <RepositoryTree
+                  :nodes="fileTree"
+                  kind="file"
+                  :selected="selectedPath"
+                  @select="w.loadFile($event, false)"
+                />
                 <p v-if="!files.length" class="file-empty">
                   No file changes against the first parent.
                 </p>
@@ -919,7 +950,6 @@ onBeforeUnmount(() => {
                 </button>
               </header>
               <div class="code-content" :aria-busy="detailLoading">
-                <div v-if="detailLoading" class="loading-line" />
                 <SourceView
                   v-if="sourceMode && source"
                   :text="source.text"
@@ -928,6 +958,7 @@ onBeforeUnmount(() => {
                 /><DiffView
                   v-else-if="!sourceMode && diff"
                   :diff="diff"
+                  :path="selectedPath"
                   :split="preferences.diffLayout === 'split'"
                   :can-stage="mode === 'changes' && canWrite"
                   :staged="staged"
@@ -992,20 +1023,45 @@ onBeforeUnmount(() => {
           </section>
         </section>
       </div>
-      <footer class="statusbar">
-        <span
-          ><Circle :size="7" fill="currentColor" />{{
-            repository.trusted ? 'Trusted repository' : 'Inspection mode'
-          }}</span
-        ><span v-if="status.upstream"
-          >{{ status.upstream }}
-          <span class="muted">↑ {{ status.ahead }} ↓ {{ status.behind }}</span></span
-        ><span class="toolbar-spacer" /><span>{{ gitVersion }}</span
-        ><button :disabled="loading" @click="w.guard(() => w.refresh())">
-          {{ loading ? 'Refreshing…' : 'Up to date' }}
-        </button>
-      </footer>
     </template>
+
+    <footer v-if="repository || busy" class="statusbar">
+      <span v-if="repository" class="repository-status"
+        ><Circle :size="7" fill="currentColor" />{{
+          repository.trusted ? 'Trusted repository' : 'Inspection mode'
+        }}</span
+      >
+      <span v-if="status.upstream && repository" class="upstream-status"
+        >{{ status.upstream
+        }}<span class="muted">? {{ status.ahead }} ? {{ status.behind }}</span></span
+      >
+      <span class="toolbar-spacer" />
+      <span class="git-version">{{ gitVersion }}</span>
+      <div class="processing-status" role="status" aria-live="polite" :title="progress || busy">
+        <LoaderCircle v-if="busy || loading || detailLoading" class="spin" :size="12" />
+        <span class="truncate">{{
+          busy
+            ? progress
+              ? busy + ': ' + progress
+              : busy + '?'
+            : detailLoading
+              ? 'Reading file?'
+              : loading
+                ? 'Refreshing?'
+                : 'Up to date'
+        }}</span>
+      </div>
+      <button v-if="busy" @click="w.cancel">Cancel</button>
+      <button
+        v-else-if="repository"
+        class="icon-button"
+        :disabled="loading"
+        aria-label="Refresh repository"
+        @click="w.guard(() => w.refresh())"
+      >
+        <RefreshCw :size="12" />
+      </button>
+    </footer>
 
     <AppModal v-if="modal === 'clone'" title="Clone a repository" @close="modal = ''"
       ><form class="modal-form" @submit.prevent="clone">

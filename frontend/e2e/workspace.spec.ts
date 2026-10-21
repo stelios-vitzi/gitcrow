@@ -6,6 +6,7 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
       let callbackId = 0
       const events = new Map<string, number>()
       const requests: unknown[] = []
+      const fixture = { holdStages: false, releaseStage: () => {}, diffText: '' }
       let staged = false
       let clean = false
       const repo = {
@@ -79,6 +80,21 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
           case 'refs':
             return {
               refs: [
+                ...[
+                  'feature/login',
+                  'feature/ui/panel',
+                  'bug/staging',
+                  'hotfix/crash',
+                  'release/1.0',
+                  'origin/feature/login',
+                ].map((name) => ({
+                  name,
+                  fullName: (name.startsWith('origin/') ? 'refs/remotes/' : 'refs/heads/') + name,
+                  kind: name.startsWith('origin/') ? 'remote' : 'local',
+                  current: false,
+                  upstream: '',
+                  oid: 'a'.repeat(40),
+                })),
                 {
                   name: 'main',
                   fullName: 'refs/heads/main',
@@ -93,11 +109,11 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
           case 'commitDetails':
             return { message: commit.subject, files: ['app.ts'] }
           case 'tree':
-            return ['app.ts', 'README.md']
+            return ['app.ts', 'README.md', 'src/components/Panel.vue']
           case 'diff':
             return {
-              text,
-              fingerprint: 'fixture-fingerprint',
+              text: fixture.diffText || text,
+              fingerprint: fixture.diffText || 'fixture-fingerprint',
               partial: true,
               binary: false,
               hunks: [{ index: 0, header: '@@ -1 +1 @@', text: '@@ -1 +1 @@\n-before\n+after\n' }],
@@ -123,6 +139,7 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
       Object.assign(window, {
         isTauri: true,
         __requests: requests,
+        __fixture: fixture,
         __TAURI_INTERNALS__: {
           transformCallback: (callback: (payload: unknown) => void) => {
             const id = ++callbackId
@@ -136,8 +153,19 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
               return 1
             }
             if (cmd === 'plugin:event|unlisten') return
-            if (cmd === 'rpc')
-              return structuredClone(respond(args.request as Record<string, unknown>))
+            if (cmd === 'rpc') {
+              const request = args.request as Record<string, unknown>
+              if (request.op === 'stage' && fixture.holdStages)
+                await new Promise<void>((resolve) => {
+                  fixture.releaseStage = resolve
+                })
+              if (fail && ['stage', 'stageHunk'].includes(String(request.op)))
+                throw {
+                  code: 'locked',
+                  message: 'Fixture index.lock is held by another Git process.',
+                }
+              return structuredClone(respond(request))
+            }
             if (cmd === 'begin') {
               const result = fail ? null : respond(args.request as Record<string, unknown>)
               const id = 'operation-' + callbackId++
@@ -397,4 +425,186 @@ test('failed operations preserve the draft and show actionable errors', async ({
   await expect(page.getByLabel('Commit message', { exact: true })).toHaveValue('Keep this draft')
   await page.getByRole('button', { name: 'Dismiss error' }).click()
   await expect(page.getByRole('alert')).not.toBeVisible()
+})
+
+for (const action of ['all', 'individual', 'double-click']) {
+  test('stage and unstage via ' + action, async ({ page }) => {
+    await mockDesktop(page)
+    await page.getByRole('button', { name: /Local changes/ }).click()
+    const unstaged = page.locator('.file-row[data-cached="false"]')
+    const staged = page.locator('.file-row[data-cached="true"]')
+    if (action === 'all') await page.getByRole('button', { name: 'Stage all', exact: true }).click()
+    else if (action === 'individual')
+      await page.getByRole('button', { name: 'Stage app.ts', exact: true }).click()
+    else await unstaged.getByRole('button').first().dblclick()
+    await expect(staged).toHaveClass(/active/)
+    await expect(unstaged).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Unstage hunk 1' })).toBeVisible()
+    if (action === 'all')
+      await page.getByRole('button', { name: 'Unstage all', exact: true }).click()
+    else if (action === 'individual')
+      await page.getByRole('button', { name: 'Unstage app.ts', exact: true }).click()
+    else await staged.getByRole('button').first().dblclick()
+    await expect(unstaged).toHaveClass(/active/)
+    await expect(staged).toHaveCount(0)
+    const requests = await page.evaluate(() =>
+      (window as unknown as { __requests: { op: string }[] }).__requests.filter(
+        (r) => r.op === 'stage',
+      ),
+    )
+    expect(requests).toEqual([
+      expect.objectContaining({ paths: ['app.ts'], unstage: false }),
+      expect.objectContaining({ paths: ['app.ts'], unstage: true }),
+    ])
+  })
+}
+
+test('commit tabs show snapshot folders and syntax colors in source and both diff layouts', async ({
+  page,
+}) => {
+  await mockDesktop(page)
+  await page.getByRole('option').first().click()
+  await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await expect(page.locator('.diff-line.add code span[style]')).toBeVisible()
+  await page.getByRole('button', { name: 'Side-by-side diff', exact: true }).click()
+  await expect(page.locator('.split-diff .diff-line.add code span[style]')).toBeVisible()
+  await page.getByRole('tab', { name: 'Snapshot', exact: true }).click()
+  await expect(page.locator('.source-view .shiki')).toBeVisible()
+  const file = page.locator('[data-file-path="src/components/Panel.vue"]')
+  await expect(file).toBeVisible()
+  await file.click()
+  await expect(page.locator('.code-toolbar')).toContainText('src/components/Panel.vue')
+  await expect(page.locator('.source-view .shiki')).toBeVisible()
+  const requests = await page.evaluate(
+    () => (window as unknown as { __requests: unknown[] }).__requests,
+  )
+  expect(requests).toContainEqual(
+    expect.objectContaining({
+      op: 'source',
+      oid: 'a'.repeat(40),
+      path: 'src/components/Panel.vue',
+    }),
+  )
+  await page.screenshot({ path: 'test-results/commit-snapshot.png' })
+  await page.getByRole('tab', { name: 'Changes', exact: true }).click()
+  await expect(file).toHaveCount(0)
+  await expect(page.locator('.diff-view')).toBeVisible()
+  await page.screenshot({ path: 'test-results/commit-tabs.png' })
+})
+
+test('branch namespaces expand and collapse and preserve full branch actions', async ({ page }) => {
+  await mockDesktop(page)
+  const feature = page
+    .locator('.sidebar-section')
+    .filter({ has: page.locator('[data-branch="refs/heads/main"]') })
+    .locator('details')
+    .filter({ has: page.locator('[data-branch="refs/heads/feature/login"]') })
+  await expect(feature.locator('summary').first()).toContainText('feature/')
+  await feature.locator('summary').first().click()
+  await expect(page.locator('[data-branch="refs/heads/feature/login"]')).not.toBeVisible()
+  await feature.locator('summary').first().click()
+  await page.locator('[data-branch="refs/heads/feature/login"]').click()
+  await expect
+    .poll(async () =>
+      page.evaluate(() =>
+        (window as unknown as { __requests: { op: string }[] }).__requests.filter(
+          (r) => r.op === 'branch',
+        ),
+      ),
+    )
+    .toContainEqual(expect.objectContaining({ action: 'switch', name: 'feature/login' }))
+  await expect(page.locator('[data-branch="refs/heads/bug/staging"]')).toBeVisible()
+  await expect(page.locator('[data-branch="refs/heads/hotfix/crash"]')).toBeVisible()
+  await expect(page.locator('[data-branch="refs/heads/release/1.0"]')).toBeVisible()
+  await page.locator('[data-branch="refs/remotes/origin/feature/login"]').click()
+  await expect(page.getByRole('dialog').getByRole('textbox').first()).toHaveValue('feature/login')
+  await expect(page.getByRole('dialog').getByRole('combobox').last()).toHaveValue(
+    'origin/feature/login',
+  )
+})
+
+test('processing stays in the bottom strip without moving repository actions', async ({ page }) => {
+  await mockDesktop(page)
+  await page.getByRole('button', { name: /Local changes/ }).click()
+  await page.evaluate(() => {
+    ;(window as unknown as { __fixture: { holdStages: boolean } }).__fixture.holdStages = true
+  })
+  const toolbar = await page.getByRole('navigation', { name: 'Repository actions' }).boundingBox()
+  await page.getByRole('button', { name: 'Stage all', exact: true }).click()
+  await expect(page.locator('.statusbar [role="status"]')).toContainText('Stage files')
+  await expect(
+    page.locator('.statusbar').getByRole('button', { name: 'Cancel', exact: true }),
+  ).toBeVisible()
+  await expect(page.locator('.operation-banner')).toHaveCount(0)
+  expect(await page.getByRole('navigation', { name: 'Repository actions' }).boundingBox()).toEqual(
+    toolbar,
+  )
+  await page.evaluate(() => {
+    ;(window as unknown as { __fixture: { releaseStage: () => void } }).__fixture.releaseStage()
+  })
+  await expect(page.locator('.file-row[data-cached="true"]')).toBeVisible()
+  await expect(page.locator('.statusbar [role="status"]')).toContainText('Up to date')
+})
+
+test('background polls keep the code mounted and preserve scroll while detecting edits', async ({
+  page,
+}) => {
+  await page.clock.install()
+  await mockDesktop(page)
+  await page.getByRole('button', { name: /Local changes/ }).click()
+  await expect(page.locator('.diff-line.add code span')).toBeVisible()
+  await page.evaluate(() => {
+    Object.assign(window, { __originalDiff: document.querySelector('.diff-view') })
+    const content = document.querySelector('.code-content')!
+    content.scrollLeft = 40
+  })
+  const count = await page.evaluate(
+    () =>
+      (window as unknown as { __requests: { op: string }[] }).__requests.filter(
+        (r) => r.op === 'diff',
+      ).length,
+  )
+  await page.clock.runFor(4500)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __requests: { op: string }[] }).__requests.filter(
+            (r) => r.op === 'diff',
+          ).length,
+      ),
+    )
+    .toBeGreaterThan(count)
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __originalDiff: Element }).__originalDiff ===
+        document.querySelector('.diff-view'),
+    ),
+  ).toBe(true)
+  await expect(page.locator('.code-content .loading-line')).toHaveCount(0)
+  await page.evaluate(() => {
+    ;(window as unknown as { __fixture: { diffText: string } }).__fixture.diffText =
+      'diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -1 +1 @@\n-before\n+updated outside the app\n'
+  })
+  await page.clock.runFor(4500)
+  await expect(page.locator('.diff-view')).toContainText('updated outside the app')
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __originalDiff: Element }).__originalDiff ===
+        document.querySelector('.diff-view'),
+    ),
+  ).toBe(true)
+})
+
+test('source and diff code use the smaller shared font size', async ({ page }) => {
+  await mockDesktop(page)
+  await page.getByRole('option').first().click()
+  await expect(page.locator('.diff-line.add code')).toHaveCSS('font-size', '11px')
+  await page.getByRole('button', { name: 'Source', exact: true }).click()
+  await expect(page.locator('.source-view pre')).toHaveCSS('font-size', '11px')
 })

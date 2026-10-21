@@ -48,7 +48,10 @@ onMounted(async () => {
   terminal = new Terminal({
     cursorBlink: true,
     fontFamily: '"IBM Plex Mono", monospace',
-    fontSize: 12,
+    fontSize:
+      Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--code-font-size'),
+      ) || 11,
     scrollback: 3000,
     allowProposedApi: false,
     theme: terminalTheme(),

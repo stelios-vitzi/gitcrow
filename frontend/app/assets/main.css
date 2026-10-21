@@ -20,6 +20,7 @@
   --info-bg: #293344;
   --accent-ink: #211a38;
   --font-size: 13px;
+  --code-font-size: 11px;
   --sidebar: 224px;
   --detail-height: 380px;
   font-family: 'IBM Plex Sans', sans-serif;
@@ -398,7 +399,6 @@ small {
 }
 .error-banner,
 .trust-banner,
-.operation-banner,
 .conflict-banner {
   display: flex;
   align-items: center;
@@ -429,13 +429,6 @@ small {
   color: var(--amber);
 }
 .trust-banner > span {
-  flex: 1;
-}
-.operation-banner {
-  background: var(--add-bg);
-  color: var(--green);
-}
-.operation-banner > span {
   flex: 1;
 }
 .conflict-banner {
@@ -912,8 +905,8 @@ small {
 }
 .source-view pre {
   background: transparent !important;
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: var(--code-font-size);
+  line-height: 1.65;
   tab-size: 4;
   padding: 18px 22px;
   min-width: max-content;
@@ -931,20 +924,20 @@ small {
 }
 .diff-view {
   min-width: max-content;
-  font-size: 12px;
+  font-size: var(--code-font-size);
   padding: 10px 0 24px;
 }
 .diff-line {
   display: flex;
   align-items: baseline;
-  min-height: 24px;
-  line-height: 24px;
+  min-height: 21px;
+  line-height: 21px;
   white-space: pre;
   tab-size: 4;
   padding-right: 24px;
 }
 .diff-line code {
-  font-size: 12px;
+  font-size: var(--code-font-size);
 }
 .diff-line.add {
   background: var(--add-bg);
@@ -1002,21 +995,6 @@ small {
 }
 .split-row > .diff-line:first-child {
   box-shadow: inset -2px 0 var(--border);
-}
-.loading-line {
-  height: 2px;
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  background: linear-gradient(90deg, transparent, var(--teal), transparent);
-  animation: loading 1s ease-in-out infinite;
-  z-index: 2;
-}
-@keyframes loading {
-  50% {
-    opacity: 0.2;
-  }
 }
 .change-list {
   width: clamp(280px, 29%, 360px);
@@ -1162,7 +1140,7 @@ small {
 }
 .operation-log {
   white-space: pre-wrap;
-  font-size: 11px;
+  font-size: var(--code-font-size);
   line-height: 1.7;
   color: var(--muted);
   padding: 14px 18px;
@@ -1794,8 +1772,8 @@ textarea:disabled {
     gap: 10px;
     padding: 0 12px;
   }
-  .statusbar > span:nth-child(2),
-  .statusbar > span:nth-last-child(2) {
+  .statusbar > .upstream-status,
+  .statusbar > .git-version {
     display: none;
   }
   .welcome {
@@ -1822,4 +1800,63 @@ textarea:disabled {
     animation: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+.repository-folder > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 31px;
+  padding: 6px 14px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+.repository-folder > summary::-webkit-details-marker {
+  display: none;
+}
+.repository-folder[open] > summary > .folder-chevron {
+  transform: rotate(90deg);
+}
+.repository-folder svg {
+  flex-shrink: 0;
+}
+.repository-folder > summary:hover {
+  background: var(--selection);
+}
+.commit-tabs {
+  display: flex;
+  border-block: 1px solid var(--border);
+}
+.commit-tabs button {
+  flex: 1;
+  border-radius: 0;
+  padding: 9px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  border-bottom: 2px solid transparent;
+}
+.commit-tabs button.active {
+  color: var(--text);
+  border-bottom-color: var(--blue);
+  background: var(--chrome);
+}
+
+.processing-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: min(48vw, 560px);
+}
+.processing-status > svg {
+  flex-shrink: 0;
+  color: var(--teal);
+}
+.statusbar > .repository-status {
+  flex-shrink: 0;
+}
+.statusbar > .toolbar-spacer {
+  min-width: 0;
 }

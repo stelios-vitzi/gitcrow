@@ -67,6 +67,7 @@ export function useWorkspace() {
   let refreshController: AbortController | undefined
   let detailController: AbortController | undefined
   let fileController: AbortController | undefined
+  let mutationController: AbortController | undefined
   function abortReads() {
     refreshController?.abort()
     detailController?.abort()
@@ -132,6 +133,13 @@ export function useWorkspace() {
     progress.value = ''
     error.value = null
     try {
+      if (request.op === 'stage' || request.op === 'stageHunk') {
+        mutationController = new AbortController()
+        const result = await rpc(request, mutationController.signal)
+        log.value = [...log.value.slice(-199), label + ' completed']
+        await refresh()
+        return result as T
+      }
       const id = await invoke<string>('begin', { request })
       operationId.value = id
       const result = await new Promise<unknown>((resolve, reject) => {
@@ -150,12 +158,14 @@ export function useWorkspace() {
       await refresh(false)
       return undefined
     } finally {
+      mutationController = undefined
       busy.value = ''
       operationId.value = ''
       progress.value = ''
     }
   }
   async function cancel() {
+    mutationController?.abort()
     if (operationId.value) await invoke('cancel', { id: operationId.value })
   }
   async function answerCredential(value: string | null) {
@@ -272,8 +282,20 @@ export function useWorkspace() {
         commits.value = history
         hasMore.value = history.length === 100
       }
-      if (selectedPath.value && (includeHistory || mode.value === 'changes'))
+      if (selectedPath.value && (includeHistory || mode.value === 'changes')) {
+        if (mode.value === 'changes') {
+          const file = s.files.find((f) => f.path === selectedPath.value)
+          if (!file) {
+            selectedPath.value = ''
+            diff.value = null
+            source.value = null
+            return
+          }
+          if (staged.value && ['.', '?'].includes(file.index)) staged.value = false
+          else if (!staged.value && file.worktree === '.') staged.value = true
+        }
         await loadFile(selectedPath.value, staged.value, true)
+      }
     } finally {
       if (ticket === epoch) loading.value = false
     }
@@ -309,6 +331,7 @@ export function useWorkspace() {
     selected.value = commit
     mode.value = 'history'
     treeMode.value = false
+    sourceMode.value = false
     selectedPath.value = ''
     diff.value = null
     source.value = null
@@ -318,6 +341,7 @@ export function useWorkspace() {
     const repo = repository.value
     const commit = selected.value
     if (!repo || !commit) return
+    const snapshot = treeMode.value
     const ticket = ++detailEpoch
     detailController?.abort()
     detailController = new AbortController()
@@ -325,13 +349,17 @@ export function useWorkspace() {
     detailLoading.value = true
     await guard(async () => {
       const result = await rpc({ op: 'commitDetails', repo: repo.id, oid: commit.oid }, signal)
-      const paths = treeMode.value
+      const paths = snapshot
         ? await rpc({ op: 'tree', repo: repo.id, oid: commit.oid }, signal)
         : result.files
       if (ticket !== detailEpoch || activeId.value !== repo.id) return
       message.value = result.message
       files.value = paths
-      if (paths[0]) await loadFile(paths[0], false)
+      const path = paths.includes(selectedPath.value) ? selectedPath.value : paths[0]
+      selectedPath.value = ''
+      diff.value = null
+      source.value = null
+      if (path) await loadFile(path, false)
     })
     if (ticket === detailEpoch) detailLoading.value = false
   }
@@ -368,16 +396,30 @@ export function useWorkspace() {
     const signal = fileController.signal
     const ticket = ++fileEpoch
     selectedPath.value = path
+    if (!quiet) {
+      diff.value = null
+      source.value = null
+    }
     staged.value = cached
-    detailLoading.value = true
+    if (!quiet) detailLoading.value = true
     await guard(async () => {
       const oid = mode.value === 'history' ? (selected.value?.oid ?? null) : null
       if (sourceMode.value) {
         const value = await rpc({ op: 'source', repo: repo.id, path, oid: oid ?? '' }, signal)
-        if (ticket === fileEpoch && activeId.value === repo.id) source.value = value
+        if (
+          ticket === fileEpoch &&
+          activeId.value === repo.id &&
+          (source.value?.text !== value.text || source.value?.binary !== value.binary)
+        )
+          source.value = value
       } else {
         const value = await rpc({ op: 'diff', repo: repo.id, path, staged: cached, oid }, signal)
-        if (ticket === fileEpoch && activeId.value === repo.id) diff.value = value
+        if (
+          ticket === fileEpoch &&
+          activeId.value === repo.id &&
+          diff.value?.fingerprint !== value.fingerprint
+        )
+          diff.value = value
       }
     }, !quiet)
     if (ticket === fileEpoch) detailLoading.value = false
