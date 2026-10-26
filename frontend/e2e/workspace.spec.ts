@@ -1,7 +1,13 @@
 import { test, expect, type Page } from '@playwright/test'
-async function mockDesktop(page: Page, trusted = true, conflict = false, fail = false) {
+async function mockDesktop(
+  page: Page,
+  trusted = true,
+  conflict = false,
+  fail = false,
+  gitWarning = false,
+) {
   await page.addInitScript(
-    ({ trusted, conflict, fail }) => {
+    ({ trusted, conflict, fail, gitWarning }) => {
       const handlers = new Map<number, (payload: unknown) => void>()
       let callbackId = 0
       const events = new Map<string, number>()
@@ -37,6 +43,8 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
         windowWidth: 1440,
         windowHeight: 940,
         windowMaximized: false,
+        hiddenWarnings: [],
+        ...JSON.parse(localStorage.getItem('fixture-preferences') ?? '{}'),
       }
       const text =
         'diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -1 +1 @@\n-before\n+after\n'
@@ -48,7 +56,9 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
               preferences,
               recent: ['/fixtures/sea-glass'],
               gitVersion: 'git version 2.53.0',
-              gitWarning: null,
+              gitWarning: gitWarning
+                ? 'Your Git version is below the recommended patch version.'
+                : null,
               gitError: null,
             }
           case 'open':
@@ -124,7 +134,9 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
             repo.trusted = Boolean(r.trusted)
             return repo
           case 'savePreferences':
-            return r.preferences
+            Object.assign(preferences, r.preferences)
+            localStorage.setItem('fixture-preferences', JSON.stringify(preferences))
+            return preferences
           case 'stage':
           case 'stageHunk':
             staged = !Boolean(r.unstage ?? r.staged)
@@ -164,7 +176,7 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
                   code: 'locked',
                   message: 'Fixture index.lock is held by another Git process.',
                 }
-              return structuredClone(respond(request))
+              return JSON.parse(JSON.stringify(respond(request)))
             }
             if (cmd === 'begin') {
               const result = fail ? null : respond(args.request as Record<string, unknown>)
@@ -196,7 +208,7 @@ async function mockDesktop(page: Page, trusted = true, conflict = false, fail = 
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
       })
     },
-    { trusted, conflict, fail },
+    { trusted, conflict, fail, gitWarning },
   )
   await page.goto('/')
   await page.getByRole('button', { name: /sea-glass/ }).click()
@@ -243,7 +255,9 @@ test('history, exact source, diff layout and staging use typed IPC', async ({ pa
 test('untrusted repositories keep writes disabled until explicit trust', async ({ page }) => {
   await mockDesktop(page, false)
   await expect(page.getByRole('button', { name: 'Fetch', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
   await page.getByRole('button', { name: 'Trust repository', exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Fetch', exact: true })).toBeEnabled()
 })
 test('narrow desktop keeps the file viewer and commit form accessible', async ({ page }) => {
@@ -412,7 +426,9 @@ test('staged commits send subject/body and clear their draft only after success'
 })
 test('conflicts show recovery guidance and prevent an ordinary commit', async ({ page }) => {
   await mockDesktop(page, true, true)
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
   await expect(page.getByText(/Merge in progress\. Resolve conflicts/)).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: /Local changes/ }).click()
   await expect(page.getByRole('button', { name: /Commit to main/ })).toBeDisabled()
 })
@@ -607,4 +623,198 @@ test('source and diff code use the smaller shared font size', async ({ page }) =
   await expect(page.locator('.diff-line.add code')).toHaveCSS('font-size', '11px')
   await page.getByRole('button', { name: 'Source', exact: true }).click()
   await expect(page.locator('.source-view pre')).toHaveCSS('font-size', '11px')
+})
+
+test('commit menu creates a branch at the clicked commit', async ({ page }) => {
+  await mockDesktop(page)
+  await page.getByRole('option').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Create branch here…', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Branches' })
+  await expect(dialog.getByLabel('Start commit (blank uses HEAD)')).toHaveValue('a'.repeat(40))
+  await dialog.getByLabel('New branch name', { exact: true }).fill('feature/from-history')
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { __requests: { op: string }[] }).__requests.filter(
+          (r) => r.op === 'branch',
+        ),
+      ),
+    )
+    .toEqual([
+      expect.objectContaining({
+        action: 'create',
+        name: 'feature/from-history',
+        target: 'a'.repeat(40),
+      }),
+    ])
+})
+
+for (const action of ['double-click', 'context menu']) {
+  test('check out commit via ' + action, async ({ page }) => {
+    await mockDesktop(page)
+    const row = page.getByRole('option').first()
+    if (action === 'double-click') await row.dblclick()
+    else {
+      await row.click({ button: 'right' })
+      await page
+        .getByRole('menuitem', { name: 'Check out commit (detached HEAD)', exact: true })
+        .click()
+    }
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window as unknown as { __requests: { op: string }[] }).__requests.filter(
+            (r) => r.op === 'branch',
+          ),
+        ),
+      )
+      .toEqual([expect.objectContaining({ action: 'checkout', name: 'a'.repeat(40), target: '' })])
+  })
+}
+
+test('commit writes remain disabled in inspection mode, including double-click', async ({
+  page,
+}) => {
+  await mockDesktop(page, false)
+  const row = page.getByRole('option').first()
+  await row.click({ button: 'right' })
+  await expect(
+    page.getByRole('menuitem', { name: 'Create branch here…', exact: true }),
+  ).toBeDisabled()
+  await expect(
+    page.getByRole('menuitem', { name: 'Check out commit (detached HEAD)', exact: true }),
+  ).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await row.dblclick()
+  await expect(page.getByRole('heading', { name: 'Make the next change clearer' })).toBeVisible()
+  expect(
+    await page.evaluate(() =>
+      (window as unknown as { __requests: { op: string }[] }).__requests.filter(
+        (r) => r.op === 'branch',
+      ),
+    ),
+  ).toEqual([])
+})
+
+test('warning choices persist across reloads and can be reset in preferences', async ({ page }) => {
+  await mockDesktop(page, false, true, false, true)
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  await expect(page.locator('.warning-choice')).toHaveCount(3)
+  for (const banner of [
+    page.locator('[data-notice="git-version"]'),
+    page.locator('[data-notice="inspection-mode"]'),
+    page.locator('[data-notice="operation:Merge in progress"]'),
+  ]) {
+    await banner.getByRole('checkbox', { name: "Don't show again" }).click()
+  }
+  await expect(page.locator('.warning-choice')).toHaveCount(0)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => JSON.parse(localStorage.getItem('fixture-preferences') ?? '{}').hiddenWarnings,
+      ),
+    )
+    .toHaveLength(3)
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await page.getByRole('button', { name: /sea-glass/ }).click()
+  await expect(page.getByRole('button', { name: 'All commits', exact: true })).toBeVisible()
+  await expect(page.locator('.warning-choice')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Fetch', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Trust sea-glass', exact: true })).toBeVisible()
+  await page
+    .getByRole('button', { name: 'Show all warnings again (3 hidden)', exact: true })
+    .click()
+  await expect(
+    page.getByRole('button', { name: 'Show all warnings again (0 hidden)', exact: true }),
+  ).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  await expect(page.locator('.warning-choice')).toHaveCount(3)
+})
+
+test('specific action errors can be hidden persistently', async ({ page }) => {
+  await mockDesktop(page, true, false, true)
+  await page.getByRole('button', { name: /Local changes/ }).click()
+  await page.getByRole('button', { name: 'Stage all', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Fixture index.lock')
+  await page.locator('.error-dialog').getByRole('checkbox', { name: "Don't show again" }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => JSON.parse(localStorage.getItem('fixture-preferences') ?? '{}').hiddenWarnings,
+      ),
+    )
+    .toHaveLength(1)
+  await page.reload()
+  await page.getByRole('button', { name: /sea-glass/ }).click()
+  await page.getByRole('button', { name: /Local changes/ }).click()
+  await page.getByRole('button', { name: 'Stage all', exact: true }).click()
+  await expect(page.locator('.statusbar [role="status"]')).toContainText('Up to date')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Show all warnings again (1 hidden)', exact: true })
+    .click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alert')).toContainText('Fixture index.lock')
+})
+
+test('failed attempts finish before showing a centered error popup and keep the toolbar fixed', async ({
+  page,
+}) => {
+  await mockDesktop(page, true, false, true)
+  await page.getByRole('button', { name: /Local changes/ }).click()
+  const toolbar = await page.getByRole('navigation', { name: 'Repository actions' }).boundingBox()
+  await page.evaluate(() => {
+    ;(window as unknown as { __fixture: { holdStages: boolean } }).__fixture.holdStages = true
+  })
+  await page.getByRole('button', { name: 'Stage all', exact: true }).click()
+  await expect(page.locator('.statusbar [role="status"]')).toContainText('Stage files')
+  await expect(page.locator('.error-dialog')).toHaveCount(0)
+  await page.evaluate(() => {
+    ;(window as unknown as { __fixture: { releaseStage: () => void } }).__fixture.releaseStage()
+  })
+  const popup = page.getByRole('dialog', { name: 'Repository is busy', exact: true })
+  await expect(popup).toBeVisible()
+  await expect(popup.getByRole('alert')).toContainText('Fixture index.lock')
+  await expect(page.locator('.statusbar [role="status"]')).toContainText('Up to date')
+  const box = (await popup.boundingBox())!
+  const viewport = page.viewportSize()!
+  expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2)
+  expect(Math.abs(box.y + box.height / 2 - viewport.height / 2)).toBeLessThan(2)
+  expect(await page.getByRole('navigation', { name: 'Repository actions' }).boundingBox()).toEqual(
+    toolbar,
+  )
+  await expect(
+    page.locator('.error-banner, .trust-banner, .conflict-banner, .operation-banner'),
+  ).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/centered-error.png' })
+  await page.keyboard.press('Escape')
+  await expect(popup).toHaveCount(0)
+})
+
+test('process status stays at the window center across viewport sizes', async ({ page }) => {
+  await mockDesktop(page)
+  await page.getByRole('button', { name: /Local changes/ }).click()
+  await page.evaluate(() => {
+    ;(window as unknown as { __fixture: { holdStages: boolean } }).__fixture.holdStages = true
+  })
+  await page.getByRole('button', { name: 'Stage all', exact: true }).click()
+  for (const width of [1440, 800, 440]) {
+    await page.setViewportSize({ width, height: 940 })
+    const label = page.locator('.statusbar [role="status"]')
+    await expect(label).toContainText('Stage files')
+    const box = (await label.boundingBox())!
+    expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(2)
+  }
+  await page.setViewportSize({ width: 1440, height: 940 })
+  await page.screenshot({ path: 'test-results/centered-status.png' })
+  await page.evaluate(() => {
+    ;(window as unknown as { __fixture: { releaseStage: () => void } }).__fixture.releaseStage()
+  })
+  await expect(page.locator('.statusbar [role="status"]')).toContainText('Up to date')
 })

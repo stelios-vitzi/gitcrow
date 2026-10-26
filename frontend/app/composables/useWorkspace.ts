@@ -108,7 +108,7 @@ export function useWorkspace() {
         })
       }
       const data = await rpc({ op: 'bootstrap' })
-      preferences.value = data.preferences
+      preferences.value = { ...defaults, ...data.preferences }
       recent.value = data.recent
       gitVersion.value = data.gitVersion ?? ''
       gitWarning.value = data.gitWarning ?? ''
@@ -433,6 +433,28 @@ export function useWorkspace() {
   async function savePreferences() {
     await guard(() => rpc({ op: 'savePreferences', preferences: { ...preferences.value } }))
   }
+  async function hideWarning(key: string) {
+    if (preferences.value.hiddenWarnings.includes(key)) return
+    preferences.value.hiddenWarnings = [...preferences.value.hiddenWarnings, key]
+    try {
+      await rpc({ op: 'savePreferences', preferences: { ...preferences.value } })
+    } catch (e) {
+      preferences.value.hiddenWarnings = preferences.value.hiddenWarnings.filter(
+        (value) => value !== key,
+      )
+      error.value = appError(e)
+    }
+  }
+  async function resetWarnings() {
+    const previous = preferences.value.hiddenWarnings
+    preferences.value.hiddenWarnings = []
+    try {
+      await rpc({ op: 'savePreferences', preferences: { ...preferences.value } })
+    } catch (e) {
+      preferences.value.hiddenWarnings = previous
+      error.value = appError(e)
+    }
+  }
   onMounted(initialize)
   let polling: ReturnType<typeof setInterval> | undefined
   const onFocus = () => {
@@ -504,5 +526,7 @@ export function useWorkspace() {
     loadFile,
     saveDraft,
     savePreferences,
+    hideWarning,
+    resetWarnings,
   }
 }

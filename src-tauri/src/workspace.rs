@@ -400,10 +400,22 @@ impl Workspace {
                         target,
                         ..
                     } => {
-                        validate_ref(&git, &name)?;
+                        if action == "checkout" {
+                            validate_oid(&name)?;
+                        } else {
+                            validate_ref(&git, &name)?;
+                        }
                         match action.as_str() {
                             "create" => {
-                                git.run(&["switch", "-c", &name], true, None)?;
+                                if target.is_empty() {
+                                    git.run(&["switch", "-c", &name], true, None)?;
+                                } else {
+                                    validate_oid(&target)?;
+                                    git.run(&["switch", "-c", &name, &target], true, None)?;
+                                }
+                            }
+                            "checkout" => {
+                                git.run(&["switch", "--detach", &name], true, None)?;
                             }
                             "switch" => {
                                 git.run(&["switch", "--", &name], true, None)?;

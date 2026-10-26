@@ -8,7 +8,7 @@ const props = defineProps<{
   hasMore: boolean
   compact: boolean
 }>()
-const emit = defineEmits<{ select: [commit: Commit]; more: [] }>()
+const emit = defineEmits<{ select: [commit: Commit]; checkout: [commit: Commit]; more: [] }>()
 const graph = computed(() => layoutGraph(props.commits))
 const laneStep = computed(() =>
   Math.min(17, 84 / graph.value.reduce((width, row) => Math.max(width, row.width), 1)),
@@ -90,6 +90,8 @@ const date = (value: string) =>
           :class="['commit-row', { selected: selected === row.commit.oid }]"
           :style="{ top: `${row.index * rowHeight}px`, height: `${rowHeight}px` }"
           @click="emit('select', row.commit)"
+          @dblclick="emit('checkout', row.commit)"
+          title="Click to inspect · Double-click to check out commit (detached HEAD)"
           @keydown="navigate($event, row.index)"
         >
           <svg class="commit-graph" :viewBox="`0 0 110 ${rowHeight}`" aria-hidden="true">

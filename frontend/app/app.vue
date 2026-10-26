@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Bell,
   ArrowDown,
   ArrowUp,
   Check,
@@ -30,7 +31,7 @@ import {
   Rows3,
 } from '@lucide/vue'
 import { open as chooseFolder } from '@tauri-apps/plugin-dialog'
-import type { Repository } from './types/bindings'
+import type { Commit, Repository } from './types/bindings'
 import { pathTree } from './utils/tree'
 import { desktop } from './utils/api'
 import TerminalPane from './components/TerminalPane.vue'
@@ -67,7 +68,7 @@ const {
   log,
   hasMore,
 } = w
-const modal = ref<'' | 'clone' | 'settings' | 'branch' | 'remote' | 'identity'>('')
+const modal = ref<'' | 'clone' | 'settings' | 'branch' | 'remote' | 'identity' | 'notices'>('')
 const terminalVisible = ref(false)
 const terminalPane = ref<InstanceType<typeof TerminalPane>>()
 const {
@@ -77,6 +78,7 @@ const {
   choose: chooseContextAction,
 } = useWorkspaceContext(w, {
   branch: branchDialog,
+  checkout: checkoutCommit,
   remote: remoteDialog,
   stage,
   external,
@@ -89,7 +91,8 @@ const {
   },
   closeDialog: () => {
     if (credentialPrompt.value) return answerCredential(null)
-    modal.value = ''
+    if (showError.value) error.value = null
+    else modal.value = ''
   },
   toggleLayout,
   toggleTerminal,
@@ -127,6 +130,10 @@ const identityName = ref('')
 const identityEmail = ref('')
 const credentialValue = ref('')
 const { credentialPrompt } = w
+function openIdentity() {
+  error.value = null
+  modal.value = 'identity'
+}
 function toggleTerminal() {
   terminalVisible.value = !terminalVisible.value
   bottomTab.value = 'terminal'
@@ -148,6 +155,60 @@ async function answerCredential(value: string | null) {
   await w.answerCredential(value)
 }
 const query = ref('')
+const errorWarningKey = computed(() =>
+  error.value ? `error:${error.value.code}:${error.value.message}` : '',
+)
+const warningHidden = (key: string) => preferences.value.hiddenWarnings.includes(key)
+const showError = computed(
+  () =>
+    !!error.value &&
+    !busy.value &&
+    !modal.value &&
+    !credentialPrompt.value &&
+    !warningHidden(errorWarningKey.value),
+)
+const errorTitle = computed(() =>
+  error.value?.code === 'diverged'
+    ? 'Branches have diverged'
+    : error.value?.code === 'locked'
+      ? 'Repository is busy'
+      : 'Could not complete the action',
+)
+const notices = computed(() =>
+  [
+    ...(gitWarning.value
+      ? [{ key: 'git-version', text: gitWarning.value, action: 'settings' }]
+      : []),
+    ...(repository.value && !repository.value.trusted
+      ? [
+          {
+            key: 'inspection-mode',
+            text: 'Trust this repository to enable Git operations, configured hooks, and terminals.',
+            action: 'trust',
+          },
+        ]
+      : []),
+    ...(status.value.operation && repository.value
+      ? [
+          {
+            key: 'operation:' + status.value.operation,
+            text:
+              status.value.operation +
+              '. Resolve conflicts and continue or abort using the terminal. Changes are preserved.',
+            action: 'terminal',
+          },
+        ]
+      : []),
+  ].filter((notice) => !warningHidden(notice.key)),
+)
+async function noticeAction(action: string) {
+  if (action === 'settings') modal.value = 'settings'
+  else if (action === 'trust') await w.trust(true)
+  else {
+    modal.value = ''
+    openTerminal()
+  }
+}
 const stagedFiles = computed(() => status.value.files.filter((f) => !['.', '?'].includes(f.index)))
 const unstagedFiles = computed(() =>
   status.value.files.filter((f) => f.worktree !== '.' || f.index === '?'),
@@ -308,10 +369,10 @@ async function commit() {
   }
   if (error.value?.code === 'identity') modal.value = 'identity'
 }
-function branchDialog(action: string, name = '') {
+function branchDialog(action: string, name = '', target = '') {
   branchAction.value = action
   branchName.value = name
-  branchTarget.value = action === 'track' ? name.split('/').slice(1).join('/') : ''
+  branchTarget.value = action === 'track' ? name.split('/').slice(1).join('/') : target
   deleteConfirmed.value = false
   modal.value = 'branch'
 }
@@ -324,6 +385,16 @@ async function branch() {
     action: branchAction.value,
     name: branchName.value,
     target: branchTarget.value,
+  })
+}
+async function checkoutCommit(commit: Commit) {
+  if (!repository.value || !canWrite.value) return
+  await w.run('Check out commit ' + commit.oid.slice(0, 7), {
+    op: 'branch',
+    repo: repository.value.id,
+    action: 'checkout',
+    name: commit.oid,
+    target: '',
   })
 }
 async function switchBranch(name: string) {
@@ -505,34 +576,6 @@ onBeforeUnmount(() => {
         <Settings2 :size="18" />
       </button>
     </header>
-    <div v-if="error" class="error-banner" role="alert">
-      <span
-        ><strong>{{
-          error.code === 'diverged'
-            ? 'Branches have diverged'
-            : error.code === 'locked'
-              ? 'Repository is busy'
-              : 'Could not complete the action'
-        }}</strong>
-        {{ error.message }}</span
-      ><button v-if="error.code === 'identity'" class="subtle" @click="modal = 'identity'">
-        Set identity</button
-      ><button class="icon-button" aria-label="Dismiss error" @click="error = null">
-        <X :size="16" />
-      </button>
-    </div>
-    <div v-if="gitWarning" class="conflict-banner" role="status">
-      <span>{{ gitWarning }}</span
-      ><button class="subtle small" @click="modal = 'settings'">Preferences</button
-      ><button
-        class="icon-button"
-        aria-label="Dismiss Git version warning"
-        @click="gitWarning = ''"
-      >
-        <X :size="14" />
-      </button>
-    </div>
-
     <main v-if="!repository" class="welcome">
       <div class="welcome-content">
         <div class="welcome-symbol"><GitFork :size="42" stroke-width="1.4" /></div>
@@ -625,23 +668,9 @@ onBeforeUnmount(() => {
           aria-label="Refresh repository"
           @click="w.guard(() => w.refresh())"
         >
-          <RefreshCw :size="16" :class="{ spin: loading }" />
+          <RefreshCw :size="16" />
         </button>
       </nav>
-      <div v-if="!repository.trusted" class="trust-banner">
-        <ShieldCheck :size="18" /><span
-          ><strong>Inspecting safely.</strong> Trust this repository to enable Git operations,
-          configured hooks, and terminals.</span
-        ><button class="subtle small" @click="w.trust(true)">Trust repository</button>
-      </div>
-      <div v-if="status.operation" class="conflict-banner">
-        <span
-          >{{ status.operation }}. Resolve conflicts and continue or abort using the terminal.
-          Changes are preserved.</span
-        ><button :disabled="!canWrite" class="subtle small" @click="openTerminal">
-          Open terminal
-        </button>
-      </div>
       <div class="workspace">
         <aside class="sidebar">
           <div class="sidebar-repo">
@@ -751,6 +780,7 @@ onBeforeUnmount(() => {
               :has-more="hasMore"
               :compact="preferences.density === 'compact'"
               @select="w.select"
+              @checkout="checkoutCommit"
               @more="w.more"
             />
           </div>
@@ -1025,43 +1055,101 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <footer v-if="repository || busy" class="statusbar">
-      <span v-if="repository" class="repository-status"
-        ><Circle :size="7" fill="currentColor" />{{
-          repository.trusted ? 'Trusted repository' : 'Inspection mode'
-        }}</span
-      >
-      <span v-if="status.upstream && repository" class="upstream-status"
-        >{{ status.upstream
-        }}<span class="muted">? {{ status.ahead }} ? {{ status.behind }}</span></span
-      >
-      <span class="toolbar-spacer" />
-      <span class="git-version">{{ gitVersion }}</span>
+    <footer v-if="repository || busy || notices.length" class="statusbar">
+      <div class="statusbar-left">
+        <span v-if="repository" class="repository-status"
+          ><Circle :size="7" fill="currentColor" />{{
+            repository.trusted ? 'Trusted repository' : 'Inspection mode'
+          }}</span
+        >
+        <span v-if="status.upstream && repository" class="upstream-status truncate"
+          >{{ status.upstream }}
+          <span class="muted">↑ {{ status.ahead }} ↓ {{ status.behind }}</span></span
+        >
+      </div>
       <div class="processing-status" role="status" aria-live="polite" :title="progress || busy">
         <LoaderCircle v-if="busy || loading || detailLoading" class="spin" :size="12" />
         <span class="truncate">{{
           busy
             ? progress
               ? busy + ': ' + progress
-              : busy + '?'
+              : busy + '…'
             : detailLoading
-              ? 'Reading file?'
+              ? 'Reading file…'
               : loading
-                ? 'Refreshing?'
+                ? 'Refreshing…'
                 : 'Up to date'
         }}</span>
+        <button v-if="busy" @click="w.cancel">Cancel</button>
       </div>
-      <button v-if="busy" @click="w.cancel">Cancel</button>
-      <button
-        v-else-if="repository"
-        class="icon-button"
-        :disabled="loading"
-        aria-label="Refresh repository"
-        @click="w.guard(() => w.refresh())"
-      >
-        <RefreshCw :size="12" />
-      </button>
+      <div class="statusbar-right">
+        <span class="git-version">{{ gitVersion }}</span>
+        <button
+          v-if="notices.length"
+          class="text-button"
+          aria-label="Notifications"
+          @click="modal = 'notices'"
+        >
+          <Bell :size="12" />{{ notices.length }}
+        </button>
+        <button
+          v-if="repository"
+          class="icon-button"
+          :disabled="loading || !!busy"
+          aria-label="Refresh repository"
+          @click="w.guard(() => w.refresh())"
+        >
+          <RefreshCw :size="12" />
+        </button>
+      </div>
     </footer>
+
+    <AppModal
+      v-if="showError && error"
+      :title="errorTitle"
+      class="error-dialog"
+      @close="error = null"
+    >
+      <div class="modal-form">
+        <p role="alert" class="error-message">{{ error.message }}</p>
+        <WarningChoice :warning-key="errorWarningKey" @hide="w.hideWarning" />
+        <footer>
+          <button v-if="error.code === 'identity'" class="subtle" @click="openIdentity">
+            Set identity
+          </button>
+          <button class="primary" aria-label="Dismiss error" @click="error = null">Close</button>
+        </footer>
+      </div>
+    </AppModal>
+    <AppModal v-if="modal === 'notices'" title="Notifications" @close="modal = ''">
+      <div class="modal-form">
+        <section
+          v-for="notice in notices"
+          :key="notice.key"
+          class="notice-item"
+          :data-notice="notice.key"
+        >
+          <p>{{ notice.text }}</p>
+          <div class="notice-actions">
+            <WarningChoice :warning-key="notice.key" @hide="w.hideWarning" />
+            <button
+              class="subtle small"
+              :disabled="notice.action === 'terminal' && !canWrite"
+              @click="noticeAction(notice.action)"
+            >
+              {{
+                notice.action === 'trust'
+                  ? 'Trust repository'
+                  : notice.action === 'settings'
+                    ? 'Preferences'
+                    : 'Open terminal'
+              }}
+            </button>
+          </div>
+        </section>
+        <p v-if="!notices.length" class="muted">No notifications.</p>
+      </div>
+    </AppModal>
 
     <AppModal v-if="modal === 'clone'" title="Clone a repository" @close="modal = ''"
       ><form class="modal-form" @submit.prevent="clone">
@@ -1140,6 +1228,22 @@ onBeforeUnmount(() => {
           Executable paths are used directly, without command-line arguments. Preferences are stored
           locally.
         </p>
+        <button
+          type="button"
+          class="text-button"
+          :disabled="!preferences.hiddenWarnings.length"
+          @click="w.resetWarnings"
+        >
+          Show all warnings again ({{ preferences.hiddenWarnings.length }} hidden)
+        </button>
+        <button
+          v-if="repository && !repository.trusted"
+          type="button"
+          class="text-button"
+          @click="w.trust(true)"
+        >
+          Trust {{ repository.name }}
+        </button>
         <button v-if="repository?.trusted" type="button" class="text-button" @click="revokeTrust">
           Revoke trust for {{ repository.name }}
         </button>
@@ -1176,6 +1280,10 @@ onBeforeUnmount(() => {
               {{ b.name }}
             </option>
           </select></label
+        ><label v-if="branchAction === 'create'"
+          >Start commit (blank uses HEAD)<input
+            v-model="branchTarget"
+            placeholder="Full commit hash" /></label
         ><label v-if="branchAction === 'rename' || branchAction === 'track'"
           >{{ branchAction === 'track' ? 'Local branch name' : 'New name'
           }}<input v-model="branchTarget" required /></label

@@ -653,3 +653,105 @@ fn inspection_does_not_execute_configured_signature_verification() {
     assert_eq!(f.git().history(0, "").unwrap()[0].subject, "Signed fixture");
     assert!(!marker.exists());
 }
+
+#[test]
+fn branches_start_at_selected_commits_and_checkout_preserves_dirty_work() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("a.txt", "base\n");
+    f.commit("Base");
+    let base = f.git().status(false).unwrap().head;
+    f.write("a.txt", "latest\n");
+    f.commit("Latest");
+    let latest = f.git().status(false).unwrap().head;
+    f.run(Request::Branch {
+        repo: f.repo.id.clone(),
+        action: "create".into(),
+        name: "feature/from-base".into(),
+        target: base.clone(),
+    })
+    .unwrap();
+    let status = f.git().status(false).unwrap();
+    assert_eq!(status.branch, "feature/from-base");
+    assert_eq!(status.head, base);
+    assert_eq!(
+        fs::read_to_string(Path::new(&f.repo.path).join("a.txt")).unwrap(),
+        "base\n"
+    );
+    f.run(Request::Branch {
+        repo: f.repo.id.clone(),
+        action: "checkout".into(),
+        name: latest.clone(),
+        target: String::new(),
+    })
+    .unwrap();
+    let status = f.git().status(false).unwrap();
+    assert_eq!(status.branch, "(detached)");
+    assert_eq!(status.head, latest);
+    f.write("a.txt", "keep my edits\n");
+    assert!(
+        f.run(Request::Branch {
+            repo: f.repo.id.clone(),
+            action: "checkout".into(),
+            name: base.clone(),
+            target: String::new(),
+        })
+        .is_err()
+    );
+    assert_eq!(f.git().status(false).unwrap().head, latest);
+    assert_eq!(
+        fs::read_to_string(Path::new(&f.repo.path).join("a.txt")).unwrap(),
+        "keep my edits\n"
+    );
+    assert!(
+        f.run(Request::Branch {
+            repo: f.repo.id.clone(),
+            action: "checkout".into(),
+            name: "--discard-changes".into(),
+            target: String::new(),
+        })
+        .is_err()
+    );
+    assert!(
+        f.run(Request::Branch {
+            repo: f.repo.id.clone(),
+            action: "create".into(),
+            name: "feature/invalid-start".into(),
+            target: "--force".into(),
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn warning_preferences_survive_restart_and_default_for_existing_users() {
+    use vijigit_lib::store::Store;
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("preferences.sqlite");
+    let legacy: Preferences = serde_json::from_str(r#"{"fontSize":12}"#).unwrap();
+    assert!(legacy.hidden_warnings.is_empty());
+    {
+        let store = Store::open(&path).unwrap();
+        let mut prefs = legacy;
+        prefs.hidden_warnings = vec![
+            "git-version".into(),
+            "inspection-mode".into(),
+            "operation:Merge in progress".into(),
+        ];
+        store.save_preferences(&prefs).unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    let mut prefs = store.preferences();
+    assert_eq!(prefs.hidden_warnings.len(), 3);
+    assert_eq!(prefs.font_size, 12);
+    prefs.hidden_warnings.clear();
+    store.save_preferences(&prefs).unwrap();
+    drop(store);
+    assert!(
+        Store::open(&path)
+            .unwrap()
+            .preferences()
+            .hidden_warnings
+            .is_empty()
+    );
+}

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
 defineProps<{ title: string }>()
+const titleId = useId()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 onMounted(() => dialog.value?.showModal())
@@ -9,7 +10,7 @@ onMounted(() => dialog.value?.showModal())
   <dialog
     ref="dialog"
     class="modal"
-    aria-labelledby="modal-title"
+    :aria-labelledby="titleId"
     @cancel.prevent="emit('close')"
     @click="
       (e) => {
@@ -18,7 +19,7 @@ onMounted(() => dialog.value?.showModal())
     "
   >
     <header>
-      <h2 id="modal-title">{{ title }}</h2>
+      <h2 :id="titleId">{{ title }}</h2>
       <button class="icon-button" aria-label="Close dialog" @click="emit('close')">
         <X :size="18" />
       </button>

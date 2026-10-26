@@ -397,47 +397,6 @@ small {
 .toolbar-spacer {
   flex: 1;
 }
-.error-banner,
-.trust-banner,
-.conflict-banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 20px;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-.error-banner {
-  background: var(--remove-bg);
-  color: var(--red);
-  max-height: 135px;
-  overflow: auto;
-}
-.error-banner > span {
-  flex: 1;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.error-banner strong {
-  margin-right: 8px;
-}
-.trust-banner {
-  background: var(--warning-bg);
-  color: var(--amber);
-}
-.trust-banner > svg {
-  color: var(--amber);
-}
-.trust-banner > span {
-  flex: 1;
-}
-.conflict-banner {
-  background: var(--warning-bg);
-  color: var(--amber);
-}
-.conflict-banner > span {
-  flex: 1;
-}
 .workspace {
   display: flex;
   min-height: 0;
@@ -1149,21 +1108,36 @@ small {
 .statusbar {
   height: 28px;
   min-height: 28px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   padding: 0 16px;
-  gap: 22px;
   background: var(--sidebar-bg);
   font-size: 11px;
   color: var(--muted);
 }
-.statusbar > span {
+.statusbar-left,
+.statusbar-right,
+.repository-status,
+.upstream-status {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
 }
-.statusbar > span:first-child svg {
+.statusbar-left,
+.statusbar-right {
+  gap: 16px;
+}
+.statusbar-right {
+  justify-content: flex-end;
+}
+.repository-status {
+  white-space: nowrap;
+}
+.repository-status svg {
   color: var(--teal);
+  flex-shrink: 0;
 }
 .statusbar button {
   padding: 2px 0;
@@ -1278,6 +1252,8 @@ small {
 }
 .modal {
   position: fixed;
+  inset: 0;
+  margin: auto;
   max-height: 90vh;
   width: 460px;
   max-width: calc(100vw - 32px);
@@ -1772,8 +1748,8 @@ textarea:disabled {
     gap: 10px;
     padding: 0 12px;
   }
-  .statusbar > .upstream-status,
-  .statusbar > .git-version {
+  .statusbar .upstream-status,
+  .statusbar .git-version {
     display: none;
   }
   .welcome {
@@ -1848,15 +1824,51 @@ textarea:disabled {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  max-width: min(48vw, 560px);
+  justify-self: center;
+  max-width: 100%;
 }
 .processing-status > svg {
   flex-shrink: 0;
   color: var(--teal);
 }
-.statusbar > .repository-status {
+
+.warning-choice,
+.modal-form .warning-choice {
+  flex-direction: row;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
+  font-size: 11px;
+  cursor: pointer;
 }
-.statusbar > .toolbar-spacer {
-  min-width: 0;
+.warning-choice input {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  box-shadow: none;
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: var(--teal);
+}
+
+.error-dialog {
+  width: 600px;
+}
+.error-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 50vh;
+  overflow: auto;
+}
+.notice-item + .notice-item {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.notice-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }

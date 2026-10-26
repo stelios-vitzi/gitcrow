@@ -1,7 +1,9 @@
-﻿import type { ContextAction } from '../utils/contextMenu'
+﻿import type { Commit } from '../types/bindings'
+import type { ContextAction } from '../utils/contextMenu'
 import { desktop } from '../utils/api'
 interface Handlers {
-  branch: (action: string, name?: string) => unknown
+  branch: (action: string, name?: string, target?: string) => unknown
+  checkout: (commit: Commit) => unknown
   remote: (action: string) => unknown
   stage: (paths: string[], unstage?: boolean) => unknown
   external: (editor: boolean, path?: string) => unknown
@@ -205,6 +207,8 @@ export function useWorkspaceContext(w: ReturnType<typeof useWorkspace>, handlers
       copy('Copy commit hash', commit.oid)
       copy('Copy commit message', commit.subject)
       copy('Copy author email', commit.email)
+      add('Create branch here…', () => handlers.branch('create', '', commit.oid), !writable(), true)
+      add('Check out commit (detached HEAD)', () => handlers.checkout(commit), !writable())
     } else {
       if (selectedText) copy('Copy selection', selectedText)
       if (repository.value) {

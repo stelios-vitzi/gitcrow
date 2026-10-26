@@ -107,6 +107,7 @@ pub struct Preferences {
     pub window_width: u32,
     pub window_height: u32,
     pub window_maximized: bool,
+    pub hidden_warnings: Vec<String>,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -122,6 +123,7 @@ impl Default for Preferences {
             window_width: 1440,
             window_height: 940,
             window_maximized: false,
+            hidden_warnings: Vec::new(),
         }
     }
 }

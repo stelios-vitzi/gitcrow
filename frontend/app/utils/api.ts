@@ -24,6 +24,7 @@ export const defaults: Preferences = {
   windowWidth: 1440,
   windowHeight: 940,
   windowMaximized: false,
+  hiddenWarnings: [],
 }
 export interface Bootstrap {
   preferences: Preferences
