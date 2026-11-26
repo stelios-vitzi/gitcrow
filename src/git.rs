@@ -320,7 +320,7 @@ impl Git {
         let text = self.text(
             &[
                 "for-each-ref",
-                "--format=%(refname)%00%(refname:short)%00%(HEAD)%00%(upstream:short)%00%(objectname)%00%(symref)%00%(upstream:track,nobracket)%00%(upstream:remotename)%00%(upstream:remoteref)",
+                "--format=%(refname)%00%(refname:short)%00%(HEAD)%00%(upstream:short)%00%(objectname)%00%(symref)%00%(upstream:track,nobracket)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(*objectname)",
                 "refs/heads",
                 "refs/remotes",
                 "refs/tags",
@@ -331,7 +331,7 @@ impl Git {
             .lines()
             .filter_map(|l| {
                 let fields = l.split('\0').collect::<Vec<_>>();
-                if fields.len() != 9 || !fields[5].is_empty() {
+                if fields.len() != 10 || !fields[5].is_empty() {
                     return None;
                 }
                 let track = |word: &str| {
@@ -349,6 +349,7 @@ impl Git {
                     upstream_remote: fields[7].into(),
                     upstream_ref: fields[8].into(),
                     oid: fields[4].into(),
+                    peeled_oid: fields[9].into(),
                     ahead: track("ahead "),
                     behind: track("behind "),
                     kind: if fields[0].starts_with("refs/heads/") {

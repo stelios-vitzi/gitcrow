@@ -107,6 +107,14 @@ pub enum RemoteChange {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum TagAction {
+    Create { commit: String, message: Option<String> },
+    Delete { expected_oid: String },
+    Push { expected_oid: String, remote: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecoveryEntry {
     pub selector: String,
     pub oid: String,
@@ -159,6 +167,8 @@ pub struct GitRef {
     #[serde(default)]
     pub upstream_ref: String,
     pub oid: String,
+    #[serde(default)]
+    pub peeled_oid: String,
     #[serde(default)]
     pub ahead: u32,
     #[serde(default)]
@@ -317,6 +327,11 @@ pub enum Request {
         repo: String,
         name: String,
         change: RemoteChange,
+    },
+    Tag {
+        repo: String,
+        name: String,
+        action: TagAction,
     },
     Integrate {
         repo: String,

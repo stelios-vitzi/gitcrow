@@ -18,7 +18,7 @@ Features:
 
 Status and refs refresh while the window is focused and when it regains focus. External ref changes reload history. A replaced read cancels its Git subprocess, and stale results are dropped. Bare repositories are history-only.
 
-The next milestone adds repository initialization, remote management, explicit push targets, stashes, and recovery history. Merge and rebase can pause for conflict resolution and resume after reopening the repository. The conflict editor displays Base, Ours, Theirs, and an editable text result. It also offers whole-side resolution. Rebase and lease-protected pushes save the previous tip as a local recovery ref. Interactive rebase, tag mutation, and dedicated controls for cherry-pick and revert remain in the [backlog](backlog.md).
+The next milestone adds repository initialization, remote management, explicit push targets, lightweight and annotated tags, stashes, and recovery history. Create tags from History, then use the Tags sidebar to push a selected tag or delete it locally. Merge and rebase can pause for conflict resolution and resume after reopening the repository. The conflict editor displays Base, Ours, Theirs, and an editable text result. It also offers whole-side resolution. Rebase and lease-protected pushes save the previous tip as a local recovery ref. Interactive rebase and dedicated controls for cherry-pick and revert remain in the [backlog](backlog.md).
 
 ## November 27 workflow validation
 

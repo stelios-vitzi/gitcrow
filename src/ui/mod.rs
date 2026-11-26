@@ -45,6 +45,7 @@ pub struct Tab {
     pub info: Repository,
     pub status: Status,
     pub refs: Vec<GitRef>,
+    pub remote_tips: HashSet<String>,
     pub remotes: Vec<String>,
     pub commits: Vec<Commit>,
     pub times: Vec<i64>,
@@ -93,6 +94,7 @@ impl Tab {
                 operation_progress: None,
             },
             refs: Vec::new(),
+            remote_tips: HashSet::new(),
             remotes: Vec::new(),
             commits: Vec::new(),
             times: Vec::new(),
@@ -174,6 +176,9 @@ pub enum Intent {
     StageHunk(u32),
     Commit,
     BranchDialog(&'static str, String, String),
+    CreateTag(String),
+    DeleteTag(GitRef),
+    PushTag(GitRef),
     Switch(String),
     Checkout(String),
     Fetch,
@@ -215,6 +220,7 @@ pub struct Toast {
 pub struct App {
     runner: Runner,
     logo: Option<egui::TextureHandle>,
+    vijimaps_logo: Option<egui::TextureHandle>,
     t: Theme,
     dark: Option<bool>,
     zoom: f32,
@@ -318,22 +324,25 @@ impl App {
     fn new(cc: &eframe::CreationContext<'_>, workspace: Arc<Workspace>) -> Self {
         let ctx = cc.egui_ctx.clone();
         ctx.set_fonts(theme::fonts());
-        let logo = image::load_from_memory(include_bytes!("../../assets/icons/logo.png"))
-            .ok()
-            .map(|image| {
+        let texture = |name: &str, bytes: &[u8]| {
+            image::load_from_memory(bytes).ok().map(|image| {
                 let rgba = image.into_rgba8();
                 ctx.load_texture(
-                    "vijigit-logo",
+                    name,
                     egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], &rgba),
                     egui::TextureOptions::LINEAR,
                 )
-            });
+            })
+        };
+        let logo = texture("vijigit-logo", include_bytes!("../../assets/icons/logo.png"));
+        let vijimaps_logo = texture("vijimaps-logo", include_bytes!("../../assets/icons/vijimaps.png"));
         let runner = Runner::new(workspace.clone(), ctx.clone());
         install_prompt(&workspace, &runner);
         let prefs = workspace.store.lock().unwrap().preferences();
         let mut app = Self {
             runner,
             logo,
+            vijimaps_logo,
             t: Theme::light(),
             dark: None,
             zoom: 0.0,
@@ -700,6 +709,12 @@ impl App {
         tab.fingerprint = backend::fingerprint(&data.status, &data.refs.refs);
         tab.status = data.status;
         tab.refs = data.refs.refs;
+        tab.remote_tips = tab
+            .refs
+            .iter()
+            .filter(|r| r.kind == "remote")
+            .map(|r| r.oid.clone())
+            .collect();
         tab.remotes = data.refs.remotes;
         let mut reselect = None;
         if let Some(history) = data.history {
@@ -1448,6 +1463,16 @@ impl App {
             Intent::Commit => self.commit(),
             Intent::BranchDialog(action, name, target) => {
                 self.overlay = overlays::Overlay::branch(action, name, target)
+            }
+            Intent::CreateTag(commit) => {
+                if let Some(tab) = self.tab_mut() {
+                    tab.open_groups.insert("tags".into());
+                }
+                self.overlay = overlays::Overlay::Workflow(workflows::Workflow::create_tag(commit));
+            }
+            Intent::DeleteTag(tag) => self.overlay = overlays::Overlay::Workflow(workflows::Workflow::DeleteTag(tag)),
+            Intent::PushTag(tag) => {
+                self.overlay = overlays::Overlay::Workflow(workflows::Workflow::PushTag(tag, String::new()));
             }
             Intent::Switch(name) => {
                 if self.tab().is_some_and(|t| t.can_write()) {

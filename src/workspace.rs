@@ -181,6 +181,7 @@ impl Workspace {
                         | Request::Remote { .. }
                         | Request::PushBranch { .. }
                         | Request::ConfigureRemote { .. }
+                        | Request::Tag { .. }
                         | Request::Integrate { .. }
                         | Request::IntegrationStep { .. }
                         | Request::Resolve { .. }
@@ -521,6 +522,10 @@ impl Workspace {
                         }
                         Ok(Value::Null)
                     }
+                    Request::Tag { name, action, .. } => {
+                        operations::tag(&git, &name, action)?;
+                        Ok(Value::Null)
+                    }
                     Request::Integrate { kind, target, head, .. } => {
                         operations::integrate(&git, kind, &target, &head)?;
                         Ok(Value::Null)
@@ -641,6 +646,7 @@ fn request_repo(request: &Request) -> Option<&str> {
         | Request::Remote { repo, .. }
         | Request::PushBranch { repo, .. }
         | Request::ConfigureRemote { repo, .. }
+        | Request::Tag { repo, .. }
         | Request::Integrate { repo, .. }
         | Request::IntegrationStep { repo, .. }
         | Request::Conflict { repo, .. }

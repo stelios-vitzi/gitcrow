@@ -2,7 +2,7 @@
 
 ## Advanced Git operations
 
-- [ ] Tag creation/deletion, lightweight/annotated variants and explicitly selected tag push.
+- [x] Tag creation/deletion, lightweight/annotated variants and explicitly selected tag push.
 - [x] Branch merge with conflict enumeration and continue/abort actions.
 - [x] Rebase onto a selected branch with sequencer progress and continue/skip/abort.
 - [ ] Interactive reorder/reword/squash/fixup with a validated plan, no shell editor interpolation.

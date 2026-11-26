@@ -17,9 +17,10 @@ use eframe::egui::{
 const GAP: f32 = 8.0;
 const INSET: f32 = 6.0;
 const TITLE_H: f32 = 40.0;
+const FOOTER_H: f32 = 24.0;
 const SIDEBAR_BREAKPOINT: f32 = 1040.0;
 pub(super) const COMPACT_BREAKPOINT: f32 = 760.0;
-const AUTHOR_BREAKPOINT: f32 = 1280.0;
+const FILES_BREAKPOINT: f32 = 1280.0;
 const LANE: f32 = 12.0;
 const LANE_PAD: f32 = 10.0;
 
@@ -64,26 +65,29 @@ pub fn frame(app: &mut App, root: &mut Ui) {
             let title = Rect::from_min_size(full.min, vec2(full.width(), title_h));
             let shell = Rect::from_min_max(
                 pos2(full.left() + GAP, title.bottom()),
-                pos2(full.right() - GAP, full.bottom() - GAP),
+                pos2(full.right() - GAP, full.bottom() - FOOTER_H),
             );
             titlebar(app, ui, title, &t, narrow);
             if app.active.is_some() {
                 if compact(ui) {
                     let mut scroll = child(ui, shell);
+                    scroll.spacing_mut().scroll.floating = false;
                     let viewport_h = shell.height();
                     let tab = &app.tabs[app.active.expect("active repository")];
                     let history = tab.view == View::History;
                     let scroll_id = ("compact-workspace", &tab.info.id, history);
                     egui::ScrollArea::vertical()
                         .id_salt(scroll_id)
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                         .auto_shrink([false, false])
                         .show(&mut scroll, |ui| {
+                            let width = ui.available_width();
                             let tab = app.tab().expect("active repository");
                             let content_h = match tab.view {
                                 View::History => {
                                     compact_history_height(viewport_h, tab.commits.len())
                                         + GAP
-                                        + compact_detail_height(ui, shell.width(), tab, &t)
+                                        + compact_detail_height(ui, width, tab, &t)
                                 }
                                 View::Changes => (viewport_h * 0.75).max(320.0) + GAP + 372.0,
                             };
@@ -93,7 +97,7 @@ pub fn frame(app: &mut App, root: &mut Ui) {
                                 0.0
                             };
                             let (content, _) =
-                                ui.allocate_exact_size(vec2(shell.width(), content_h + terminal_h), Sense::hover());
+                                ui.allocate_exact_size(vec2(width, content_h + terminal_h), Sense::hover());
                             workspace(app, ui, content, &t, true, viewport_h);
                         });
                 } else {
@@ -105,6 +109,7 @@ pub fn frame(app: &mut App, root: &mut Ui) {
             } else {
                 welcome(app, ui, shell, &t);
             }
+            footer(app, ui, full, &t);
             status_pill(app, ui, full, &t);
         });
     if !cfg!(target_os = "macos") {
@@ -739,7 +744,13 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
             }
             ui.add_space(14.0);
             // Tags
-            group_header(ui, t, "Tags", width, false);
+            let tag_target = tab
+                .selected_commit()
+                .map(|commit| &commit.oid)
+                .unwrap_or(&tab.status.head);
+            if group_header(ui, t, "Tags", width, can_write && !tag_target.is_empty()) {
+                out.push(Intent::CreateTag(tag_target.clone()));
+            }
             let tags: Vec<_> = tab.refs.iter().filter(|r| r.kind == "tag").cloned().collect();
             if tags.is_empty() {
                 empty_row(ui, t, "No tags", width);
@@ -760,15 +771,30 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                 }
                 if open {
                     for r in tags.iter().rev().take(400) {
+                        let target = if r.peeled_oid.is_empty() { &r.oid } else { &r.peeled_oid };
                         let response = ref_row(ui, t, &r.name, "", width, false, 18.0, None);
                         if response.clicked()
-                            && let Some(i) = tab.commits.iter().position(|c| c.oid == r.oid)
+                            && let Some(i) = tab.commits.iter().position(|c| c.oid == *target)
                         {
                             out.push(Intent::Select(i));
                         }
                         response.context_menu(|ui| {
                             if ui.add_enabled(can_write, egui::Button::new("Check out tag")).clicked() {
-                                out.push(Intent::Checkout(r.oid.clone()));
+                                out.push(Intent::Checkout(target.clone()));
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(can_write && !tab.remotes.is_empty(), egui::Button::new("Push tag…"))
+                                .clicked()
+                            {
+                                out.push(Intent::PushTag(r.clone()));
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(can_write, egui::Button::new("Delete local tag…"))
+                                .clicked()
+                            {
+                                out.push(Intent::DeleteTag(r.clone()));
                                 ui.close();
                             }
                             if ui.button("Copy name").clicked() {
@@ -882,7 +908,8 @@ fn group_header(ui: &mut Ui, t: &Theme, label: &str, width: f32, add: bool) -> b
         }
         icons::paint(ui.painter(), br.shrink(4.0), Icon::Plus, t.text2);
     }
-    btn.on_hover_text("Create branch").clicked()
+    btn.on_hover_text(if label == "Tags" { "Create tag" } else { "Create branch" })
+        .clicked()
 }
 
 fn empty_row(ui: &mut Ui, t: &Theme, text: &str, width: f32) {
@@ -1168,22 +1195,22 @@ fn history_panel(
     } else {
         26.0
     };
-    let graph_w =
-        (LANE_PAD * 2.0 + (tab.graph.lanes.clamp(1, 24) - 1) as f32 * LANE).clamp(32.0, (list.width() * 0.4).max(32.0));
-    let show_author = ui.ctx().content_rect().width() > AUTHOR_BREAKPOINT;
-    let cols = Columns::new(list.width(), graph_w, show_author, compact);
+    let mut scroll_style = ui.spacing().scroll;
+    scroll_style.floating = false;
+    let row_w = list.width() - scroll_style.allocated_width();
+    let lanes = tab.graph.lanes.clamp(1, 24);
+    let graph_w = LANE_PAD * 2.0 + (lanes - 1) as f32 * LANE;
+    let cols = Columns::new(row_w, graph_w);
+    let lane_step = ((cols.graph_w - 2.0 * LANE_PAD) / (lanes - 1).max(1) as f32).min(LANE);
     // Header
     let head = Rect::from_min_size(list.min, vec2(list.width(), 22.0));
     for (label, x, right_align) in [
         ("Graph", cols.graph, false),
         ("Description", cols.msg, false),
-        ("Author", if show_author { cols.author } else { -1.0 }, false),
+        ("Author", cols.author, false),
+        ("Commit", cols.hash_right, true),
         ("Date", cols.date, false),
-        ("Commit", if compact { -1.0 } else { cols.hash_right }, true),
     ] {
-        if x < 0.0 {
-            continue;
-        }
         ui.painter().text(
             pos2(head.left() + x, head.center().y),
             if right_align {
@@ -1196,6 +1223,12 @@ fn history_panel(
             t.text3,
         );
     }
+    ui.interact(
+        Rect::from_min_size(head.min, vec2(cols.graph_w, head.height())),
+        Id::unique(("history-graph-help", &tab.info.id)),
+        Sense::hover(),
+    )
+    .on_hover_text("Diamonds mark remote-tracking branch tips.");
     let body = Rect::from_min_max(pos2(list.left(), head.bottom()), list.max);
     if tab.commits.is_empty() {
         let mut c = child(ui, body);
@@ -1213,9 +1246,11 @@ fn history_panel(
         return;
     }
     let mut c = child(ui, body);
+    c.spacing_mut().scroll = scroll_style;
     c.spacing_mut().item_spacing.y = 0.0;
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt(("history", &tab.info.id))
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
         .auto_shrink([false, false]);
     if std::mem::take(&mut tab.scroll_to_selected)
         && let Some(sel) = tab.selected
@@ -1231,29 +1266,30 @@ fn history_panel(
     }
     let now = time::now();
     let n = tab.commits.len();
-    let selected_lane_pos = tab.selected;
-    let output = scroll.show_rows(&mut c, row_h, n, |ui, range| {
+    scroll.show_rows(&mut c, row_h, n, |ui, range| {
         if range.end + 30 > n && tab.has_more && !tab.loading {
             out.push(Intent::More);
         }
         for i in range {
-            let (r, response) = ui.allocate_exact_size(vec2(list.width(), row_h), Sense::click());
+            let (r, response) = ui.allocate_exact_size(vec2(row_w, row_h), Sense::click());
             let commit = &tab.commits[i];
             let selected = tab.selected == Some(i);
             widgets::row_bg(ui, t, r, &response, selected, t.accent_tint);
             let painter = ui.painter();
             let gx = r.left() + INSET;
-            let graph_rect = Rect::from_min_size(r.min, vec2(graph_w + INSET, r.height()));
+            let graph_rect = Rect::from_min_size(r.min, vec2(cols.graph_w + INSET, r.height()));
             paint_graph_row(
                 &painter.with_clip_rect(graph_rect.intersect(painter.clip_rect())),
                 t,
                 &tab.graph.rows[i],
                 commit,
                 gx,
+                lane_step,
                 r.top(),
                 row_h,
                 selected,
-                i == 0 && commit.refs.contains("HEAD ->"),
+                commit.refs.starts_with("HEAD -> "),
+                tab.remote_tips.contains(&commit.oid),
             );
             // Description: chips then subject.
             let cy = r.center().y;
@@ -1277,30 +1313,22 @@ fn history_panel(
                 msg_end - x,
             );
             msg_painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text1);
-            if show_author {
-                let g = widgets::elided(painter, &commit.author, theme::sans(11.0), t.text2, 120.0);
-                painter.galley(pos2(r.left() + cols.author, cy - g.size().y / 2.0), g, t.text2);
-            }
+            let g = widgets::elided(painter, &commit.author, theme::sans(11.0), t.text2, cols.author_w);
+            painter.galley(pos2(r.left() + cols.author, cy - g.size().y / 2.0), g, t.text2);
             painter.text(
-                pos2(r.left() + cols.date, cy),
-                Align2::LEFT_CENTER,
-                time::relative(tab.times[i], &now),
-                theme::sans(11.0),
-                t.text3,
+                pos2(r.left() + cols.hash_right, cy),
+                Align2::RIGHT_CENTER,
+                &commit.oid[..7.min(commit.oid.len())],
+                theme::mono(10.5),
+                if selected || response.hovered() {
+                    t.text2
+                } else {
+                    t.text3
+                },
             );
-            if !compact {
-                painter.text(
-                    pos2(r.left() + cols.hash_right, cy),
-                    Align2::RIGHT_CENTER,
-                    &commit.oid[..7.min(commit.oid.len())],
-                    theme::mono(10.5),
-                    if selected || response.hovered() {
-                        t.text2
-                    } else {
-                        t.text3
-                    },
-                );
-            }
+            let date = time::relative(tab.times[i], &now);
+            let g = widgets::elided(painter, &date, theme::sans(11.0), t.text3, cols.date_w);
+            painter.galley(pos2(r.left() + cols.date, cy - g.size().y / 2.0), g, t.text3);
             if response.clicked() {
                 out.push(Intent::Select(i));
             }
@@ -1320,6 +1348,13 @@ fn history_panel(
                     out.push(Intent::BranchDialog("create", String::new(), commit.oid.clone()));
                     ui.close();
                 }
+                if ui
+                    .add_enabled(can && !busy, egui::Button::new("Create tag here…"))
+                    .clicked()
+                {
+                    out.push(Intent::CreateTag(commit.oid.clone()));
+                    ui.close();
+                }
                 ui.separator();
                 if ui.button("Copy hash").clicked() {
                     out.push(Intent::Copy(commit.oid.clone(), format!("Copied {}", &commit.oid[..7])));
@@ -1332,32 +1367,38 @@ fn history_panel(
             });
         }
     });
-    let _ = (output, selected_lane_pos);
 }
 
 struct Columns {
     graph: f32,
+    graph_w: f32,
     msg: f32,
     msg_w: f32,
     author: f32,
+    author_w: f32,
     date: f32,
+    date_w: f32,
     hash_right: f32,
 }
 impl Columns {
-    /// Grid: graph | description | author 120 | date 72 | commit 56, 12px gaps, 6px row inset.
-    fn new(width: f32, graph_w: f32, author: bool, compact: bool) -> Self {
-        let inner = width - INSET * 2.0;
-        let hash_right = INSET + inner;
-        let date = hash_right - if compact { 64.0 } else { 56.0 + 12.0 + 72.0 };
-        let author_x = date - 12.0 - 120.0;
+    fn new(width: f32, graph_w: f32) -> Self {
+        let author_w = (width * 0.16).clamp(64.0, 120.0);
+        let date_w = (width * 0.14).clamp(72.0, 100.0);
+        let date = width - INSET - date_w;
+        let hash_right = date - 12.0;
+        let author = hash_right - 56.0 - 12.0 - author_w;
+        let msg_end = author - 12.0;
+        let graph_w = graph_w.clamp(32.0, (msg_end - INSET - 12.0 - 88.0).min(width * 0.4).max(32.0));
         let msg = INSET + graph_w + 12.0;
-        let msg_end = if author { author_x - 12.0 } else { date - 12.0 };
         Self {
             graph: INSET,
+            graph_w,
             msg,
-            msg_w: (msg_end - msg).max(40.0),
-            author: author_x,
+            msg_w: (msg_end - msg).max(0.0),
+            author,
+            author_w,
             date,
+            date_w,
             hash_right,
         }
     }
@@ -1390,12 +1431,14 @@ fn paint_graph_row(
     row: &super::graph::Row,
     commit: &crate::model::Commit,
     x0: f32,
+    lane_step: f32,
     top: f32,
     h: f32,
     selected: bool,
     head: bool,
+    remote_tip: bool,
 ) {
-    let lane_x = |l: u16| x0 + LANE_PAD + l.min(23) as f32 * LANE;
+    let lane_x = |l: u16| x0 + LANE_PAD + l.min(23) as f32 * lane_step;
     let mid = top + h / 2.0;
     let bottom = top + h;
     let rail = |color: u16, lit: bool| {
@@ -1436,7 +1479,16 @@ fn paint_graph_row(
     if head {
         painter.circle_filled(c, 7.5, with_alpha(t.accent_glow, alpha));
     }
-    if commit.parents.len() > 1 {
+    if remote_tip {
+        let points = vec![
+            c - vec2(0.0, 5.0),
+            c + vec2(5.0, 0.0),
+            c + vec2(0.0, 5.0),
+            c - vec2(5.0, 0.0),
+        ];
+        let fill = if commit.parents.len() > 1 { t.surface1 } else { col };
+        painter.add(Shape::convex_polygon(points, fill, Stroke::new(1.5, col)));
+    } else if commit.parents.len() > 1 {
         painter.circle_filled(c, 3.25, t.surface1);
         painter.circle_stroke(c, 3.25, Stroke::new(1.5_f32, col));
     } else if !commit.refs.is_empty() {
@@ -1654,7 +1706,7 @@ fn detail_panel(
     if body_rect.height() <= 34.0 {
         return;
     }
-    let files_w = if ui.ctx().content_rect().width() <= AUTHOR_BREAKPOINT {
+    let files_w = if ui.ctx().content_rect().width() <= FILES_BREAKPOINT {
         228.0
     } else {
         260.0
@@ -2479,10 +2531,43 @@ fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
             ry += 48.0;
         }
     }
-    if !app.git_version.is_empty() {
+}
+
+fn footer(app: &App, ui: &mut Ui, full: Rect, t: &Theme) {
+    let painter = ui.painter().clone();
+    let cy = full.bottom() - FOOTER_H / 2.0;
+    let credit = painter.layout_no_wrap("by".into(), theme::sans(11.0), t.text3);
+    let name = painter.layout_no_wrap("VijiMaps".into(), theme::medium(11.0), t.text2);
+    let left = full.left() + GAP + 6.0;
+    let logo = Rect::from_min_size(pos2(left + credit.size().x + 5.0, cy - 7.0), Vec2::splat(14.0));
+    let link = Rect::from_min_max(
+        pos2(logo.left(), cy - 10.0),
+        pos2(logo.right() + 5.0 + name.size().x, cy + 10.0),
+    );
+    let response = ui.interact(link, Id::unique("vijimaps-credit"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, "VijiMaps"));
+    if response.has_focus() {
+        t.focus_outline(&painter, link.expand(2.0), 4);
+    }
+    if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        ui.ctx().open_url(egui::OpenUrl::new_tab("https://vijimaps.com"));
+    }
+    if let Some(texture) = &app.vijimaps_logo {
+        painter.image(
+            texture.id(),
+            logo,
+            Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+    let credit_top = cy - credit.size().y / 2.0;
+    let name_top = cy - name.size().y / 2.0;
+    painter.galley(pos2(left, credit_top), credit, t.text3);
+    painter.galley(pos2(logo.right() + 5.0, name_top), name, t.text2);
+    if app.active.is_none() && !app.git_version.is_empty() {
         painter.text(
-            pos2(cx, shell.bottom() - 8.0),
-            Align2::CENTER_BOTTOM,
+            pos2(full.right() - GAP - 6.0, cy),
+            Align2::RIGHT_CENTER,
             &app.git_version,
             theme::sans(11.0),
             t.text3,
@@ -2496,7 +2581,7 @@ fn status_pill(app: &mut App, ui: &mut Ui, full: Rect, t: &Theme) {
     let painter = ui
         .ctx()
         .layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("pill")));
-    let bottom = full.bottom() - 24.0;
+    let bottom = full.bottom() - FOOTER_H - 16.0;
     if let Some(busy) = &app.busy {
         let text = if busy.progress.is_empty() {
             format!("{}…", busy.label)

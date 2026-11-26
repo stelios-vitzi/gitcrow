@@ -163,6 +163,67 @@ pub fn push(
     Ok(())
 }
 
+pub fn tag(git: &Git, name: &str, action: TagAction) -> Result<()> {
+    if name.is_empty() || name.starts_with('-') {
+        return Err(AppError::new("tag", "Enter a valid tag name."));
+    }
+    let tag_ref = format!("refs/tags/{name}");
+    git.run(&["check-ref-format", &tag_ref], false, None)?;
+    match action {
+        TagAction::Create { commit, message } => {
+            validate_oid(&commit)?;
+            if git.text(&["cat-file", "-t", &commit], false)?.trim() != "commit" {
+                return Err(AppError::new("tag", "Select a commit to tag."));
+            }
+            if let Some(message) = message {
+                if message.trim().is_empty() {
+                    return Err(AppError::new("tag", "Enter a message for the annotated tag."));
+                }
+                git.run(&["tag", "-a", "-m", &message, "--", name, &commit], true, None)?;
+            } else {
+                git.run(&["tag", "--no-sign", "--", name, &commit], true, None)?;
+            }
+        }
+        TagAction::Delete { expected_oid } => {
+            validate_oid(&expected_oid)?;
+            git.run(&["update-ref", "--no-deref", "-d", &tag_ref, &expected_oid], true, None)?;
+        }
+        TagAction::Push { expected_oid, remote } => {
+            validate_oid(&expected_oid)?;
+            if !git.text(&["remote"], false)?.lines().any(|name| name == remote) {
+                return Err(AppError::new("remote", "Select a configured remote."));
+            }
+            if !git
+                .text(&["show-ref", "--verify", "--hash", "--", &tag_ref], false)
+                .is_ok_and(|oid| oid.trim() == expected_oid)
+            {
+                return Err(AppError::new(
+                    "tag",
+                    "The tag changed or was removed. Refresh before retrying.",
+                ));
+            }
+            let config = format!("remote.{remote}.mirror=false");
+            let refspec = format!("{expected_oid}:{tag_ref}");
+            git.run(
+                &[
+                    "-c",
+                    &config,
+                    "push",
+                    "--progress",
+                    "--no-follow-tags",
+                    "--recurse-submodules=no",
+                    "--",
+                    &remote,
+                    &refspec,
+                ],
+                true,
+                None,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn save_recovery_ref(git: &Git, operation: &str, oid: &str) -> Result<()> {
     git.run(
         &[

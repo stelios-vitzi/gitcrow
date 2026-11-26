@@ -55,6 +55,76 @@ impl Fixture {
 }
 
 #[test]
+fn tags_create_push_and_delete_the_selected_ref() {
+    let f = Fixture::new();
+    f.write("readme", "snapshot");
+    f.commit("Initial commit");
+    let git = f.git();
+    let commit = git.text(&["rev-parse", "HEAD"], false).unwrap().trim().to_owned();
+    let tag = |name: &str, action| {
+        f.run(Request::Tag {
+            repo: f.repo.id.clone(),
+            name: name.into(),
+            action,
+        })
+    };
+    let create = |message: Option<&str>| TagAction::Create {
+        commit: commit.clone(),
+        message: message.map(str::to_owned),
+    };
+    assert_eq!(tag("v1", create(None)).unwrap_err().code, "trust");
+    f.trust();
+    assert!(tag("invalid..tag", create(None)).is_err());
+    tag("v1", create(None)).unwrap();
+    tag("release/v2", create(Some("Release two\n\nNotes."))).unwrap();
+    tag("other-annotated", create(Some("Keep this tag local"))).unwrap();
+    assert!(tag("v1", create(Some("Cannot replace v1"))).is_err());
+    let refs = git.refs().unwrap();
+    let lightweight = refs.iter().find(|r| r.full_name == "refs/tags/v1").unwrap();
+    let annotated = refs.iter().find(|r| r.full_name == "refs/tags/release/v2").unwrap();
+    assert_eq!(lightweight.oid, commit);
+    assert!(lightweight.peeled_oid.is_empty());
+    assert_ne!(annotated.oid, commit);
+    assert_eq!(annotated.peeled_oid, commit);
+    assert!(
+        git.text(&["cat-file", "-p", &annotated.oid], false)
+            .unwrap()
+            .contains("Release two\n\nNotes.")
+    );
+
+    let remote_path = f.dir.path().join("tags.git");
+    git.run(&["init", "--bare", remote_path.to_str().unwrap()], true, None)
+        .unwrap();
+    git.run(&["remote", "add", "origin", remote_path.to_str().unwrap()], true, None)
+        .unwrap();
+    git.run(&["config", "remote.origin.mirror", "true"], true, None)
+        .unwrap();
+    git.run(&["config", "push.followTags", "true"], true, None).unwrap();
+    let push = |expected_oid: &str| TagAction::Push {
+        expected_oid: expected_oid.into(),
+        remote: "origin".into(),
+    };
+    assert_eq!(tag("release/v2", push(&commit)).unwrap_err().code, "tag");
+    tag("release/v2", push(&annotated.oid)).unwrap();
+    let remote = Git::new("git".into(), remote_path);
+    let remote_refs = remote.refs().unwrap();
+    assert_eq!(remote_refs.len(), 1);
+    assert_eq!(remote_refs[0].full_name, annotated.full_name);
+    assert_eq!(remote_refs[0].oid, annotated.oid);
+
+    let delete = |expected_oid: &str| TagAction::Delete {
+        expected_oid: expected_oid.into(),
+    };
+    assert!(tag("release/v2", delete(&commit)).is_err());
+    tag("release/v2", delete(&annotated.oid)).unwrap();
+    assert!(git.refs().unwrap().iter().all(|r| r.full_name != annotated.full_name));
+    assert_eq!(remote.refs().unwrap()[0].oid, annotated.oid);
+    tag("release/v2", create(None)).unwrap();
+    assert!(tag("release/v2", push(&commit)).is_err());
+    assert_eq!(remote.refs().unwrap()[0].oid, annotated.oid);
+}
+
+#[test]
 fn empty_repository_is_inspectable_but_mutations_require_trust() {
     let f = Fixture::new();
     assert!(f.git().history(0, "").unwrap().is_empty());

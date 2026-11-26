@@ -27,6 +27,14 @@ pub enum Workflow {
     RemoveRemote(String),
     Push(PushForm),
     ConfirmPush(PushForm, String),
+    CreateTag {
+        commit: String,
+        name: String,
+        message: String,
+        annotated: bool,
+    },
+    DeleteTag(GitRef),
+    PushTag(GitRef, String),
 }
 
 #[derive(Clone)]
@@ -64,6 +72,15 @@ impl Workflow {
 
     pub fn remotes() -> Self {
         Self::Remotes(String::new(), String::new(), true)
+    }
+
+    pub fn create_tag(commit: String) -> Self {
+        Self::CreateTag {
+            commit,
+            name: String::new(),
+            message: String::new(),
+            annotated: false,
+        }
     }
 
     pub fn push(tab: &Tab, remote: String) -> Self {
@@ -112,6 +129,9 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
         Workflow::RemoveRemote(_) => ("Remove remote", 440.0),
         Workflow::Push(_) => ("Push branch", 500.0),
         Workflow::ConfirmPush(..) => ("Replace remote branch history", 520.0),
+        Workflow::CreateTag { .. } => ("Create tag", 460.0),
+        Workflow::DeleteTag(_) => ("Delete local tag", 440.0),
+        Workflow::PushTag(..) => ("Push tag", 440.0),
     };
     let mut action = None;
     let closed = dialog(ctx, t, title, title, width, |ui| {
@@ -175,6 +195,63 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                     )
                 }
                 Workflow::Push(form) => push(ui, t, tab, form),
+                Workflow::CreateTag {
+                    commit,
+                    name,
+                    message,
+                    annotated,
+                } => {
+                    ui.label(RichText::new(format!("Commit  {}", &commit[..commit.len().min(12)])).monospace());
+                    label(ui, t, "Tag name");
+                    ui.add(TextEdit::singleline(name).desired_width(ui.available_width()));
+                    ui.checkbox(annotated, "Annotated tag");
+                    if *annotated {
+                        label(ui, t, "Tag message");
+                        ui.add(
+                            TextEdit::multiline(message)
+                                .desired_width(ui.available_width())
+                                .desired_rows(3),
+                        );
+                    }
+                    let enabled =
+                        tab.can_write() && !name.trim().is_empty() && (!*annotated || !message.trim().is_empty());
+                    tag_buttons(ui, t, tab, "Create tag", name.trim(), enabled, false, || {
+                        TagAction::Create {
+                            commit: commit.clone(),
+                            message: annotated.then(|| message.trim().into()),
+                        }
+                    })
+                }
+                Workflow::DeleteTag(tag) => {
+                    let name = tag_name(tag);
+                    ui.label(format!("Delete the local tag “{name}”?"));
+                    tag_buttons(ui, t, tab, "Delete local tag", name, tab.can_write(), true, || {
+                        TagAction::Delete {
+                            expected_oid: tag.oid.clone(),
+                        }
+                    })
+                }
+                Workflow::PushTag(tag, remote) => {
+                    let name = tag_name(tag);
+                    ui.label(format!("Tag  {name}"));
+                    label(ui, t, "Remote");
+                    ComboBox::from_id_salt("tag-remote")
+                        .selected_text(if remote.is_empty() {
+                            "Select remote"
+                        } else {
+                            remote.as_str()
+                        })
+                        .show_ui(ui, |ui| {
+                            for name in &tab.remotes {
+                                ui.selectable_value(remote, name.clone(), name);
+                            }
+                        });
+                    let enabled = tab.can_write() && tab.remotes.contains(remote);
+                    tag_buttons(ui, t, tab, "Push tag", name, enabled, false, || TagAction::Push {
+                        expected_oid: tag.oid.clone(),
+                        remote: remote.clone(),
+                    })
+                }
                 Workflow::ConfirmPush(form, oid) => {
                     ui.label(format!(
                         "Replace the history of {}/{} with local branch {}?",
@@ -204,6 +281,36 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
         Some(Action::Close) => {}
         None if closed => {}
         None => app.overlay = Overlay::Workflow(workflow),
+    }
+}
+
+fn tag_name(tag: &GitRef) -> &str {
+    tag.full_name.strip_prefix("refs/tags/").unwrap_or(&tag.name)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tag_buttons(
+    ui: &mut Ui,
+    t: &Theme,
+    tab: &Tab,
+    title: &'static str,
+    name: &str,
+    enabled: bool,
+    danger: bool,
+    action: impl FnOnce() -> TagAction,
+) -> Option<Action> {
+    match buttons(ui, t, "Cancel", title, enabled, danger) {
+        Some(true) => Some(Action::Mutate(
+            title,
+            Request::Tag {
+                repo: tab.info.id.clone(),
+                name: name.into(),
+                action: action(),
+            },
+            Then::Refresh,
+        )),
+        Some(false) => Some(Action::Close),
+        None => None,
     }
 }
 
