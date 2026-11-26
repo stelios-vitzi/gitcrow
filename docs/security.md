@@ -41,7 +41,9 @@ This machine has Git 2.46.2.windows.1, which is affected by [Git's July 2025 sec
 
 The detection accepts these patched maintenance releases, or anything newer: 2.43.7, 2.44.4, 2.45.4, 2.46.4, 2.47.3, 2.48.2, 2.49.1, 2.50.1. This list is a historical patch floor, not an assessment of future releases or advisories. Recheck Git advisories immediately before a release.
 
-## Release procedure
+## Production release procedure
+
+GitHub Actions publishes development prereleases as unsigned packages. Complete the following before distributing a signed production release.
 
 1. Update to the latest compatible stable crates (`cargo update`) and run fmt, clippy and the full test suite on all three OSes.
 2. Run `cargo audit --deny warnings`. Review every entry in `.cargo/audit.toml`, and remove any exception that is no longer needed.

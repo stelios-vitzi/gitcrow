@@ -72,4 +72,8 @@ Repository contents and history are never copied into this database.
 - `assets/`: app icons and the bundled Geist / Geist Mono fonts (SIL Open Font License, see `assets/fonts/OFL.txt`).
 - `docs/`: specification, architecture, security, validation status, backlog and the design mockup.
 
-Build each platform on that platform. Installers, signing and notarization are not configured yet; `cargo build --release` produces a standalone executable.
+## CI and releases
+
+The CI workflow runs formatting, Clippy, tests, release builds, and the RustSec audit. Run **Desktop build and release** manually in GitHub Actions to download unsigned packages from the workflow run.
+
+Push a tag matching the version in `Cargo.toml` (for example, `v0.2.0`) to publish an unsigned GitHub prerelease after CI passes. Releases include a Windows x64 ZIP, a Linux x64 tarball, macOS app bundles for Apple Silicon and Intel, and a `SHA256SUMS` file. Version changes belong in both `Cargo.toml` and `Cargo.lock` before tagging.

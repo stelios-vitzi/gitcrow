@@ -43,7 +43,7 @@ The Git tests cover:
 
 ## Artifacts
 
-`cargo build --release` produces `target/release/vijigit` (`vijigit.exe` on Windows; it carries the app icon). Build artifacts are Git-ignored. There is currently no installer. The Tauri bundler was removed together with Tauri.
+`cargo build --release` produces `target/release/vijigit` (`vijigit.exe` on Windows; it carries the app icon). The desktop release workflow packages unsigned builds as a Windows ZIP, a Linux executable tarball, and macOS app bundle tarballs. Tagged builds publish a GitHub prerelease after the native checks and RustSec audit pass.
 
 ## Known limits
 
