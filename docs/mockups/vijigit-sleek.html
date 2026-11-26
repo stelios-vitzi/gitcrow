@@ -1,0 +1,1193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>VijiGit Mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+/* ─────────────────────────────────────────────────────────────
+   Dials
+   Mode: both (dark-first)  ·  Neutral: cool, H 262  ·  Accent: blue, H 262
+   Density: compact  ·  Depth: layered  ·  Motion: subtle
+   Light effects: ambient canvas light + translucent palette material
+   ───────────────────────────────────────────────────────────── */
+
+:root {
+  --H: 262;
+  color-scheme: light;
+
+  /* Type */
+  --font: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  --fs-1: 11px;   /* meta, code */
+  --fs-2: 12px;   /* UI, body */
+  --fs-3: 13px;   /* group titles */
+  --fs-4: 16px;   /* focal subject */
+
+  /* Radius: controls · rows · panels · sheets */
+  --r-xs: 4px;
+  --r-s: 6px;
+  --r-l: 12px;
+  --r-xl: 16px;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --row: 26px;
+  --gap: 8px;           /* shell gutter between panels */
+  --inset: 6px;         /* list inset inside panels (12 − 6 = 6 row radius) */
+
+  /* Light theme */
+  --canvas:         oklch(95.4% 0.009 var(--H));
+  --surface-1:      oklch(99.1% 0.004 var(--H));
+  --surface-2:      oklch(99.7% 0.002 var(--H));
+  --surface-sunken: oklch(95.6% 0.008 var(--H));
+  --fill-hover:     oklch(50% 0.02 var(--H) / 0.06);
+  --fill-press:     oklch(50% 0.02 var(--H) / 0.10);
+  --hairline:       oklch(50% 0.01 var(--H) / 0.09);
+
+  --text-1: oklch(22% 0.014 var(--H));
+  --text-2: oklch(42% 0.014 var(--H));
+  --text-3: oklch(53% 0.012 var(--H));
+
+  --accent:      oklch(55% 0.19 var(--H));
+  --accent-text: oklch(48% 0.19 var(--H));
+  --on-accent:   oklch(99% 0.004 var(--H));
+  --accent-tint: oklch(55% 0.19 var(--H) / 0.10);
+  --accent-glow: oklch(60% 0.19 var(--H) / 0.22);
+
+  --add: oklch(52% 0.13 152);
+  --del: oklch(53% 0.18 22);
+  --mod: oklch(56% 0.12 70);
+  --ren: oklch(52% 0.17 305);
+  --add-bg: oklch(70% 0.14 152 / 0.12);
+  --del-bg: oklch(68% 0.16 22 / 0.11);
+
+  --lane-0: var(--accent);
+  --lane-1: oklch(58% 0.17 305);
+  --lane-2: oklch(68% 0.14 70);
+
+  --syn-kw:  oklch(50% 0.17 305);
+  --syn-str: oklch(50% 0.10 190);
+  --syn-num: oklch(55% 0.13 55);
+  --syn-var: oklch(48% 0.15 var(--H));
+
+  --scrim: oklch(30% 0.03 var(--H) / 0.22);
+  --material: oklch(99.5% 0.003 var(--H) / 0.78);
+
+  --shadow-color: 30% 0.04 var(--H);
+  --shadow-1: 0 1px 2px oklch(var(--shadow-color) / 0.07),
+              0 4px 14px oklch(var(--shadow-color) / 0.06);
+  --shadow-2: 0 2px 6px oklch(var(--shadow-color) / 0.08),
+              0 12px 32px oklch(var(--shadow-color) / 0.12);
+  --shadow-3: 0 6px 12px oklch(var(--shadow-color) / 0.08),
+              0 28px 72px oklch(var(--shadow-color) / 0.22);
+}
+
+/* Dark theme — soft charcoal, elevation = lighter */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --canvas:         oklch(19.5% 0.012 var(--H));
+    --surface-1:      oklch(24% 0.013 var(--H));
+    --surface-2:      oklch(29% 0.014 var(--H));
+    --surface-sunken: oklch(20.5% 0.012 var(--H));
+    --fill-hover:     oklch(90% 0.01 var(--H) / 0.06);
+    --fill-press:     oklch(90% 0.01 var(--H) / 0.10);
+    --hairline:       oklch(100% 0 0 / 0.06);
+
+    --text-1: oklch(95% 0.006 var(--H));
+    --text-2: oklch(79% 0.012 var(--H));
+    --text-3: oklch(66% 0.012 var(--H));
+
+    --accent:      oklch(72% 0.14 var(--H));
+    --accent-text: oklch(79% 0.11 var(--H));
+    --on-accent:   oklch(18% 0.03 var(--H));
+    --accent-tint: oklch(72% 0.14 var(--H) / 0.14);
+    --accent-glow: oklch(72% 0.14 var(--H) / 0.28);
+
+    --add: oklch(78% 0.13 152);
+    --del: oklch(75% 0.13 22);
+    --mod: oklch(82% 0.12 80);
+    --ren: oklch(77% 0.12 305);
+    --add-bg: oklch(72% 0.14 152 / 0.11);
+    --del-bg: oklch(70% 0.14 22 / 0.11);
+
+    --lane-1: oklch(72% 0.14 305);
+    --lane-2: oklch(80% 0.12 75);
+
+    --syn-kw:  oklch(78% 0.12 305);
+    --syn-str: oklch(80% 0.09 190);
+    --syn-num: oklch(82% 0.10 60);
+    --syn-var: oklch(80% 0.10 var(--H));
+
+    --scrim: oklch(12% 0.02 var(--H) / 0.45);
+    --material: oklch(28% 0.014 var(--H) / 0.78);
+
+    --shadow-color: 9% 0.015 var(--H);
+    --shadow-1: 0 1px 2px oklch(var(--shadow-color) / 0.40), 0 6px 16px oklch(var(--shadow-color) / 0.28),
+                inset 0 1px 0 oklch(100% 0 0 / 0.055);
+    --shadow-2: 0 2px 6px oklch(var(--shadow-color) / 0.45), 0 14px 36px oklch(var(--shadow-color) / 0.40),
+                inset 0 1px 0 oklch(100% 0 0 / 0.07);
+    --shadow-3: 0 6px 14px oklch(var(--shadow-color) / 0.50), 0 32px 80px oklch(var(--shadow-color) / 0.55),
+                inset 0 1px 0 oklch(100% 0 0 / 0.08);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas:         oklch(19.5% 0.012 var(--H));
+  --surface-1:      oklch(24% 0.013 var(--H));
+  --surface-2:      oklch(29% 0.014 var(--H));
+  --surface-sunken: oklch(20.5% 0.012 var(--H));
+  --fill-hover:     oklch(90% 0.01 var(--H) / 0.06);
+  --fill-press:     oklch(90% 0.01 var(--H) / 0.10);
+  --hairline:       oklch(100% 0 0 / 0.06);
+
+  --text-1: oklch(95% 0.006 var(--H));
+  --text-2: oklch(79% 0.012 var(--H));
+  --text-3: oklch(66% 0.012 var(--H));
+
+  --accent:      oklch(72% 0.14 var(--H));
+  --accent-text: oklch(79% 0.11 var(--H));
+  --on-accent:   oklch(18% 0.03 var(--H));
+  --accent-tint: oklch(72% 0.14 var(--H) / 0.14);
+  --accent-glow: oklch(72% 0.14 var(--H) / 0.28);
+
+  --add: oklch(78% 0.13 152);
+  --del: oklch(75% 0.13 22);
+  --mod: oklch(82% 0.12 80);
+  --ren: oklch(77% 0.12 305);
+  --add-bg: oklch(72% 0.14 152 / 0.11);
+  --del-bg: oklch(70% 0.14 22 / 0.11);
+
+  --lane-1: oklch(72% 0.14 305);
+  --lane-2: oklch(80% 0.12 75);
+
+  --syn-kw:  oklch(78% 0.12 305);
+  --syn-str: oklch(80% 0.09 190);
+  --syn-num: oklch(82% 0.10 60);
+  --syn-var: oklch(80% 0.10 var(--H));
+
+  --scrim: oklch(12% 0.02 var(--H) / 0.45);
+  --material: oklch(28% 0.014 var(--H) / 0.78);
+
+  --shadow-color: 9% 0.015 var(--H);
+  --shadow-1: 0 1px 2px oklch(var(--shadow-color) / 0.40), 0 6px 16px oklch(var(--shadow-color) / 0.28),
+              inset 0 1px 0 oklch(100% 0 0 / 0.055);
+  --shadow-2: 0 2px 6px oklch(var(--shadow-color) / 0.45), 0 14px 36px oklch(var(--shadow-color) / 0.40),
+              inset 0 1px 0 oklch(100% 0 0 / 0.07);
+  --shadow-3: 0 6px 14px oklch(var(--shadow-color) / 0.50), 0 32px 80px oklch(var(--shadow-color) / 0.55),
+              inset 0 1px 0 oklch(100% 0 0 / 0.08);
+}
+
+/* ───────────── Base ───────────── */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font: 400 var(--fs-2)/1.5 var(--font);
+  color: var(--text-1);
+  background-color: var(--canvas);
+  /* Ambient light: felt, not seen */
+  background-image: radial-gradient(120% 70% at 50% -20%, oklch(from var(--canvas) calc(l + 0.035) c h), transparent 70%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "ss01", "cv11";
+  overflow: hidden;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+:focus-visible { outline: 2px solid oklch(from var(--accent) l c h / 0.7); outline-offset: 2px; border-radius: var(--r-s); }
+::selection { background: var(--accent-tint); }
+
+/* Custom scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--fill-press) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--fill-press); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: oklch(from var(--text-3) l c h / 0.4); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* ───────────── Controls ───────────── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px; border-radius: var(--r-s);
+  font-weight: 500; color: var(--text-2); white-space: nowrap;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), transform 100ms var(--ease), box-shadow 160ms var(--ease);
+}
+.btn:hover { background: var(--fill-hover); color: var(--text-1); }
+.btn:active { background: var(--fill-press); transform: scale(0.98); }
+.btn.icon { width: 28px; padding: 0; justify-content: center; }
+.btn.primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 1px 2px oklch(var(--shadow-color) / 0.12), 0 4px 12px oklch(from var(--accent) l c h / 0.22); }
+.btn.primary:hover { background: oklch(from var(--accent) calc(l + 0.03) c h); color: var(--on-accent); }
+.btn.sm { height: 22px; padding: 0 8px; font-size: var(--fs-1); gap: 4px; }
+.btn .count { color: inherit; opacity: 0.72; font-variant-numeric: tabular-nums; }
+
+kbd {
+  font: 500 10px/1 var(--mono); color: var(--text-3);
+  padding: 3px 5px; border-radius: var(--r-xs); background: var(--fill-hover);
+}
+.btn.primary kbd { color: var(--on-accent); background: oklch(100% 0 0 / 0.16); }
+
+.field {
+  display: flex; align-items: center; gap: 8px;
+  height: 28px; padding: 0 10px; border-radius: var(--r-s);
+  background: var(--surface-sunken); color: var(--text-3);
+  box-shadow: inset 0 1px 2px oklch(var(--shadow-color) / 0.05);
+  transition: background-color 160ms var(--ease);
+}
+.field:focus-within { background: var(--surface-1); box-shadow: 0 0 0 2px oklch(from var(--accent) l c h / 0.55); }
+.field input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text-1); }
+.field input::placeholder, textarea::placeholder { color: var(--text-3); }
+
+.segmented { display: inline-flex; padding: 2px; border-radius: var(--r-s); background: var(--surface-sunken); }
+.segmented button { height: 20px; padding: 0 10px; border-radius: 4px; font-size: var(--fs-1); font-weight: 500; color: var(--text-2); transition: background-color 160ms var(--ease), color 160ms var(--ease), box-shadow 160ms var(--ease); }
+.segmented button[aria-pressed="true"] { background: var(--surface-2); color: var(--text-1); box-shadow: var(--shadow-1); }
+
+/* ───────────── Shell ───────────── */
+.app { display: grid; grid-template-rows: 40px minmax(0, 1fr); height: 100dvh; }
+
+.titlebar {
+  display: flex; align-items: center; gap: 4px;
+  padding-left: calc(var(--gap) + 12px);
+  user-select: none;
+}
+.brand { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-right: 10px; color: var(--accent); }
+.brand svg { width: 18px; height: 18px; }
+
+.tabs { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tab {
+  position: relative; display: flex; align-items: center;
+  height: 26px; padding: 0 6px 0 10px; border-radius: var(--r-s);
+  color: var(--text-2); font-weight: 500;
+  transition: background-color 160ms var(--ease), color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+.tab:hover { background: var(--fill-hover); color: var(--text-1); }
+.tab[aria-selected="true"] { background: var(--surface-1); color: var(--text-1); box-shadow: var(--shadow-1); }
+.tab .close { display: grid; place-items: center; width: 16px; height: 16px; margin-left: 4px; border-radius: 6px; color: var(--text-3); opacity: 0; transition: opacity 120ms var(--ease); }
+.tab .close svg { width: 10px; height: 10px; }
+.tab:hover .close, .tab[aria-selected="true"] .close, .tab .close:focus-visible { opacity: 1; }
+.tab .close:hover { background: var(--fill-press); color: var(--text-1); }
+
+.titlebar .spacer { flex: 1; min-width: 16px; }
+.palette-trigger { width: min(300px, 28vw); justify-content: flex-start; cursor: text; }
+.palette-trigger span { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-trigger:hover { background: oklch(from var(--surface-sunken) calc(l - 0.01) c h); }
+
+.win { display: flex; margin-left: 8px; align-self: stretch; }
+.win button { width: 42px; display: grid; place-items: center; color: var(--text-2); transition: background-color 120ms var(--ease), color 120ms var(--ease); }
+.win button svg { width: 12px; height: 12px; stroke-width: 1.3; }
+.win button:hover { background: var(--fill-hover); color: var(--text-1); }
+.win button.x:hover { background: oklch(58% 0.2 25); color: oklch(99% 0 0); }
+
+.shell {
+  display: grid; grid-template-columns: 216px minmax(0, 1fr);
+  gap: var(--gap); padding: 0 var(--gap) var(--gap); min-height: 0;
+}
+.panel {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  background: var(--surface-1); border-radius: var(--r-l); box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+
+/* ───────────── Sidebar ───────────── */
+.sidebar { padding: var(--inset); gap: 16px; overflow-y: auto; }
+.nav { display: flex; flex-direction: column; gap: 2px; padding-top: var(--inset); }
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  height: 28px; padding: 0 10px; border-radius: var(--r-s);
+  color: var(--text-2); font-weight: 500; text-align: left; width: 100%;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.nav-item:hover { background: var(--fill-hover); color: var(--text-1); }
+.nav-item[aria-current="page"] { background: var(--fill-press); color: var(--text-1); }
+.nav-item .grow { flex: 1; }
+.nav-item .count { color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+.group h2 {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 0 0 2px; height: 22px; padding: 0 2px 0 10px;
+  font-size: 10.5px; font-weight: 500; color: var(--text-3); letter-spacing: 0.02em;
+}
+.group h2 .btn.icon { width: 20px; height: 20px; opacity: 0; }
+.group:hover h2 .btn.icon, .group h2 .btn.icon:focus-visible { opacity: 1; }
+.ref {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  height: 24px; padding: 0 10px; border-radius: var(--r-s);
+  color: var(--text-2); text-align: left;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.ref:hover { background: var(--fill-hover); color: var(--text-1); }
+.ref .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref .prefix { color: var(--text-3); }
+.ref .sync { color: var(--text-3); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.ref.current { color: var(--text-1); font-weight: 600; }
+.ref.current .sync { font-weight: 400; }
+.ref.indent { padding-left: 28px; }
+.ref .chev { width: 12px; height: 12px; color: var(--text-3); transition: transform 200ms var(--ease); margin-left: -2px; }
+.ref[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.collapsible { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 240ms var(--ease); }
+.collapsible > div { overflow: hidden; }
+.collapsible.closed { grid-template-rows: 0fr; }
+
+/* ───────────── Main / history ───────────── */
+.main { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--gap); min-height: 0; min-width: 0; }
+.view[hidden] { display: none !important; }
+
+.toolbar {
+  display: flex; align-items: center; gap: 4px;
+  height: 40px; flex: none; padding: 0 var(--inset);
+}
+.toolbar .spacer { flex: 1; }
+.branch-btn { padding: 0 8px; color: var(--text-1); }
+.branch-btn strong { font-weight: 600; }
+.branch-btn .chev { width: 12px; height: 12px; color: var(--text-3); }
+.toolbar .sep { width: 8px; }
+.search { width: 220px; }
+
+.history { position: relative; flex: 1; overflow: auto; padding: 0 var(--inset) var(--inset); outline: none; scroll-padding-top: 22px; }
+.history-head {
+  position: sticky; top: 0; z-index: 2;
+  display: grid; grid-template-columns: var(--graph-w, 48px) minmax(0, 1fr) 120px 72px 56px;
+  column-gap: 12px; align-items: center; height: 22px; padding: 0 var(--inset);
+  background: var(--surface-1);
+  font-size: 10.5px; font-weight: 500; color: var(--text-3); letter-spacing: 0.02em;
+}
+.history-head span:last-child { text-align: right; }
+.graph { position: absolute; top: 22px; left: 0; pointer-events: none; overflow: visible; z-index: 1; }
+.graph .rail { fill: none; stroke-width: 1.5; stroke-linecap: round; opacity: 0.9; }
+.graph .rail.faded { opacity: 0.28; }
+.graph .node { transition: r 140ms var(--ease); }
+.graph .sel-ring { fill: none; stroke: var(--accent); stroke-width: 1.5; transition: cy 160ms var(--ease), cx 160ms var(--ease); }
+.row {
+  position: relative;
+  display: grid; grid-template-columns: var(--graph-w, 48px) minmax(0, 1fr) 120px 72px 56px;
+  align-items: center; column-gap: 12px;
+  height: var(--row); padding: 0 var(--inset); border-radius: 5px;
+  cursor: default; color: var(--text-1);
+  transition: background-color 120ms var(--ease), opacity 160ms var(--ease);
+}
+.row:hover { background: var(--fill-hover); }
+.row[aria-selected="true"] { background: var(--accent-tint); }
+.row .msg { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.row .subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.merge .subject { color: var(--text-3); }
+.row .author { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); }
+.row .date { color: var(--text-3); font-size: var(--fs-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .hash { color: var(--text-3); font-size: 10.5px; text-align: right; }
+.row[aria-selected="true"] .hash, .row:hover .hash { color: var(--text-2); }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  height: 16px; padding: 0 6px; border-radius: 4px;
+  font-size: 10.5px; font-weight: 500; line-height: 1;
+  background: var(--fill-hover); color: var(--text-2);
+}
+.chip svg { width: 10px; height: 10px; }
+.chip.head { background: var(--accent-tint); color: var(--accent-text); }
+.chip.l1 { background: oklch(from var(--lane-1) l c h / 0.14); color: var(--ren); }
+.chip.l2 { background: oklch(from var(--lane-2) l c h / 0.16); color: var(--mod); }
+.chip.remote { background: none; box-shadow: inset 0 0 0 1px var(--hairline); color: var(--text-3); }
+
+/* ───────────── Commit detail ───────────── */
+.detail-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px; padding: 14px 16px 12px; flex: none; }
+.detail-head h1 { margin: 0; font-size: var(--fs-4); font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
+.detail-head p { grid-column: 1; margin: 2px 0 0; color: var(--text-2); max-width: 78ch; }
+.meta { grid-column: 1; display: flex; align-items: center; gap: 12px; margin-top: 8px; color: var(--text-2); font-size: var(--fs-1); flex-wrap: wrap; }
+.meta .who { color: var(--text-1); font-weight: 500; }
+.hash-btn { display: inline-flex; align-items: center; gap: 6px; height: 20px; margin-left: -6px; padding: 0 6px; border-radius: 4px; color: var(--text-2); font-family: var(--mono); font-size: var(--fs-1); transition: background-color 140ms var(--ease); }
+.hash-btn svg { width: 12px; height: 12px; color: var(--text-3); opacity: 0; transition: opacity 120ms var(--ease); }
+.hash-btn:hover { background: var(--fill-hover); color: var(--text-1); }
+.hash-btn:hover svg, .hash-btn:focus-visible svg { opacity: 1; }
+.head-actions { grid-row: 1 / span 3; grid-column: 2; display: flex; gap: 4px; align-self: start; margin-top: -4px; margin-right: -8px; }
+
+.detail-body { display: grid; grid-template-columns: 260px minmax(0, 1fr); flex: 1; min-height: 0; padding: 0 var(--inset) var(--inset); gap: var(--inset); }
+.files { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.file {
+  display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  height: 28px; padding: 0 10px 0 12px; border-radius: var(--r-s); text-align: left; width: 100%;
+  color: var(--text-1);
+  transition: background-color 120ms var(--ease);
+}
+.file:hover { background: var(--fill-hover); }
+.file[aria-selected="true"] { background: var(--fill-press); }
+.file .path { display: flex; align-items: baseline; min-width: 0; gap: 0; white-space: nowrap; }
+.file .base { flex: none; }
+.file .dir { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; padding-left: 8px; font-size: var(--fs-1); }
+.file .stat { font: 10.5px var(--mono); display: flex; gap: 6px; }
+.st { font: 600 10.5px/1 var(--mono); text-align: center; }
+.st.M { color: var(--mod); } .st.A { color: var(--add); } .st.D { color: var(--del); } .st.R { color: var(--ren); }
+.plus { color: var(--add); } .minus { color: var(--del); }
+
+/* Diff well */
+.diff { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-sunken); border-radius: var(--r-s); }
+.diff-head { display: flex; align-items: center; gap: 10px; height: 34px; flex: none; padding: 0 6px 0 12px; font-size: var(--fs-1); }
+.diff-head .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-head .path .dir { color: var(--text-3); }
+.diff-head .stat { font: 10.5px var(--mono); display: flex; gap: 6px; }
+.code { flex: 1; overflow: auto; padding-bottom: 8px; font: var(--fs-1)/18px var(--mono); tab-size: 2; }
+.code table { border-collapse: collapse; min-width: 100%; }
+.code td { padding: 0; white-space: pre; vertical-align: top; }
+.code .ln { width: 1%; min-width: 36px; padding: 0 6px 0 10px; text-align: right; color: var(--text-3); opacity: 0.8; user-select: none; }
+.code .sg { width: 16px; text-align: center; color: var(--text-3); user-select: none; }
+.code .tx { padding-right: 24px; color: var(--text-1); }
+.code tr.add { background: var(--add-bg); }
+.code tr.add .sg { color: var(--add); }
+.code tr.del { background: var(--del-bg); }
+.code tr.del .sg { color: var(--del); }
+.code tr.hunk td { height: 28px; vertical-align: middle; color: var(--text-3); }
+.code tr.hunk .tx { padding-left: 0; }
+.code tr.hunk .hunk-wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.code tr.hunk + tr td { padding-top: 0; }
+.code mark { background: oklch(from var(--add) l c h / 0.22); color: inherit; border-radius: 3px; }
+.code tr.del mark { background: oklch(from var(--del) l c h / 0.22); }
+.tk-kw { color: var(--syn-kw); }
+.tk-str { color: var(--syn-str); }
+.tk-num { color: var(--syn-num); }
+.tk-var { color: var(--syn-var); }
+.tk-com { color: var(--text-3); font-style: italic; }
+
+/* ───────────── Changes view ───────────── */
+.changes { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: var(--gap); min-height: 0; min-width: 0; }
+.stage { padding: var(--inset); }
+.stage-lists { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding-top: var(--inset); }
+.stage-group h2 {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 0 0 2px; height: 26px; padding: 0 0 0 10px;
+  font-size: var(--fs-3); font-weight: 600; letter-spacing: -0.005em;
+}
+.stage-group h2 .count { color: var(--text-3); font-weight: 400; margin-left: 8px; font-variant-numeric: tabular-nums; }
+.file .act { width: 20px; height: 20px; margin-right: -4px; opacity: 0; }
+.file:hover .act, .file:focus-within .act, .file[aria-selected="true"] .act { opacity: 1; }
+.file.with-act { grid-template-columns: 12px minmax(0, 1fr) auto; }
+
+.composer { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px var(--inset) var(--inset); }
+.composer input, .composer textarea {
+  width: 100%; border: 0; outline: 0; resize: none;
+  background: var(--surface-sunken); color: var(--text-1);
+  border-radius: var(--r-s); padding: 7px 10px;
+  box-shadow: inset 0 1px 2px oklch(var(--shadow-color) / 0.05);
+  transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+.composer input { height: 32px; font-weight: 500; }
+.composer textarea { height: 72px; line-height: 1.5; }
+.composer input:focus, .composer textarea:focus { background: var(--surface-2); box-shadow: 0 0 0 2px oklch(from var(--accent) l c h / 0.55); }
+.composer .subject-wrap { position: relative; }
+.composer .limit { position: absolute; right: 12px; top: 50%; translate: 0 -50%; color: var(--text-3); font-size: var(--fs-1); font-variant-numeric: tabular-nums; pointer-events: none; opacity: 0; transition: opacity 140ms var(--ease); }
+.composer .subject-wrap:focus-within .limit { opacity: 1; }
+.composer .btn.primary { height: 32px; justify-content: center; margin-top: 2px; }
+.composer .btn.primary .lbl { flex: 1; text-align: center; padding-left: 36px; }
+
+.changes .diff-panel { padding: var(--inset); }
+.changes .diff { flex: 1; }
+
+/* ───────────── Command palette ───────────── */
+.scrim {
+  position: fixed; inset: 0; z-index: 50; background: var(--scrim);
+  display: flex; justify-content: center; align-items: flex-start; padding: 14vh 16px 16px;
+  opacity: 0; pointer-events: none; transition: opacity 180ms var(--ease);
+}
+.scrim.open { opacity: 1; pointer-events: auto; }
+.palette {
+  width: min(560px, 100%); border-radius: var(--r-xl); overflow: hidden;
+  background: var(--material); box-shadow: var(--shadow-3);
+  backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  transform: translateY(-6px) scale(0.98); transform-origin: top center;
+  transition: transform 220ms var(--ease);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .palette { background: var(--surface-2); } }
+.scrim.open .palette { transform: none; }
+.palette .q { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 16px; color: var(--text-3); }
+.palette .q svg { width: 16px; height: 16px; }
+.palette .q input { flex: 1; border: 0; outline: 0; background: none; font-size: var(--fs-3); color: var(--text-1); }
+.palette .q input::placeholder { color: var(--text-3); }
+.palette .list { max-height: min(380px, 50vh); overflow-y: auto; padding: 0 var(--gap) var(--gap); }
+.palette .glabel { padding: 10px 10px 3px; font-size: 10.5px; font-weight: 500; color: var(--text-3); }
+.palette .opt {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  height: 32px; padding: 0 10px; border-radius: 8px; text-align: left;
+  color: var(--text-1);
+}
+.palette .opt svg { color: var(--text-2); }
+.palette .opt .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette .opt .hint { color: var(--text-3); }
+.palette .opt[aria-selected="true"] { background: var(--accent-tint); }
+.palette .opt[aria-selected="true"] svg { color: var(--accent-text); }
+.palette .empty { padding: 24px 12px 28px; text-align: center; color: var(--text-3); }
+
+/* ───────────── Toast ───────────── */
+.toast {
+  position: fixed; left: 50%; bottom: 24px; z-index: 60;
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 14px;
+  border-radius: 10px; background: var(--surface-2); box-shadow: var(--shadow-2);
+  color: var(--text-1); font-weight: 500;
+  translate: -50% 8px; opacity: 0; pointer-events: none;
+  transition: opacity 180ms var(--ease), translate 220ms var(--ease);
+}
+.toast.show { opacity: 1; translate: -50% 0; }
+.toast svg { color: var(--add); }
+
+/* ───────────── Sidebar sheet (narrow) ───────────── */
+.sidebar-toggle { display: none; }
+
+@media (max-width: 1280px) {
+  .row { grid-template-columns: var(--graph-w, 48px) minmax(0, 1fr) 72px 56px; }
+  .row .author, .history-head .h-author { display: none; }
+  .history-head { grid-template-columns: var(--graph-w, 48px) minmax(0, 1fr) 72px 56px; }
+  .detail-body { grid-template-columns: 228px minmax(0, 1fr); }
+}
+@media (max-width: 1040px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar {
+    position: fixed; z-index: 40; top: 40px; bottom: var(--gap); left: var(--gap); width: 248px;
+    box-shadow: var(--shadow-3); background: var(--surface-2);
+    transform: translateX(calc(-100% - 24px)); transition: transform 280ms var(--ease);
+  }
+  body.sidebar-open .sidebar { transform: none; }
+  .sidebar-toggle { display: inline-flex; margin-right: 4px; }
+  .brand { display: none; }
+  .titlebar { padding-left: calc(var(--gap) + 4px); }
+  .search { width: 200px; }
+  .changes { grid-template-columns: 288px minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  body { overflow: auto; }
+  .app { height: auto; min-height: 100dvh; grid-template-rows: 48px auto; }
+  .titlebar { padding: 0 16px; padding-top: env(safe-area-inset-top); gap: 4px; }
+  .win, .tab:not([aria-selected="true"]), .tabs > .btn { display: none; }
+  .palette-trigger { width: 40px; padding: 0; justify-content: center; }
+  .palette-trigger span, .palette-trigger kbd { display: none; }
+  .btn.icon { width: 36px; height: 36px; }
+  .shell { padding: 0 var(--gap) max(var(--gap), env(safe-area-inset-bottom)); }
+  .sidebar { top: 48px; }
+  .main { grid-template-rows: auto auto; }
+  .history { max-height: 56dvh; }
+  .toolbar { height: auto; flex-wrap: wrap; padding: var(--inset); row-gap: 8px; }
+  .toolbar .lbl { display: none; }
+  .toolbar .sep { display: none; }
+  .search { order: 10; width: 100%; height: 36px; }
+  .search input { font-size: 16px; }
+  :root { --row: 34px; }
+  .row { grid-template-columns: var(--graph-w, 48px) minmax(0, 1fr) 64px; }
+  .row .hash, .history-head .h-hash { display: none; }
+  .history-head { grid-template-columns: var(--graph-w, 48px) minmax(0, 1fr) 64px; }
+  .detail-head { grid-template-columns: minmax(0, 1fr) auto; padding: 16px 12px 12px; }
+  .detail-head h1 { font-size: 18px; }
+  .detail-head p, .detail-head .meta { grid-column: 1 / -1; }
+  .head-actions { grid-row: 1; margin-right: 0; }
+  .head-actions .lbl { display: none; }
+  .head-actions .btn:not(.icon) { width: 36px; height: 36px; padding: 0; justify-content: center; }
+  .detail-body { grid-template-columns: minmax(0, 1fr); }
+  .files { max-height: none; }
+  .diff { min-height: 360px; }
+  .changes { grid-template-columns: minmax(0, 1fr); }
+  .composer input, .composer textarea { font-size: 16px; }
+  .file { height: 40px; }
+  .file .act { opacity: 1; width: 36px; height: 36px; }
+  .palette .opt { height: 44px; }
+  .scrim { align-items: flex-end; padding: 0; }
+  .palette { border-radius: var(--r-xl) var(--r-xl) 0 0; padding-bottom: env(safe-area-inset-bottom); transform: translateY(24px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; }
+}
+@media (forced-colors: active) {
+  .panel, .field, .palette, .diff, .composer input, .composer textarea { border: 1px solid CanvasText; }
+}
+</style>
+</head>
+<body>
+
+<!-- Icon sprite: one set, 1.6 stroke -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="7" r="2.5"/><path d="M6 8v8M18 9.5c0 4.5-4 5-9.5 7"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-changes" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 10.5v5M9.5 13h5M9.5 18h5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+  <symbol id="i-fetch" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.5H14M5.5 21v-4.5H10"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4.5v15M18 13.5l-6 6-6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19.5v-15M6 10.5l6-6 6 6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12.5 18H19"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
+  <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="m9.5 6.5 5.5 5.5-5.5 5.5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.6 6.6a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8" cy="8" r="1.3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5V4.5a1.5 1.5 0 0 0-1.5-1.5H5a1.5 1.5 0 0 0-1.5 1.5V14A1.5 1.5 0 0 0 5 15.5h.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-clone" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></symbol>
+  <symbol id="i-checkout" viewBox="0 0 24 24"><path d="M5 12h12M12 6l6 6-6 6"/></symbol>
+  <symbol id="i-win-min" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-win-max" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="titlebar" data-tauri-drag-region>
+    <button class="btn icon sidebar-toggle" aria-label="Show sidebar" aria-expanded="false" id="sidebarToggle"><svg class="i"><use href="#i-sidebar"/></svg></button>
+    <span class="brand" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <path d="M7 4v16" opacity=".45"/>
+        <path d="M7 9c0 4 10 2 10 7"/>
+        <circle cx="7" cy="9" r="2.2" fill="currentColor" stroke="none"/>
+        <circle cx="17" cy="17" r="2.2" fill="currentColor" stroke="none"/>
+      </svg>
+    </span>
+    <nav class="tabs" role="tablist" aria-label="Open repositories">
+      <div class="tab" role="tab" aria-selected="true" tabindex="0" title="C:\Projects\vijigit">vijigit<button class="close" aria-label="Close vijigit"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="tab" role="tab" aria-selected="false" tabindex="-1" title="C:\Projects\atlas-api">atlas-api<button class="close" aria-label="Close atlas-api"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="tab" role="tab" aria-selected="false" tabindex="-1" title="C:\Users\me\dotfiles">dotfiles<button class="close" aria-label="Close dotfiles"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <button class="btn icon" aria-label="Open repository" title="Open repository · Ctrl O"><svg class="i"><use href="#i-plus"/></svg></button>
+    </nav>
+    <div class="spacer" data-tauri-drag-region></div>
+    <button class="btn field palette-trigger" id="paletteTrigger" aria-haspopup="dialog" aria-label="Search or run a command">
+      <svg class="i"><use href="#i-search"/></svg><span>Search commits, branches, actions</span><kbd>Ctrl K</kbd>
+    </button>
+    <div class="spacer" data-tauri-drag-region></div>
+    <button class="btn icon" id="themeToggle" aria-label="Switch to light theme"><svg class="i"><use href="#i-sun"/></svg></button>
+    <button class="btn icon" aria-label="Preferences" title="Preferences · Ctrl ,"><svg class="i"><use href="#i-settings"/></svg></button>
+    <div class="win" aria-label="Window controls">
+      <button aria-label="Minimize"><svg class="i"><use href="#i-win-min"/></svg></button>
+      <button aria-label="Maximize"><svg class="i"><use href="#i-win-max"/></svg></button>
+      <button class="x" aria-label="Close window"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <!-- Sidebar -->
+    <aside class="panel sidebar" id="sidebar" aria-label="Repository">
+      <nav class="nav" aria-label="Views">
+        <button class="nav-item" data-view="changes"><svg class="i"><use href="#i-changes"/></svg><span class="grow">Local changes</span><span class="count">6</span></button>
+        <button class="nav-item" data-view="history" aria-current="page"><svg class="i"><use href="#i-history"/></svg><span class="grow">History</span></button>
+      </nav>
+
+      <section class="group" aria-labelledby="g-branches">
+        <h2 id="g-branches">Branches<button class="btn icon" aria-label="Create branch"><svg class="i"><use href="#i-plus"/></svg></button></h2>
+        <button class="ref current" aria-current="true"><span class="name">main</span><span class="sync" aria-label="2 ahead of origin">↑2</span></button>
+        <button class="ref"><span class="name"><span class="prefix">feature/</span>sleek-ui</span></button>
+        <button class="ref"><span class="name"><span class="prefix">feature/</span>word-diff</span><span class="sync" aria-label="1 behind main">↓4</span></button>
+        <button class="ref"><span class="name"><span class="prefix">fix/</span>askpass-timeout</span></button>
+        <button class="ref"><span class="name"><span class="prefix">release/</span>0.2</span></button>
+      </section>
+
+      <section class="group" aria-labelledby="g-remotes">
+        <h2 id="g-remotes">Remotes</h2>
+        <button class="ref" aria-expanded="true" data-collapse="remote-origin"><svg class="i chev"><use href="#i-chev-right"/></svg><span class="name">origin</span></button>
+        <div class="collapsible" id="remote-origin"><div>
+          <button class="ref indent"><span class="name">main</span></button>
+          <button class="ref indent"><span class="name"><span class="prefix">feature/</span>word-diff</span></button>
+          <button class="ref indent"><span class="name"><span class="prefix">release/</span>0.2</span></button>
+        </div></div>
+      </section>
+
+      <section class="group" aria-labelledby="g-tags">
+        <h2 id="g-tags">Tags</h2>
+        <button class="ref" aria-expanded="false" data-collapse="tags-list"><svg class="i chev"><use href="#i-chev-right"/></svg><span class="name">All tags</span><span class="sync">2</span></button>
+        <div class="collapsible closed" id="tags-list"><div>
+          <button class="ref indent" tabindex="-1"><span class="name">v0.2.0-alpha</span></button>
+          <button class="ref indent" tabindex="-1"><span class="name">v0.1.0-alpha</span></button>
+        </div></div>
+      </section>
+    </aside>
+
+    <!-- History view -->
+    <main class="main view" id="view-history">
+      <section class="panel" aria-label="Commit history">
+        <div class="toolbar">
+          <button class="btn branch-btn" aria-label="Switch branch, current main"><svg class="i"><use href="#i-branch"/></svg><strong>main</strong><svg class="i chev"><use href="#i-chev-down"/></svg></button>
+          <span class="sep"></span>
+          <button class="btn" aria-label="Fetch" data-toast="Fetched origin · up to date"><svg class="i"><use href="#i-fetch"/></svg><span class="lbl">Fetch</span></button>
+          <button class="btn" aria-label="Pull" data-toast="Already up to date"><svg class="i"><use href="#i-down"/></svg><span class="lbl">Pull</span></button>
+          <button class="btn primary" aria-label="Push 2 commits" data-toast="Pushed 2 commits to origin/main"><svg class="i"><use href="#i-up"/></svg><span class="lbl">Push</span><span class="count">2</span></button>
+          <span class="spacer"></span>
+          <label class="field search"><svg class="i"><use href="#i-search"/></svg><input id="historySearch" placeholder="Filter commits" aria-label="Filter commits" /></label>
+          <button class="btn icon" aria-label="Terminal" title="Terminal · Ctrl `"><svg class="i"><use href="#i-terminal"/></svg></button>
+        </div>
+        <div class="history" id="history" role="listbox" tabindex="0" aria-label="Commits" aria-activedescendant="c-3">
+          <div class="history-head" aria-hidden="true"><span>Graph</span><span>Description</span><span class="h-author">Author</span><span>Date</span><span class="h-hash">Commit</span></div>
+          <svg class="graph" id="graph" aria-hidden="true"></svg>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Commit details">
+        <header class="detail-head">
+          <h1 id="d-subject">Replace pane outlines with tonal elevation</h1>
+          <div class="head-actions">
+            <button class="btn" aria-label="Check out this commit"><svg class="i"><use href="#i-checkout"/></svg><span class="lbl">Check out</span></button>
+            <button class="btn icon" aria-label="More commit actions"><svg class="i"><use href="#i-more"/></svg></button>
+          </div>
+          <p id="d-body">Panels now separate through surface tone and a two-layer tinted shadow. Removes every 1px pane border and the toolbar divider.</p>
+          <div class="meta">
+            <span class="who" id="d-author">Mira Okafor</span>
+            <span id="d-date">Today at 11:42</span>
+            <button class="hash-btn" id="d-hash" aria-label="Copy commit hash" data-toast="Copied 3c9e1d7">3c9e1d7<svg class="i"><use href="#i-copy"/></svg></button>
+          </div>
+        </header>
+
+        <div class="detail-body">
+          <div class="files" role="listbox" aria-label="Changed files">
+            <button class="file" role="option" aria-selected="true"><span class="st M" aria-label="Modified">M</span><span class="path"><span class="base">main.css</span><span class="dir">frontend/app/assets</span></span><span class="stat"><span class="plus">+84</span><span class="minus">−121</span></span></button>
+            <button class="file" role="option" aria-selected="false"><span class="st M" aria-label="Modified">M</span><span class="path"><span class="base">DiffView.vue</span><span class="dir">frontend/app/components</span></span><span class="stat"><span class="plus">+12</span><span class="minus">−18</span></span></button>
+            <button class="file" role="option" aria-selected="false"><span class="st M" aria-label="Modified">M</span><span class="path"><span class="base">app.vue</span><span class="dir">frontend/app</span></span><span class="stat"><span class="plus">+6</span><span class="minus">−9</span></span></button>
+            <button class="file" role="option" aria-selected="false"><span class="st A" aria-label="Added">A</span><span class="path"><span class="base">elevation.css</span><span class="dir">frontend/app/assets/tokens</span></span><span class="stat"><span class="plus">+41</span></span></button>
+            <button class="file" role="option" aria-selected="false"><span class="st M" aria-label="Modified">M</span><span class="path"><span class="base">spec.md</span><span class="dir">docs</span></span><span class="stat"><span class="plus">+3</span><span class="minus">−3</span></span></button>
+          </div>
+
+          <div class="diff">
+            <div class="diff-head">
+              <span class="path"><span class="dir">frontend/app/assets/</span>main.css</span>
+              <div class="segmented" role="group" aria-label="Diff layout">
+                <button aria-pressed="true">Unified</button><button aria-pressed="false">Split</button>
+              </div>
+            </div>
+            <div class="code" id="diff-history"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Local changes view -->
+    <main class="changes view" id="view-changes" hidden>
+      <section class="panel stage" aria-label="Local changes">
+        <div class="stage-lists">
+          <div class="stage-group">
+            <h2><span>Unstaged<span class="count">3</span></span><button class="btn sm">Stage all</button></h2>
+            <div role="listbox" aria-label="Unstaged files">
+              <div class="file with-act" role="option" aria-selected="true" tabindex="0"><span class="st M" aria-label="Modified">M</span><span class="path"><span class="base">HistoryView.vue</span><span class="dir">frontend/app/components</span></span><button class="btn icon act" aria-label="Stage HistoryView.vue"><svg class="i"><use href="#i-plus"/></svg></button></div>
+              <div class="file with-act" role="option" aria-selected="false" tabindex="-1"><span class="st M" aria-label="Modified">M</span><span class="path"><span class="base">main.css</span><span class="dir">frontend/app/assets</span></span><button class="btn icon act" aria-label="Stage main.css"><svg class="i"><use href="#i-plus"/></svg></button></div>
+              <div class="file with-act" role="option" aria-selected="false" tabindex="-1"><span class="st A" aria-label="New file">A</span><span class="path"><span class="base">CommandPalette.vue</span><span class="dir">frontend/app/components</span></span><button class="btn icon act" aria-label="Stage CommandPalette.vue"><svg class="i"><use href="#i-plus"/></svg></button></div>
+            </div>
+          </div>
+          <div class="stage-group">
+            <h2><span>Staged<span class="count">3</span></span><button class="btn sm">Unstage all</button></h2>
+            <div role="listbox" aria-label="Staged files">
+              <div class="file with-act" role="option" aria-selected="false" tabindex="-1"><span class="st M" aria-label="Modified">M</span><span class="path"><span class="base">app.vue</span><span class="dir">frontend/app</span></span><button class="btn icon act" aria-label="Unstage app.vue"><svg class="i"><use href="#i-minus"/></svg></button></div>
+              <div class="file with-act" role="option" aria-selected="false" tabindex="-1"><span class="st R" aria-label="Renamed">R</span><span class="path"><span class="base">ContextMenu.vue</span><span class="dir">frontend/app/components</span></span><button class="btn icon act" aria-label="Unstage ContextMenu.vue"><svg class="i"><use href="#i-minus"/></svg></button></div>
+              <div class="file with-act" role="option" aria-selected="false" tabindex="-1"><span class="st D" aria-label="Deleted">D</span><span class="path"><span class="base">legacyTheme.ts</span><span class="dir">frontend/app/utils</span></span><button class="btn icon act" aria-label="Unstage legacyTheme.ts"><svg class="i"><use href="#i-minus"/></svg></button></div>
+            </div>
+          </div>
+        </div>
+
+        <form class="composer" onsubmit="return false">
+          <div class="subject-wrap">
+            <input id="subject" placeholder="Summary" aria-label="Commit summary" maxlength="120" value="Add command palette with fuzzy actions" />
+            <span class="limit" id="subjectLimit">38 / 72</span>
+          </div>
+          <textarea placeholder="Description" aria-label="Commit description"></textarea>
+          <button class="btn primary" data-toast="Committed 3 files to main"><span class="lbl">Commit 3 files to main</span><kbd>Ctrl ↵</kbd></button>
+        </form>
+      </section>
+
+      <section class="panel diff-panel" aria-label="Unstaged diff">
+        <div class="diff">
+          <div class="diff-head">
+            <span class="path"><span class="dir">frontend/app/components/</span>HistoryView.vue</span>
+            <span class="stat"><span class="plus">+9</span><span class="minus">−4</span></span>
+            <button class="btn sm">Stage file</button>
+          </div>
+          <div class="code" id="diff-changes"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Command palette -->
+<div class="scrim" id="scrim" aria-hidden="true">
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="q"><svg class="i"><use href="#i-search"/></svg><input id="pq" placeholder="Search commits, branches, actions" aria-label="Search commands" role="combobox" aria-expanded="true" aria-controls="plist" autocomplete="off" /><kbd>Esc</kbd></div>
+    <div class="list" id="plist" role="listbox"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><svg class="i"><use href="#i-check"/></svg><span></span></div>
+
+<script>
+/* ───────── Data ───────── */
+const commits = [
+  { l:0, p:[2,1],  m:"Merge branch 'feature/sleek-ui'", a:"Mira Okafor", d:"12 min ago", t:"Today at 13:30", h:"e1c47a9", refs:[["head","main"]] },
+  { l:1, p:[3],    m:"Polish surface tokens for the dark theme", a:"Mira Okafor", d:"40 min ago", t:"Today at 13:02", h:"b7d0f32", refs:[["l1","feature/sleek-ui"]], b:"Raises dark surfaces by one step and moves the top-edge highlight into the shadow tokens." },
+  { l:0, p:[4],    m:"Fix askpass timeout on slow credential helpers", a:"Jonas Lind", d:"1 h ago", t:"Today at 12:18", h:"9a21c5e", b:"Waits for the helper to exit instead of a fixed 5 s timeout." },
+  { l:1, p:[5],    m:"Replace pane outlines with tonal elevation", a:"Mira Okafor", d:"2 h ago", t:"Today at 11:42", h:"3c9e1d7", b:"Panels now separate through surface tone and a two-layer tinted shadow. Removes every 1px pane border and the toolbar divider." },
+  { l:0, p:[5],    m:"Bump Tauri to 2.9 and refresh the lockfile", a:"Jonas Lind", d:"3 h ago", t:"Today at 10:55", h:"f04b6e8", refs:[["remote","origin/main"]] },
+  { l:0, p:[7],    m:"Introduce the command palette", a:"Mira Okafor", d:"Yesterday", t:"Yesterday at 17:20", h:"6d83a10" },
+  { l:2, p:[9],    m:"Highlight word-level changes in split diffs", a:"Ana Ferreira", d:"Yesterday", t:"Yesterday at 15:04", h:"28fe7b4", refs:[["l2","feature/word-diff"]] },
+  { l:0, p:[8],    m:"Persist pane sizes per repository", a:"Jonas Lind", d:"Yesterday", t:"Yesterday at 09:47", h:"c5a9d02" },
+  { l:0, p:[9],    m:"Virtualize history beyond 10,000 commits", a:"Ana Ferreira", d:"Mon", t:"Monday at 16:12", h:"71b3e4f", refs:[["tag","v0.2.0-alpha"]] },
+  { l:0, p:[10],   m:"Stream fetch progress into the toolbar", a:"Jonas Lind", d:"Mon", t:"Monday at 10:31", h:"a90d6c3" },
+  { l:0, p:[12,11],m:"Merge branch 'fix/crlf-hunks'", a:"Mira Okafor", d:"Nov 21", t:"Nov 21 at 18:05", h:"4e7f81b" },
+  { l:1, p:[13],   m:"Preserve CRLF when applying partial hunks", a:"Ana Ferreira", d:"Nov 21", t:"Nov 21 at 14:40", h:"d2c6a95" },
+  { l:0, p:[13],   m:"Document the trust model for inspection mode", a:"Jonas Lind", d:"Nov 20", t:"Nov 20 at 11:09", h:"8b14f0e" },
+  { l:0, p:[14],   m:"Add hunk-level staging", a:"Mira Okafor", d:"Nov 19", t:"Nov 19 at 16:58", h:"5f2a9c7", refs:[["tag","v0.1.0-alpha"]] },
+  { l:0, p:[15],   m:"Render source through the highlighting worker", a:"Ana Ferreira", d:"Nov 18", t:"Nov 18 at 13:26", h:"0c7e3b1" },
+  { l:0, p:[],     m:"Initial workspace session model", a:"Jonas Lind", d:"Nov 17", t:"Nov 17 at 09:00", h:"19ad5e2" },
+];
+
+const historyDiff = [
+  ["h", 212, 212, ".panel {"],
+  [" ", "  display: flex;"],
+  [" ", "  flex-direction: column;"],
+  ["-", "  border: 1px solid var(--line);"],
+  ["-", "  background: #223247;"],
+  ["+", "  background: var(--surface-1);"],
+  ["+", "  box-shadow: var(--shadow-1);"],
+  [" ", "  border-radius: 14px;"],
+  [" ", "  overflow: hidden;"],
+  [" ", "}"],
+  [" ", ""],
+  ["-", "/* Divider between toolbar groups */"],
+  ["-", ".toolbar-divider {"],
+  ["-", "  width: 1px;"],
+  ["-", "  height: 20px;"],
+  ["-", "  background: var(--line);"],
+  ["-", "}"],
+  ["h", 268, 262, ".history-row[aria-selected='true'] {"],
+  ["-", "  outline: 1px solid #68e0cb;"],
+  ["-", "  background: #2b4060;"],
+  ["+", "  background: var(--accent-tint);"],
+  [" ", "  color: var(--text-1);"],
+  [" ", "}"],
+  [" ", ""],
+  [" ", ".detail-pane {"],
+  ["-", "  border-top: 1px solid var(--line);"],
+  ["+", "  margin-top: var(--gap);"],
+  ["+", "  box-shadow: var(--shadow-1);"],
+  [" ", "  transition: box-shadow 160ms var(--ease);"],
+  [" ", "}"],
+];
+
+const changesDiff = [
+  ["h", 41, 41, "const props = defineProps<{ repository: Repository }>()", true],
+  [" ", "const query = ref('')"],
+  ["-", "const pageSize = 200"],
+  ["+", "const pageSize = 400"],
+  ["+", "const palette = usePalette()"],
+  [" ", ""],
+  [" ", "const visible = computed(() => {"],
+  ["-", "  if (!query.value) return commits.value"],
+  ["+", "  if (!query.value.trim()) return commits.value"],
+  [" ", "  const needle = query.value.toLowerCase()"],
+  [" ", "  return commits.value.filter((c) => c.subject.toLowerCase().includes(needle))"],
+  [" ", "})"],
+  ["h", 118, 120, "function onKeydown(event: KeyboardEvent) {", true],
+  [" ", "  if (event.key === 'ArrowDown') return move(1)"],
+  [" ", "  if (event.key === 'ArrowUp') return move(-1)"],
+  ["-", "  if (event.key === 'Enter') openCommit(selected.value)"],
+  ["-", "  if (event.key === 'Escape') query.value = ''"],
+  ["+", "  // Ctrl/⌘ K hands focus to the palette, scoped to history"],
+  ["+", "  if ((event.ctrlKey || event.metaKey) && event.key === 'k') {"],
+  ["+", "    event.preventDefault()"],
+  ["+", "    return palette.open({ scope: 'history' })"],
+  ["+", "  }"],
+  ["+", "  if (event.key === 'Enter') return openCommit(selected.value)"],
+  [" ", "}"],
+];
+
+/* ───────── Helpers ───────── */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+const TOKEN = /(\/\/.*$|\/\*.*?\*\/)|('[^']*'|`[^`]*`)|\b(const|let|return|import|from|function|if|else|export|default|computed|ref|true|false|null)\b|(--[\w-]+)|(#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|ms|%|s)?\b)/g;
+function highlight(src) {
+  let out = "", last = 0, m;
+  TOKEN.lastIndex = 0;
+  while ((m = TOKEN.exec(src))) {
+    out += esc(src.slice(last, m.index));
+    const cls = m[1] ? "tk-com" : m[2] ? "tk-str" : m[3] ? "tk-kw" : m[4] ? "tk-var" : "tk-num";
+    out += `<span class="${cls}">${esc(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(src.slice(last));
+}
+
+function renderDiff(el, lines) {
+  let a = 0, b = 0, html = "<table>";
+  for (const line of lines) {
+    const [kind] = line;
+    if (kind === "h") {
+      const [, oa, ob, ctx, stageable] = line;
+      a = oa; b = ob;
+      html += `<tr class="hunk"><td class="ln"></td><td class="ln"></td><td class="sg"></td><td class="tx"><div class="hunk-wrap"><span>@@ −${oa} +${ob} @@ <span class="tk-com" style="font-style:normal">${esc(ctx)}</span></span>${stageable ? '<button class="btn sm">Stage hunk</button>' : ""}</div></td></tr>`;
+      continue;
+    }
+    const text = line[1];
+    const cls = kind === "+" ? "add" : kind === "-" ? "del" : "";
+    const la = kind === "+" ? "" : a++;
+    const lb = kind === "-" ? "" : b++;
+    const sign = kind === " " ? "" : kind === "-" ? "−" : "+";
+    html += `<tr class="${cls}"><td class="ln">${la}</td><td class="ln">${lb}</td><td class="sg">${sign}</td><td class="tx">${highlight(text)}</td></tr>`;
+  }
+  el.innerHTML = html + "</table>";
+}
+
+/* ───────── History + graph ───────── */
+const INSET = 6, LANE = 12, PAD = 10;
+let ROW = 26;
+const laneX = (l) => INSET + INSET + PAD + l * LANE;
+const rowY = (i) => i * ROW + ROW / 2;
+const LANES = Math.max(...commits.map((c) => c.l)) + 1;
+let selected = 3;
+
+// Every commit reachable from i (inclusive) — its lineage
+function ancestry(i) {
+  const seen = new Set(), stack = [i];
+  while (stack.length) { const k = stack.pop(); if (seen.has(k)) continue; seen.add(k); stack.push(...commits[k].p); }
+  return seen;
+}
+
+function paintGraph() {
+  const svg = $("#graph");
+  ROW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--row")) || 26;
+  const W = INSET * 2 + PAD * 2 + (LANES - 1) * LANE, H = commits.length * ROW;
+  svg.setAttribute("width", W); svg.setAttribute("height", H);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const line = ancestry(selected);
+  const k = ROW * 0.55; // curve tension: one row per lane change
+  let rails = "", nodes = "";
+  commits.forEach((c, i) => {
+    c.p.forEach((pi) => {
+      const p = commits[pi];
+      const x1 = laneX(c.l), y1 = rowY(i), x2 = laneX(p.l), y2 = rowY(pi);
+      let d;
+      if (c.l === p.l) d = `M${x1} ${y1}V${y2}`;
+      else if (c.l > p.l) d = `M${x1} ${y1}V${y2 - ROW}C${x1} ${y2 - ROW + k} ${x2} ${y2 - k} ${x2} ${y2}`;   // branch joins parent
+      else d = `M${x1} ${y1}C${x1} ${y1 + k} ${x2} ${y1 + ROW - k} ${x2} ${y1 + ROW}V${y2}`;                 // merge pulls from side lane
+      const on = line.has(i) && line.has(pi);
+      rails += `<path class="rail${on ? "" : " faded"}" d="${d}" style="stroke:var(--lane-${Math.max(c.l, p.l)})"/>`;
+    });
+  });
+  commits.forEach((c, i) => {
+    const x = laneX(c.l), y = rowY(i), col = `var(--lane-${c.l})`;
+    const dim = line.has(i) ? "" : ' opacity="0.4"';
+    if (i === 0) nodes += `<circle cx="${x}" cy="${y}" r="7.5" style="fill:var(--accent-glow)"${dim}/>`;
+    if (c.p.length > 1)       nodes += `<circle class="node" cx="${x}" cy="${y}" r="3.25" style="fill:var(--surface-1);stroke:${col};stroke-width:1.5"${dim}/>`;
+    else if (c.refs)          nodes += `<circle class="node" cx="${x}" cy="${y}" r="${i === 0 ? 4.5 : 4}" style="fill:${col};stroke:var(--surface-1);stroke-width:1.5"${dim}/>`;
+    else                      nodes += `<circle class="node" cx="${x}" cy="${y}" r="3" style="fill:${col}"${dim}/>`;
+  });
+  const s = commits[selected];
+  nodes += `<circle class="sel-ring" cx="${laneX(s.l)}" cy="${rowY(selected)}" r="7"/>`;
+  svg.innerHTML = rails + nodes;
+  $("#history").style.setProperty("--graph-w", `${W - INSET * 2}px`);
+}
+
+function renderHistory() {
+  const list = $("#history");
+  const rows = commits.map((c, i) => {
+    const refs = (c.refs || []).map(([k, n]) =>
+      k === "tag" ? `<span class="chip"><svg class="i"><use href="#i-tag"/></svg>${n}</span>`
+      : k === "remote" ? `<span class="chip remote">${n}</span>`
+      : `<span class="chip ${k}">${n}</span>`).join("");
+    const merge = c.p.length > 1 ? " merge" : "";
+    return `<div class="row${merge}" role="option" id="c-${i}" data-i="${i}" aria-selected="${i === 3}">
+      <span></span>
+      <span class="msg">${refs}<span class="subject">${esc(c.m)}</span></span>
+      <span class="author">${c.a}</span>
+      <span class="date">${c.d}</span>
+      <span class="hash mono">${c.h}</span>
+    </div>`;
+  }).join("");
+  list.insertAdjacentHTML("beforeend", rows);
+  paintGraph();
+}
+
+function selectCommit(i, focus) {
+  const c = commits[i];
+  selected = i;
+  paintGraph();
+  $$(".row").forEach((r) => r.setAttribute("aria-selected", r.dataset.i == i));
+  const row = $(`#c-${i}`);
+  $("#history").setAttribute("aria-activedescendant", row.id);
+  row.scrollIntoView({ block: "nearest" });
+  $("#d-subject").textContent = c.m;
+  const body = $("#d-body");
+  body.textContent = c.b || "";
+  body.hidden = !c.b;
+  $("#d-author").textContent = c.a;
+  $("#d-date").textContent = c.t;
+  const hb = $("#d-hash");
+  hb.firstChild.nodeValue = c.h;
+  hb.dataset.toast = `Copied ${c.h}`;
+  if (focus) $("#history").focus();
+}
+
+/* ───────── Views / sidebar ───────── */
+function setView(v) {
+  $$(".nav-item").forEach((n) => n.dataset.view === v ? n.setAttribute("aria-current", "page") : n.removeAttribute("aria-current"));
+  $("#view-history").hidden = v !== "history";
+  $("#view-changes").hidden = v !== "changes";
+  document.body.classList.remove("sidebar-open");
+}
+
+/* ───────── Theme ───────── */
+const root = document.documentElement;
+function currentTheme() {
+  return root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+}
+function syncThemeButton() {
+  const dark = currentTheme() === "dark";
+  const btn = $("#themeToggle");
+  btn.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+  btn.querySelector("use").setAttribute("href", dark ? "#i-sun" : "#i-moon");
+}
+function toggleTheme() {
+  root.dataset.theme = currentTheme() === "dark" ? "light" : "dark";
+  try { localStorage.setItem("vg-theme", root.dataset.theme); } catch {}
+  syncThemeButton();
+}
+try { const t = localStorage.getItem("vg-theme"); if (t) root.dataset.theme = t; } catch {}
+
+/* ───────── Toast ───────── */
+let toastTimer;
+function toast(msg) {
+  const t = $("#toast");
+  t.querySelector("span").textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+/* ───────── Command palette ───────── */
+const actions = [
+  { g: "Actions", i: "i-up", label: "Push 2 commits to origin/main", hint: "", run: () => toast("Pushed 2 commits to origin/main") },
+  { g: "Actions", i: "i-fetch", label: "Fetch all remotes", run: () => toast("Fetched origin · up to date") },
+  { g: "Actions", i: "i-plus", label: "Create branch…", hint: "Ctrl B" },
+  { g: "Actions", i: "i-changes", label: "Go to local changes", run: () => setView("changes") },
+  { g: "Actions", i: "i-history", label: "Go to history", run: () => setView("history") },
+  { g: "Actions", i: "i-terminal", label: "Toggle terminal", hint: "Ctrl `" },
+  { g: "Actions", i: "i-moon", label: "Toggle theme", run: toggleTheme },
+  { g: "Branches", i: "i-branch", label: "feature/sleek-ui" },
+  { g: "Branches", i: "i-branch", label: "feature/word-diff" },
+  { g: "Branches", i: "i-branch", label: "fix/askpass-timeout" },
+  { g: "Repositories", i: "i-folder", label: "Open repository…", hint: "Ctrl O" },
+  { g: "Repositories", i: "i-clone", label: "Clone repository…" },
+];
+let pIndex = 0, pItems = [], lastFocus = null;
+
+function renderPalette() {
+  const q = $("#pq").value.trim().toLowerCase();
+  const commitHits = q ? commits.filter((c) => c.m.toLowerCase().includes(q) || c.h.startsWith(q)).slice(0, 4)
+    .map((c) => ({ g: "Commits", i: "i-history", label: c.m, hint: c.h, run: () => { setView("history"); selectCommit(commits.indexOf(c)); } })) : [];
+  pItems = [...actions.filter((a) => a.label.toLowerCase().includes(q)), ...commitHits];
+  pIndex = Math.min(pIndex, Math.max(0, pItems.length - 1));
+  const list = $("#plist");
+  if (!pItems.length) { list.innerHTML = `<div class="empty">No matches for “${esc(q)}”</div>`; return; }
+  let html = "", g = null;
+  pItems.forEach((a, k) => {
+    if (a.g !== g) { g = a.g; html += `<div class="glabel" role="presentation">${g}</div>`; }
+    html += `<button class="opt" role="option" id="po-${k}" data-k="${k}" aria-selected="${k === pIndex}" tabindex="-1"><svg class="i"><use href="#${a.i}"/></svg><span class="grow">${esc(a.label)}</span>${a.hint ? `<span class="hint ${a.g === "Commits" ? "mono" : ""}">${a.g === "Commits" ? a.hint : `<kbd>${a.hint}</kbd>`}</span>` : ""}</button>`;
+  });
+  list.innerHTML = html;
+  $("#pq").setAttribute("aria-activedescendant", `po-${pIndex}`);
+}
+function movePalette(d) {
+  if (!pItems.length) return;
+  pIndex = (pIndex + d + pItems.length) % pItems.length;
+  $$(".opt").forEach((o) => o.setAttribute("aria-selected", o.dataset.k == pIndex));
+  $(`#po-${pIndex}`).scrollIntoView({ block: "nearest" });
+  $("#pq").setAttribute("aria-activedescendant", `po-${pIndex}`);
+}
+function openPalette() {
+  lastFocus = document.activeElement;
+  $("#pq").value = ""; pIndex = 0; renderPalette();
+  $("#scrim").classList.add("open");
+  $("#scrim").setAttribute("aria-hidden", "false");
+  setTimeout(() => $("#pq").focus(), 20);
+}
+function closePalette() {
+  $("#scrim").classList.remove("open");
+  $("#scrim").setAttribute("aria-hidden", "true");
+  (lastFocus || $("#paletteTrigger")).focus();
+}
+function runPalette(k) {
+  const a = pItems[k];
+  closePalette();
+  if (a?.run) a.run(); else if (a) toast(a.label.replace(/…$/, ""));
+}
+
+/* ───────── Wire up ───────── */
+renderHistory();
+renderDiff($("#diff-history"), historyDiff);
+renderDiff($("#diff-changes"), changesDiff);
+syncThemeButton();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncThemeButton);
+matchMedia("(max-width: 760px)").addEventListener("change", paintGraph);
+
+$("#history").addEventListener("click", (e) => { const r = e.target.closest(".row"); if (r) selectCommit(+r.dataset.i, true); });
+$("#history").addEventListener("keydown", (e) => {
+  const cur = +$(".row[aria-selected='true']").dataset.i;
+  if (e.key === "ArrowDown") { e.preventDefault(); selectCommit(Math.min(commits.length - 1, cur + 1)); }
+  if (e.key === "ArrowUp") { e.preventDefault(); selectCommit(Math.max(0, cur - 1)); }
+});
+$("#historySearch").addEventListener("input", (e) => {
+  const q = e.target.value.toLowerCase();
+  $$(".row").forEach((r) => r.style.opacity = !q || commits[r.dataset.i].m.toLowerCase().includes(q) ? "" : "0.32");
+});
+
+$$(".nav-item").forEach((n) => n.addEventListener("click", () => setView(n.dataset.view)));
+$$("[data-collapse]").forEach((b) => b.addEventListener("click", () => {
+  const box = $("#" + b.dataset.collapse);
+  const open = box.classList.toggle("closed") === false;
+  b.setAttribute("aria-expanded", open);
+  $$("button", box).forEach((x) => x.tabIndex = open ? 0 : -1);
+}));
+$$(".files .file").forEach((f) => f.addEventListener("click", () => {
+  $$(".files .file").forEach((x) => x.setAttribute("aria-selected", x === f));
+}));
+$$(".stage .file").forEach((f) => f.addEventListener("click", () => {
+  $$(".stage .file").forEach((x) => x.setAttribute("aria-selected", x === f));
+}));
+$$(".segmented button").forEach((b) => b.addEventListener("click", () => {
+  $$("button", b.parentElement).forEach((x) => x.setAttribute("aria-pressed", x === b));
+}));
+$$(".tab").forEach((t) => t.addEventListener("click", (e) => {
+  if (e.target.closest(".close")) return;
+  $$(".tab").forEach((x) => { x.setAttribute("aria-selected", x === t); x.tabIndex = x === t ? 0 : -1; });
+}));
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-toast]"); if (b) toast(b.dataset.toast); });
+
+const subject = $("#subject");
+const syncLimit = () => $("#subjectLimit").textContent = `${subject.value.length} / 72`;
+subject.addEventListener("input", syncLimit); syncLimit();
+
+$("#themeToggle").addEventListener("click", toggleTheme);
+$("#paletteTrigger").addEventListener("click", openPalette);
+$("#sidebarToggle").addEventListener("click", () => {
+  const open = document.body.classList.toggle("sidebar-open");
+  $("#sidebarToggle").setAttribute("aria-expanded", open);
+});
+$("#scrim").addEventListener("mousedown", (e) => { if (e.target.id === "scrim") closePalette(); });
+$("#pq").addEventListener("input", () => { pIndex = 0; renderPalette(); });
+$("#plist").addEventListener("click", (e) => { const o = e.target.closest(".opt"); if (o) runPalette(+o.dataset.k); });
+$("#plist").addEventListener("mousemove", (e) => { const o = e.target.closest(".opt"); if (o && +o.dataset.k !== pIndex) movePalette(+o.dataset.k - pIndex); });
+
+document.addEventListener("keydown", (e) => {
+  const open = $("#scrim").classList.contains("open");
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); open ? closePalette() : openPalette(); return; }
+  if (!open) {
+    if (e.key === "Escape" && document.body.classList.contains("sidebar-open")) document.body.classList.remove("sidebar-open");
+    return;
+  }
+  if (e.key === "Escape") { e.preventDefault(); closePalette(); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); movePalette(1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); movePalette(-1); }
+  else if (e.key === "Enter") { e.preventDefault(); runPalette(pIndex); }
+  else if (e.key === "Tab") { e.preventDefault(); $("#pq").focus(); }
+});
+</script>
+</body>
+</html>

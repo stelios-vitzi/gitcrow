@@ -1,0 +1,1712 @@
+//! Native desktop UI (egui on OpenGL). One process, no webview: the UI calls the
+//! workspace directly on worker threads and repaints only on input or new data.
+mod backend;
+mod diff;
+mod graph;
+mod highlight;
+mod icons;
+mod overlays;
+mod terminal;
+mod theme;
+mod time;
+mod views;
+mod widgets;
+
+use crate::{model::*, workspace::Workspace};
+use backend::{Msg, Payload, Runner, Tag, Then};
+use eframe::egui::{self, Vec2};
+use std::{
+    collections::HashSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use theme::Theme;
+
+const POLL: Duration = Duration::from_secs(4);
+const PAGE: usize = 100;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    History,
+    Changes,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    All,
+    Branches,
+}
+
+pub struct Tab {
+    pub info: Repository,
+    pub status: Status,
+    pub refs: Vec<GitRef>,
+    pub remotes: Vec<String>,
+    pub commits: Vec<Commit>,
+    pub times: Vec<i64>,
+    pub graph: graph::Graph,
+    pub has_more: bool,
+    fingerprint: String,
+    pub selected: Option<usize>,
+    pub view: View,
+    pub details: Option<backend::Details>,
+    pub tree_mode: bool,
+    pub file: Option<(String, bool)>,
+    pub doc: Option<diff::Doc>,
+    pub source_mode: bool,
+    pub query: String,
+    search: String,
+    query_changed: Option<Instant>,
+    pub draft: Draft,
+    draft_ready: bool,
+    pub draft_dirty: Option<Instant>,
+    pub loading: bool,
+    pub detail_loading: bool,
+    pub file_loading: bool,
+    refresh_ticket: u64,
+    detail_ticket: u64,
+    file_ticket: u64,
+    refresh_cancel: Arc<AtomicBool>,
+    detail_cancel: Arc<AtomicBool>,
+    file_cancel: Arc<AtomicBool>,
+    pub terminal: Option<terminal::TermView>,
+    pub scroll_to_selected: bool,
+    pub open_groups: HashSet<String>,
+}
+
+impl Tab {
+    fn new(info: Repository) -> Self {
+        Self {
+            info,
+            status: Status {
+                head: String::new(),
+                branch: String::new(),
+                upstream: None,
+                ahead: 0,
+                behind: 0,
+                files: Vec::new(),
+                operation: None,
+            },
+            refs: Vec::new(),
+            remotes: Vec::new(),
+            commits: Vec::new(),
+            times: Vec::new(),
+            graph: graph::layout(&[], None),
+            has_more: false,
+            fingerprint: String::new(),
+            selected: None,
+            view: View::History,
+            details: None,
+            tree_mode: false,
+            file: None,
+            doc: None,
+            source_mode: false,
+            query: String::new(),
+            search: String::new(),
+            query_changed: None,
+            draft: Draft {
+                subject: String::new(),
+                body: String::new(),
+            },
+            draft_ready: false,
+            draft_dirty: None,
+            loading: false,
+            detail_loading: false,
+            file_loading: false,
+            refresh_ticket: 0,
+            detail_ticket: 0,
+            file_ticket: 0,
+            refresh_cancel: Arc::new(AtomicBool::new(false)),
+            detail_cancel: Arc::new(AtomicBool::new(false)),
+            file_cancel: Arc::new(AtomicBool::new(false)),
+            terminal: None,
+            scroll_to_selected: false,
+            open_groups: HashSet::from(["remote:origin".to_owned()]),
+        }
+    }
+    pub fn can_write(&self) -> bool {
+        self.info.trusted && !self.info.bare
+    }
+    pub fn staged_files(&self) -> impl Iterator<Item = &FileChange> {
+        self.status.files.iter().filter(|f| f.index != "." && f.index != "?")
+    }
+    pub fn unstaged_files(&self) -> impl Iterator<Item = &FileChange> {
+        self.status.files.iter().filter(|f| f.worktree != "." || f.index == "?")
+    }
+    pub fn selected_commit(&self) -> Option<&Commit> {
+        self.selected.and_then(|i| self.commits.get(i))
+    }
+    fn relayout(&mut self) {
+        self.graph = graph::layout(&self.commits, self.selected);
+    }
+    fn cancel_reads(&mut self) {
+        for flag in [&self.refresh_cancel, &self.detail_cancel, &self.file_cancel] {
+            flag.store(true, Ordering::Relaxed);
+        }
+        self.refresh_ticket += 1;
+        self.detail_ticket += 1;
+        self.file_ticket += 1;
+        self.loading = false;
+        self.detail_loading = false;
+        self.file_loading = false;
+    }
+}
+
+/// Everything a view can ask for; applied after the frame's UI is built.
+pub enum Intent {
+    OpenDialog,
+    CloneDialog,
+    OpenPath(String),
+    Activate(usize),
+    CloseTab(usize),
+    SetView(View),
+    Select(usize),
+    LoadFile(String, bool),
+    ToggleTree,
+    SetSource(bool),
+    SetLayout(diff::Layout),
+    Stage(Vec<String>, bool),
+    StageHunk(u32),
+    Commit,
+    BranchDialog(&'static str, String, String),
+    Switch(String),
+    Checkout(String),
+    Fetch,
+    Pull,
+    Push,
+    Trust(bool),
+    External(bool, Option<String>),
+    Palette(Scope),
+    Settings,
+    ToggleTheme,
+    ToggleTerminal,
+    Refresh,
+    More,
+    Copy(String, String),
+    HideWarning(String),
+    Sidebar(bool),
+    Minimize,
+    Maximize,
+    Close,
+}
+
+pub struct Busy {
+    label: String,
+    progress: String,
+    cancel: Arc<AtomicBool>,
+}
+
+pub struct Toast {
+    text: String,
+    at: Instant,
+}
+
+pub struct App {
+    runner: Runner,
+    logo: Option<egui::TextureHandle>,
+    t: Theme,
+    dark: Option<bool>,
+    zoom: f32,
+    prefs: Preferences,
+    recent: Vec<String>,
+    git_version: String,
+    git_warning: Option<String>,
+    tabs: Vec<Tab>,
+    active: Option<usize>,
+    busy: Option<Busy>,
+    log: Vec<String>,
+    error: Option<AppError>,
+    toast: Option<Toast>,
+    overlay: overlays::Overlay,
+    prompt: Option<overlays::PromptState>,
+    terminal_open: bool,
+    terminal_height: f32,
+    bottom_log: bool,
+    sidebar_sheet: bool,
+    last_poll: Instant,
+    focused: bool,
+    window: (Vec2, bool),
+    intents: Vec<Intent>,
+}
+
+pub fn run() {
+    let dir = crate::data_dir();
+    let workspace = std::fs::create_dir_all(&dir)
+        .map_err(AppError::from)
+        .and_then(|_| Workspace::new(&dir.join("vijigit.sqlite")));
+    let workspace = match workspace {
+        Ok(w) => Arc::new(w),
+        Err(e) => {
+            rfd::MessageDialog::new()
+                .set_title("VijiGit")
+                .set_description(format!("Could not open preferences: {}", e.message))
+                .set_level(rfd::MessageLevel::Error)
+                .show();
+            return;
+        }
+    };
+    let prefs = workspace.store.lock().unwrap().preferences();
+    let icon = image::load_from_memory(include_bytes!("../../assets/icons/128x128.png"))
+        .ok()
+        .map(|img| {
+            let img = img.into_rgba8();
+            let (width, height) = img.dimensions();
+            egui::IconData {
+                rgba: img.into_raw(),
+                width,
+                height,
+            }
+        });
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("VijiGit")
+        .with_app_id("dev.vijigit.desktop")
+        .with_inner_size([
+            prefs.window_width.clamp(480, 3840) as f32,
+            prefs.window_height.clamp(560, 2160) as f32,
+        ])
+        .with_min_inner_size([480.0, 560.0])
+        .with_maximized(prefs.window_maximized);
+    if cfg!(target_os = "macos") {
+        // Keep the native traffic lights; content extends under a transparent title bar.
+        viewport = viewport
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false);
+    } else {
+        viewport = viewport.with_decorations(false);
+    }
+    if let Some(icon) = icon {
+        viewport = viewport.with_icon(icon);
+    }
+    let options = eframe::NativeOptions {
+        viewport,
+        renderer: eframe::Renderer::Glow,
+        multisampling: 0,
+        depth_buffer: 0,
+        stencil_buffer: 0,
+        centered: true,
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        "VijiGit",
+        options,
+        Box::new(move |cc| Ok(Box::new(App::new(cc, workspace)))),
+    );
+    if let Err(e) = result {
+        rfd::MessageDialog::new()
+            .set_title("VijiGit")
+            .set_description(format!(
+                "VijiGit could not start its window: {e}. OpenGL 2.0 or newer is required."
+            ))
+            .set_level(rfd::MessageLevel::Error)
+            .show();
+    }
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>, workspace: Arc<Workspace>) -> Self {
+        let ctx = cc.egui_ctx.clone();
+        ctx.set_fonts(theme::fonts());
+        let logo = image::load_from_memory(include_bytes!("../../assets/icons/logo.png"))
+            .ok()
+            .map(|image| {
+                let rgba = image.into_rgba8();
+                ctx.load_texture(
+                    "vijigit-logo",
+                    egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], &rgba),
+                    egui::TextureOptions::LINEAR,
+                )
+            });
+        let runner = Runner::new(workspace.clone(), ctx.clone());
+        install_prompt(&workspace, &runner);
+        let prefs = workspace.store.lock().unwrap().preferences();
+        let mut app = Self {
+            runner,
+            logo,
+            t: Theme::light(),
+            dark: None,
+            zoom: 0.0,
+            prefs: prefs.clone(),
+            recent: Vec::new(),
+            git_version: String::new(),
+            git_warning: None,
+            tabs: Vec::new(),
+            active: None,
+            busy: None,
+            log: Vec::new(),
+            error: None,
+            toast: None,
+            overlay: overlays::Overlay::None,
+            prompt: None,
+            terminal_open: false,
+            terminal_height: 260.0,
+            bottom_log: false,
+            sidebar_sheet: false,
+            last_poll: Instant::now(),
+            focused: true,
+            window: (
+                Vec2::new(prefs.window_width as f32, prefs.window_height as f32),
+                prefs.window_maximized,
+            ),
+            intents: Vec::new(),
+        };
+        app.sync_theme(&ctx);
+        app.runner.request(
+            Tag::Bootstrap,
+            Request::Bootstrap,
+            Arc::new(AtomicBool::new(false)),
+            |v| Ok(Payload::Bootstrap(Box::new(backend::decode(v)?))),
+        );
+        // `vijigit <path>` opens that repository.
+        if let Some(path) = std::env::args_os().nth(1).map(std::path::PathBuf::from)
+            && path.is_dir()
+        {
+            app.open_path(path.to_string_lossy().into_owned());
+        }
+        app
+    }
+
+    fn paint_logo(&self, painter: &egui::Painter, rect: egui::Rect) {
+        if let Some(logo) = &self.logo {
+            let tint = if self.t.dark {
+                self.t.text2
+            } else {
+                egui::Color32::from_rgb(46, 59, 66)
+            };
+            painter.image(
+                logo.id(),
+                rect,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                tint,
+            );
+        }
+    }
+
+    fn sync_theme(&mut self, ctx: &egui::Context) {
+        let dark = match self.prefs.theme.as_str() {
+            "light" => false,
+            "dark" => true,
+            _ => ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark),
+        };
+        if self.dark != Some(dark) {
+            self.dark = Some(dark);
+            self.t = if dark { Theme::dark() } else { Theme::light() };
+            theme::apply(ctx, &self.t);
+        }
+        let zoom = self.prefs.font_size.clamp(10, 20) as f32 / 12.0;
+        if (zoom - self.zoom).abs() > f32::EPSILON {
+            self.zoom = zoom;
+            ctx.set_zoom_factor(zoom);
+        }
+    }
+
+    pub fn tab(&self) -> Option<&Tab> {
+        self.active.and_then(|i| self.tabs.get(i))
+    }
+    fn tab_mut(&mut self) -> Option<&mut Tab> {
+        self.active.and_then(|i| self.tabs.get_mut(i))
+    }
+    fn tab_by_id(&mut self, id: &str) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|t| t.info.id == id)
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>) {
+        self.toast = Some(Toast {
+            text: text.into(),
+            at: Instant::now(),
+        });
+    }
+
+    fn fail(&mut self, error: AppError) {
+        if error.code == "cancelled" {
+            return;
+        }
+        if error.code == "identity" {
+            self.overlay = overlays::Overlay::identity();
+        }
+        self.error = Some(error);
+    }
+
+    // ── Message pump ───────────────────────────────────────────────
+
+    fn pump(&mut self) {
+        while let Ok(msg) = self.runner.rx.try_recv() {
+            match msg {
+                Msg::Progress { text } => {
+                    let line = text
+                        .split(['\r', '\n'])
+                        .map(str::trim)
+                        .rfind(|l| !l.is_empty())
+                        .unwrap_or("")
+                        .to_owned();
+                    if !line.is_empty() {
+                        if self.log.len() >= 200 {
+                            self.log.remove(0);
+                        }
+                        self.log.push(line.clone());
+                        if let Some(busy) = &mut self.busy {
+                            busy.progress = line;
+                        }
+                    }
+                }
+                Msg::Prompt { id, text, reply } => {
+                    self.prompt = Some(overlays::PromptState::new(id, text, reply));
+                }
+                Msg::Dismiss { id } => {
+                    if self.prompt.as_ref().is_some_and(|p| p.id == id) {
+                        self.prompt = None;
+                    }
+                }
+                Msg::Done { tag, result } => self.done(tag, result),
+            }
+        }
+    }
+
+    fn done(&mut self, tag: Tag, result: Result<Payload>) {
+        match tag {
+            Tag::Bootstrap => match result {
+                Ok(Payload::Bootstrap(b)) => {
+                    self.prefs = b.preferences;
+                    self.recent = b.recent;
+                    self.git_version = b.git_version.unwrap_or_default().trim().to_owned();
+                    self.git_warning = b.git_warning;
+                    if let Some(e) = b.git_error {
+                        self.fail(e);
+                    }
+                }
+                Err(e) => self.fail(e),
+                _ => {}
+            },
+            Tag::Open => match result {
+                Ok(Payload::Repo(repo)) => self.add_tab(repo),
+                Err(e) => self.fail(e),
+                _ => {}
+            },
+            Tag::Refresh { repo, ticket } => {
+                let Some(tab) = self.tab_by_id(&repo) else {
+                    return;
+                };
+                if tab.refresh_ticket != ticket {
+                    return;
+                }
+                tab.loading = false;
+                match result {
+                    Ok(Payload::Refresh(data)) => self.apply_refresh(&repo, *data),
+                    Err(e) => self.fail(e),
+                    _ => {}
+                }
+            }
+            Tag::More { repo, ticket } => {
+                let Some(tab) = self.tab_by_id(&repo) else {
+                    return;
+                };
+                if tab.refresh_ticket != ticket {
+                    return;
+                }
+                tab.loading = false;
+                match result {
+                    Ok(Payload::History(rows)) => {
+                        tab.has_more = rows.len() == PAGE;
+                        tab.times.extend(rows.iter().map(|c| time::parse(&c.date)));
+                        tab.commits.extend(rows);
+                        tab.relayout();
+                    }
+                    Err(e) => self.fail(e),
+                    _ => {}
+                }
+            }
+            Tag::Details { repo, ticket } => {
+                let Some(tab) = self.tab_by_id(&repo) else {
+                    return;
+                };
+                if tab.detail_ticket != ticket {
+                    return;
+                }
+                tab.detail_loading = false;
+                match result {
+                    Ok(Payload::Details(details)) => {
+                        let paths = details
+                            .tree
+                            .clone()
+                            .unwrap_or_else(|| details.changes.iter().map(|c| c.path.clone()).collect());
+                        let keep = tab.file.as_ref().map(|f| f.0.clone()).filter(|p| paths.contains(p));
+                        tab.details = Some(*details);
+                        tab.file = None;
+                        tab.doc = None;
+                        if let Some(path) = keep.or_else(|| paths.first().cloned()) {
+                            self.load_file(path, false, false);
+                        }
+                    }
+                    Err(e) => self.fail(e),
+                    _ => {}
+                }
+            }
+            Tag::File { repo, ticket, path } => {
+                let Some(tab) = self.tab_by_id(&repo) else {
+                    return;
+                };
+                if tab.file_ticket != ticket {
+                    return;
+                }
+                tab.file_loading = false;
+                match result {
+                    Ok(Payload::Diff(diff)) => {
+                        if tab
+                            .doc
+                            .as_ref()
+                            .is_none_or(|d| d.fingerprint != diff.fingerprint || d.source)
+                        {
+                            tab.doc = Some(diff::Doc::from_diff(&path, *diff));
+                        }
+                    }
+                    Ok(Payload::Source(source)) => {
+                        tab.doc = Some(diff::Doc::from_source(&path, source.text, source.binary));
+                    }
+                    Err(e) => {
+                        tab.doc = None;
+                        self.fail(e);
+                    }
+                    _ => {}
+                }
+            }
+            Tag::DraftLoaded { repo } => {
+                if let Some(tab) = self.tab_by_id(&repo) {
+                    match result {
+                        Ok(Payload::Draft(draft)) => {
+                            tab.draft = draft;
+                            tab.draft_ready = true;
+                        }
+                        Err(e) => {
+                            tab.draft_ready = true;
+                            self.fail(e);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Tag::Trust { repo } => match result {
+                Ok(Payload::Repo(info)) => {
+                    if let Some(tab) = self.tab_by_id(&repo) {
+                        tab.info = info;
+                        if !tab.info.trusted {
+                            tab.terminal = None;
+                        }
+                    }
+                    self.refresh(true);
+                }
+                Err(e) => self.fail(e),
+                _ => {}
+            },
+            Tag::Mutation { label, toast, then } => {
+                self.busy = None;
+                match result {
+                    Ok(payload) => {
+                        self.log.push(format!("{label} completed"));
+                        if let Some(text) = toast {
+                            self.toast(text);
+                        }
+                        match (then, payload) {
+                            (Then::Activate, Payload::Repo(repo)) => self.add_tab(repo),
+                            (Then::Committed { repo, subject }, _) => {
+                                if let Some(tab) = self.tab_by_id(&repo)
+                                    && tab.draft.subject == subject
+                                {
+                                    tab.draft = Draft {
+                                        subject: String::new(),
+                                        body: String::new(),
+                                    };
+                                    tab.draft_dirty = None;
+                                }
+                                self.refresh(true);
+                            }
+                            _ => self.refresh(true),
+                        }
+                    }
+                    Err(e) => {
+                        self.log.push(format!("{label} failed: {}", e.message));
+                        self.fail(e);
+                        self.refresh(false);
+                    }
+                }
+            }
+            Tag::Quiet => {
+                if let Err(e) = result {
+                    self.fail(e);
+                }
+            }
+        }
+    }
+
+    fn apply_refresh(&mut self, repo: &str, data: backend::Refreshed) {
+        let Some(tab) = self.tab_by_id(repo) else {
+            return;
+        };
+        tab.fingerprint = backend::fingerprint(&data.status, &data.refs.refs);
+        tab.status = data.status;
+        tab.refs = data.refs.refs;
+        tab.remotes = data.refs.remotes;
+        let mut reselect = None;
+        if let Some(history) = data.history {
+            let previous = tab.selected_commit().map(|c| c.oid.clone());
+            tab.has_more = history.len() == PAGE;
+            tab.times = history.iter().map(|c| time::parse(&c.date)).collect();
+            tab.commits = history;
+            tab.selected = previous.and_then(|oid| tab.commits.iter().position(|c| c.oid == oid));
+            if tab.selected.is_none() && tab.view == View::History && !tab.commits.is_empty() {
+                reselect = Some(0);
+            }
+            tab.relayout();
+        }
+        // Keep the open file current: in Local changes, follow it between staged/unstaged.
+        let mut reload = None;
+        if let Some((path, staged)) = tab.file.clone() {
+            if tab.view == View::Changes {
+                match tab.status.files.iter().find(|f| f.path == path) {
+                    None => {
+                        tab.file = None;
+                        tab.doc = None;
+                    }
+                    Some(f) => {
+                        let staged = if staged && (f.index == "." || f.index == "?") {
+                            false
+                        } else if !staged && f.worktree == "." {
+                            true
+                        } else {
+                            staged
+                        };
+                        reload = Some((path, staged));
+                    }
+                }
+            }
+        } else if tab.view == View::Changes
+            && let Some(first) = tab.unstaged_files().next().or(tab.status.files.first())
+        {
+            reload = Some((first.path.clone(), first.worktree == "."));
+        }
+        if let Some(index) = reselect {
+            self.select(index);
+        } else if let Some((path, staged)) = reload {
+            self.load_file(path, staged, true);
+        }
+    }
+
+    // ── Actions ────────────────────────────────────────────────────
+
+    fn add_tab(&mut self, repo: Repository) {
+        self.recent.retain(|p| p != &repo.path);
+        self.recent.insert(0, repo.path.clone());
+        self.recent.truncate(15);
+        let index = match self.tabs.iter().position(|t| t.info.id == repo.id) {
+            Some(i) => i,
+            None => {
+                self.tabs.push(Tab::new(repo));
+                self.tabs.len() - 1
+            }
+        };
+        self.activate(index);
+    }
+
+    fn activate(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        if let Some(current) = self.active
+            && current != index
+        {
+            self.save_draft(current);
+            if let Some(tab) = self.tabs.get_mut(current) {
+                tab.cancel_reads();
+            }
+        }
+        self.active = Some(index);
+        self.sidebar_sheet = false;
+        let tab = &mut self.tabs[index];
+        if !tab.draft_ready {
+            let repo = tab.info.id.clone();
+            self.runner.request(
+                Tag::DraftLoaded { repo: repo.clone() },
+                Request::Draft { repo, draft: None },
+                Arc::new(AtomicBool::new(false)),
+                |v| Ok(Payload::Draft(backend::decode(v)?)),
+            );
+        }
+        self.refresh(true);
+    }
+
+    fn close_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        self.save_draft(index);
+        let mut tab = self.tabs.remove(index);
+        tab.cancel_reads();
+        let repo = tab.info.id.clone();
+        drop(tab);
+        self.runner.request(
+            Tag::Quiet,
+            Request::Close { repo },
+            Arc::new(AtomicBool::new(false)),
+            |_| Ok(Payload::Unit),
+        );
+        self.active = match self.active {
+            Some(a) if a == index => None,
+            Some(a) if a > index => Some(a - 1),
+            other => other,
+        };
+        if self.active.is_none() && !self.tabs.is_empty() {
+            self.activate(self.tabs.len() - 1);
+        }
+    }
+
+    fn save_draft(&mut self, index: usize) {
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return;
+        };
+        if !tab.draft_ready {
+            return;
+        }
+        tab.draft_dirty = None;
+        self.runner.request(
+            Tag::Quiet,
+            Request::Draft {
+                repo: tab.info.id.clone(),
+                draft: Some(tab.draft.clone()),
+            },
+            Arc::new(AtomicBool::new(false)),
+            |_| Ok(Payload::Unit),
+        );
+    }
+
+    fn refresh(&mut self, include_history: bool) {
+        let Some(tab) = self.tab_mut() else {
+            return;
+        };
+        tab.refresh_cancel.store(true, Ordering::Relaxed);
+        tab.refresh_cancel = Arc::new(AtomicBool::new(false));
+        tab.refresh_ticket += 1;
+        tab.loading = true;
+        let (repo, search, previous) = (tab.info.id.clone(), tab.search.clone(), tab.fingerprint.clone());
+        let ticket = tab.refresh_ticket;
+        let cancel = tab.refresh_cancel.clone();
+        self.runner.spawn(
+            Tag::Refresh {
+                repo: repo.clone(),
+                ticket,
+            },
+            cancel,
+            false,
+            Box::new(move |ws, cancel, _| {
+                backend::refresh(ws, &repo, &search, &previous, include_history, &cancel)
+                    .map(|r| Payload::Refresh(Box::new(r)))
+            }),
+        );
+        self.last_poll = Instant::now();
+    }
+
+    fn more(&mut self) {
+        let Some(tab) = self.tab_mut() else {
+            return;
+        };
+        if tab.loading || !tab.has_more {
+            return;
+        }
+        tab.loading = true;
+        let request = Request::History {
+            repo: tab.info.id.clone(),
+            skip: tab.commits.len() as u32,
+            search: tab.search.clone(),
+        };
+        let tag = Tag::More {
+            repo: tab.info.id.clone(),
+            ticket: tab.refresh_ticket,
+        };
+        let cancel = tab.refresh_cancel.clone();
+        self.runner
+            .request(tag, request, cancel, |v| Ok(Payload::History(backend::decode(v)?)));
+    }
+
+    fn select(&mut self, index: usize) {
+        let Some(tab) = self.tab_mut() else {
+            return;
+        };
+        if index >= tab.commits.len() {
+            return;
+        }
+        tab.view = View::History;
+        if tab.selected != Some(index) {
+            tab.selected = Some(index);
+            tab.relayout();
+            tab.tree_mode = false;
+            tab.source_mode = false;
+        }
+        tab.scroll_to_selected = true;
+        self.details();
+    }
+
+    fn details(&mut self) {
+        let Some(tab) = self.tab_mut() else {
+            return;
+        };
+        let Some(commit) = tab.selected_commit() else {
+            return;
+        };
+        let oid = commit.oid.clone();
+        tab.file_cancel.store(true, Ordering::Relaxed);
+        tab.file_ticket += 1;
+        tab.detail_cancel.store(true, Ordering::Relaxed);
+        tab.detail_cancel = Arc::new(AtomicBool::new(false));
+        tab.detail_ticket += 1;
+        tab.detail_loading = true;
+        tab.doc = None;
+        let (repo, ticket, tree) = (tab.info.id.clone(), tab.detail_ticket, tab.tree_mode);
+        let cancel = tab.detail_cancel.clone();
+        self.runner.spawn(
+            Tag::Details {
+                repo: repo.clone(),
+                ticket,
+            },
+            cancel,
+            false,
+            Box::new(move |ws, cancel, _| {
+                let mut details: backend::Details = backend::call(
+                    ws,
+                    Request::CommitDetails {
+                        repo: repo.clone(),
+                        oid: oid.clone(),
+                    },
+                    &cancel,
+                )?;
+                if tree {
+                    details.tree = Some(backend::call(ws, Request::Tree { repo, oid }, &cancel)?);
+                }
+                Ok(Payload::Details(Box::new(details)))
+            }),
+        );
+    }
+
+    fn load_file(&mut self, path: String, staged: bool, quiet: bool) {
+        let Some(tab) = self.tab_mut() else {
+            return;
+        };
+        tab.file_cancel.store(true, Ordering::Relaxed);
+        tab.file_cancel = Arc::new(AtomicBool::new(false));
+        tab.file_ticket += 1;
+        let changed = tab.file.as_ref() != Some(&(path.clone(), staged));
+        tab.file = Some((path.clone(), staged));
+        if changed && !quiet {
+            tab.doc = None;
+        }
+        tab.file_loading = true;
+        let oid = (tab.view == View::History)
+            .then(|| tab.selected_commit().map(|c| c.oid.clone()))
+            .flatten();
+        let repo = tab.info.id.clone();
+        let tag = Tag::File {
+            repo: repo.clone(),
+            ticket: tab.file_ticket,
+            path: path.clone(),
+        };
+        // In snapshot mode, unchanged files have no diff: show their source.
+        let source = tab.source_mode
+            || (tab.tree_mode
+                && tab
+                    .details
+                    .as_ref()
+                    .is_some_and(|d| !d.changes.iter().any(|c| c.path == path)));
+        let cancel = tab.file_cancel.clone();
+        if source {
+            self.runner.request(
+                tag,
+                Request::Source {
+                    repo,
+                    oid: oid.unwrap_or_default(),
+                    path,
+                },
+                cancel.clone(),
+                |v| Ok(Payload::Source(Box::new(backend::decode(v)?))),
+            );
+        } else {
+            self.runner.request(
+                tag,
+                Request::Diff {
+                    repo,
+                    path,
+                    staged,
+                    oid,
+                },
+                cancel.clone(),
+                |v| Ok(Payload::Diff(Box::new(backend::decode(v)?))),
+            );
+        }
+    }
+
+    fn set_view(&mut self, view: View) {
+        let Some(tab) = self.tab_mut() else {
+            return;
+        };
+        if view == View::Changes && tab.info.bare {
+            return;
+        }
+        tab.view = view;
+        tab.detail_cancel.store(true, Ordering::Relaxed);
+        tab.file_cancel.store(true, Ordering::Relaxed);
+        tab.detail_ticket += 1;
+        tab.file_ticket += 1;
+        tab.file = None;
+        tab.doc = None;
+        tab.source_mode = false;
+        match view {
+            View::Changes => {
+                let first = tab
+                    .unstaged_files()
+                    .next()
+                    .or(tab.status.files.first())
+                    .map(|f| (f.path.clone(), f.worktree == "."));
+                if let Some((path, staged)) = first {
+                    self.load_file(path, staged, false);
+                }
+            }
+            View::History => {
+                let index = tab.selected.or((!tab.commits.is_empty()).then_some(0));
+                if let Some(index) = index {
+                    self.select(index);
+                }
+            }
+        }
+    }
+
+    /// Writes run one at a time with progress and cancellation.
+    fn mutate(&mut self, label: &str, request: Request, toast: Option<String>, then: Then) {
+        if self.busy.is_some() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.busy = Some(Busy {
+            label: label.to_owned(),
+            progress: String::new(),
+            cancel: cancel.clone(),
+        });
+        self.error = None;
+        self.log.push(format!("{label}…"));
+        let activate = matches!(then, Then::Activate);
+        self.runner.spawn(
+            Tag::Mutation {
+                label: label.to_owned(),
+                toast,
+                then,
+            },
+            cancel,
+            true,
+            Box::new(move |ws, cancel, progress| {
+                let value = ws.dispatch(request, cancel, progress)?;
+                if activate {
+                    Ok(Payload::Repo(backend::decode(value)?))
+                } else {
+                    Ok(Payload::Unit)
+                }
+            }),
+        );
+    }
+
+    fn repo_id(&self) -> Option<String> {
+        self.tab().map(|t| t.info.id.clone())
+    }
+
+    fn stage(&mut self, paths: Vec<String>, unstage: bool) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        if !tab.can_write() || paths.is_empty() {
+            return;
+        }
+        // Renames move as a pair: include the old path so both sides of the rename change.
+        let mut all = Vec::new();
+        for path in paths {
+            if !unstage
+                && tab
+                    .status
+                    .files
+                    .iter()
+                    .any(|f| f.old_path.as_deref() == Some(&path) && f.index == "R")
+            {
+                continue;
+            }
+            if let Some(old) = tab
+                .status
+                .files
+                .iter()
+                .find(|f| f.path == path)
+                .and_then(|f| (unstage || f.index != "R").then_some(f.old_path.clone()).flatten())
+            {
+                all.push(old);
+            }
+            all.push(path);
+        }
+        all.dedup();
+        let count = all.len();
+        let repo = tab.info.id.clone();
+        let label = if unstage { "Unstage" } else { "Stage" };
+        self.mutate(
+            &format!("{label} {count} file{}", if count == 1 { "" } else { "s" }),
+            Request::Stage {
+                repo,
+                paths: all,
+                unstage,
+            },
+            None,
+            Then::Refresh,
+        );
+    }
+
+    fn stage_hunk(&mut self, index: u32) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let (Some((path, staged)), Some(doc)) = (tab.file.clone(), tab.doc.as_ref()) else {
+            return;
+        };
+        let request = Request::StageHunk {
+            repo: tab.info.id.clone(),
+            path,
+            staged,
+            index,
+            fingerprint: doc.fingerprint.clone(),
+        };
+        self.mutate(
+            if staged { "Unstage hunk" } else { "Stage hunk" },
+            request,
+            None,
+            Then::Refresh,
+        );
+    }
+
+    pub fn can_commit(&self) -> bool {
+        self.tab().is_some_and(|t| {
+            t.can_write()
+                && self.busy.is_none()
+                && t.staged_files().next().is_some()
+                && !t.draft.subject.trim().is_empty()
+                && t.status.operation.is_none()
+                && !t.status.files.iter().any(|f| f.conflict)
+        })
+    }
+
+    fn commit(&mut self) {
+        if !self.can_commit() {
+            return;
+        }
+        let Some(index) = self.active else {
+            return;
+        };
+        self.save_draft(index);
+        let tab = &self.tabs[index];
+        let count = tab.staged_files().count();
+        let toast = format!(
+            "Committed {count} file{} to {}",
+            if count == 1 { "" } else { "s" },
+            tab.status.branch
+        );
+        let request = Request::Commit {
+            repo: tab.info.id.clone(),
+            subject: tab.draft.subject.clone(),
+            body: tab.draft.body.clone(),
+        };
+        let then = Then::Committed {
+            repo: tab.info.id.clone(),
+            subject: tab.draft.subject.clone(),
+        };
+        self.mutate("Commit", request, Some(toast), then);
+    }
+
+    pub fn branch(&mut self, action: &str, name: String, target: String) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        let label = match action {
+            "create" => format!("Create branch {name}"),
+            "switch" => format!("Switch to {name}"),
+            "rename" => format!("Rename {name}"),
+            "delete" => format!("Delete {name}"),
+            "track" => format!("Track {name}"),
+            "checkout" => format!("Check out {}", &name[..7.min(name.len())]),
+            _ => "Update branch".into(),
+        };
+        let toast = match action {
+            "create" | "track" => Some(format!(
+                "Switched to new branch {}",
+                if action == "track" { &target } else { &name }
+            )),
+            "switch" => Some(format!("Switched to {name}")),
+            "delete" => Some(format!("Deleted {name}")),
+            "rename" => Some(format!("Renamed to {target}")),
+            "checkout" => Some(format!("Checked out {}", &name[..7.min(name.len())])),
+            _ => None,
+        };
+        self.mutate(
+            &label,
+            Request::Branch {
+                repo,
+                action: action.into(),
+                name,
+                target,
+            },
+            toast,
+            Then::Refresh,
+        );
+    }
+
+    fn default_remote(&self) -> Option<String> {
+        let tab = self.tab()?;
+        if let Some(upstream) = &tab.status.upstream
+            && let Some((remote, _)) = upstream.split_once('/')
+            && tab.remotes.iter().any(|r| r == remote)
+        {
+            return Some(remote.to_owned());
+        }
+        tab.remotes
+            .iter()
+            .find(|r| *r == "origin")
+            .or(tab.remotes.first())
+            .cloned()
+    }
+
+    pub fn remote(&mut self, action: &str, remote: String, branch: String) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let repo = tab.info.id.clone();
+        let (label, toast) = match action {
+            "fetch" => ("Fetch".to_owned(), format!("Fetched {remote}")),
+            "pull" => ("Pull".to_owned(), "Pulled with fast-forward".to_owned()),
+            "push" => {
+                let n = tab.status.ahead;
+                let target = tab.status.upstream.clone().unwrap_or_else(|| {
+                    format!(
+                        "{remote}/{}",
+                        if branch.is_empty() { &tab.status.branch } else { &branch }
+                    )
+                });
+                (
+                    "Push".to_owned(),
+                    if n > 0 {
+                        format!("Pushed {n} commit{} to {target}", if n == 1 { "" } else { "s" })
+                    } else {
+                        format!("Pushed to {target}")
+                    },
+                )
+            }
+            _ => ("Set upstream".to_owned(), format!("Tracking {remote}/{branch}")),
+        };
+        self.mutate(
+            &label,
+            Request::Remote {
+                repo,
+                action: action.into(),
+                remote,
+                branch,
+            },
+            Some(toast),
+            Then::Refresh,
+        );
+    }
+
+    fn push(&mut self) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        if tab.remotes.is_empty() {
+            self.fail(AppError::new(
+                "remote",
+                "This repository has no remotes. Add one in the terminal with git remote add.",
+            ));
+            return;
+        }
+        if tab.status.upstream.is_none() {
+            // Publishing a new branch: choose where it goes, then track it.
+            self.overlay = overlays::Overlay::publish(self.default_remote().unwrap_or_default());
+            return;
+        }
+        if let Some(remote) = self.default_remote() {
+            self.remote("push", remote, String::new());
+        }
+    }
+
+    pub fn publish(&mut self, remote: String) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let branch = tab.status.branch.clone();
+        let repo = tab.info.id.clone();
+        if self.busy.is_some() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.busy = Some(Busy {
+            label: format!("Publish {branch}"),
+            progress: String::new(),
+            cancel: cancel.clone(),
+        });
+        let toast = format!("Published {branch} to {remote}");
+        self.runner.spawn(
+            Tag::Mutation {
+                label: "Publish branch".into(),
+                toast: Some(toast),
+                then: Then::Refresh,
+            },
+            cancel,
+            true,
+            Box::new(move |ws, cancel, progress| {
+                for action in ["push", "upstream"] {
+                    ws.dispatch(
+                        Request::Remote {
+                            repo: repo.clone(),
+                            action: action.into(),
+                            remote: remote.clone(),
+                            branch: branch.clone(),
+                        },
+                        cancel.clone(),
+                        progress.clone(),
+                    )?;
+                }
+                Ok(Payload::Unit)
+            }),
+        );
+    }
+
+    fn trust(&mut self, trusted: bool) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        if !trusted && let Some(tab) = self.tab_mut() {
+            tab.terminal = None;
+        }
+        self.runner.request(
+            Tag::Trust { repo: repo.clone() },
+            Request::Trust { repo, trusted },
+            Arc::new(AtomicBool::new(false)),
+            |v| Ok(Payload::Repo(backend::decode(v)?)),
+        );
+    }
+
+    fn external(&mut self, editor: bool, path: Option<String>) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        self.runner.request(
+            Tag::Quiet,
+            Request::OpenExternal { repo, editor, path },
+            Arc::new(AtomicBool::new(false)),
+            |_| Ok(Payload::Unit),
+        );
+    }
+
+    pub fn save_preferences(&mut self, prefs: Preferences) -> bool {
+        let result = self.runner.workspace.store.lock().unwrap().save_preferences(&prefs);
+        match result {
+            Ok(()) => {
+                self.prefs = prefs;
+                true
+            }
+            Err(e) => {
+                self.fail(e);
+                false
+            }
+        }
+    }
+
+    fn open_dialog(&mut self) {
+        if let Some(folder) = rfd::FileDialog::new().set_title("Open a Git repository").pick_folder() {
+            self.open_path(folder.to_string_lossy().into_owned());
+        }
+    }
+
+    fn open_path(&mut self, path: String) {
+        self.runner.request(
+            Tag::Open,
+            Request::Open { path },
+            Arc::new(AtomicBool::new(false)),
+            |v| Ok(Payload::Repo(backend::decode(v)?)),
+        );
+    }
+
+    pub fn clone_repo(&mut self, url: String, destination: String) {
+        self.mutate(
+            "Clone repository",
+            Request::Clone { url, destination },
+            Some("Cloned repository".into()),
+            Then::Activate,
+        );
+    }
+
+    pub fn set_identity(&mut self, name: String, email: String) -> bool {
+        let Some(repo) = self.repo_id() else {
+            return false;
+        };
+        let result = self.runner.workspace.dispatch(
+            Request::Identity { repo, name, email },
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(|_| {}),
+        );
+        match result {
+            Ok(_) => {
+                self.error = None;
+                self.toast("Saved identity for this repository");
+                true
+            }
+            Err(e) => {
+                self.fail(e);
+                false
+            }
+        }
+    }
+
+    fn toggle_terminal(&mut self, ctx: &egui::Context) {
+        self.terminal_open = !self.terminal_open;
+        if !self.terminal_open {
+            return;
+        }
+        self.bottom_log = false;
+        let workspace = self.runner.workspace.clone();
+        let Some(tab) = self.tab_mut() else {
+            return;
+        };
+        if tab.terminal.as_ref().is_some_and(|t| t.alive()) || !tab.can_write() {
+            return;
+        }
+        match terminal::TermView::start(workspace, &tab.info.id, ctx.clone()) {
+            Ok(view) => tab.terminal = Some(view),
+            Err(e) => self.fail(e),
+        }
+    }
+
+    fn apply(&mut self, ctx: &egui::Context, intent: Intent) {
+        match intent {
+            Intent::OpenDialog => self.open_dialog(),
+            Intent::CloneDialog => self.overlay = overlays::Overlay::clone_form(),
+            Intent::OpenPath(path) => self.open_path(path),
+            Intent::Activate(i) => self.activate(i),
+            Intent::CloseTab(i) => self.close_tab(i),
+            Intent::SetView(view) => {
+                self.sidebar_sheet = false;
+                self.set_view(view);
+            }
+            Intent::Select(i) => self.select(i),
+            Intent::LoadFile(path, staged) => self.load_file(path, staged, false),
+            Intent::ToggleTree => {
+                if let Some(tab) = self.tab_mut() {
+                    tab.tree_mode = !tab.tree_mode;
+                }
+                self.details();
+            }
+            Intent::SetSource(source) => {
+                if let Some(tab) = self.tab_mut() {
+                    tab.source_mode = source;
+                    if let Some((path, staged)) = tab.file.clone() {
+                        tab.doc = None;
+                        self.load_file(path, staged, false);
+                    }
+                }
+            }
+            Intent::SetLayout(layout) => {
+                let mut prefs = self.prefs.clone();
+                prefs.diff_layout = if layout == diff::Layout::Split {
+                    "split"
+                } else {
+                    "unified"
+                }
+                .into();
+                self.save_preferences(prefs);
+                if let Some(tab) = self.tab_mut()
+                    && tab.source_mode
+                {
+                    tab.source_mode = false;
+                    if let Some((path, staged)) = tab.file.clone() {
+                        self.load_file(path, staged, false);
+                    }
+                }
+            }
+            Intent::Stage(paths, unstage) => self.stage(paths, unstage),
+            Intent::StageHunk(i) => self.stage_hunk(i),
+            Intent::Commit => self.commit(),
+            Intent::BranchDialog(action, name, target) => {
+                self.overlay = overlays::Overlay::branch(action, name, target)
+            }
+            Intent::Switch(name) => {
+                if self.tab().is_some_and(|t| t.can_write()) {
+                    self.branch("switch", name, String::new());
+                }
+            }
+            Intent::Checkout(oid) => self.branch("checkout", oid, String::new()),
+            Intent::Fetch => {
+                if let Some(remote) = self.default_remote() {
+                    self.remote("fetch", remote, String::new());
+                } else {
+                    self.fail(AppError::new("remote", "This repository has no remotes."));
+                }
+            }
+            Intent::Pull => {
+                if let Some(remote) = self.default_remote() {
+                    self.remote("pull", remote, String::new());
+                }
+            }
+            Intent::Push => self.push(),
+            Intent::Trust(trusted) => self.trust(trusted),
+            Intent::External(editor, path) => self.external(editor, path),
+            Intent::Palette(scope) => self.overlay = overlays::Overlay::palette(scope),
+            Intent::Settings => self.overlay = overlays::Overlay::settings(self.prefs.clone()),
+            Intent::ToggleTheme => {
+                let mut prefs = self.prefs.clone();
+                prefs.theme = if self.t.dark { "light" } else { "dark" }.into();
+                self.save_preferences(prefs);
+                self.sync_theme(ctx);
+            }
+            Intent::ToggleTerminal => self.toggle_terminal(ctx),
+            Intent::Refresh => self.refresh(true),
+            Intent::More => self.more(),
+            Intent::Copy(text, toast) => {
+                ctx.copy_text(text);
+                self.toast(toast);
+            }
+            Intent::HideWarning(key) => {
+                let mut prefs = self.prefs.clone();
+                if !prefs.hidden_warnings.contains(&key) {
+                    prefs.hidden_warnings.push(key);
+                    self.save_preferences(prefs);
+                }
+            }
+            Intent::Sidebar(open) => self.sidebar_sheet = open,
+            Intent::Minimize => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+            Intent::Maximize => {
+                let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            }
+            Intent::Close => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        }
+    }
+
+    // ── Per-frame housekeeping ─────────────────────────────────────
+
+    fn tick(&mut self, ctx: &egui::Context) {
+        let now = Instant::now();
+        // Debounced history search and draft autosave.
+        if let Some(index) = self.active {
+            let tab = &mut self.tabs[index];
+            if let Some(at) = tab.query_changed {
+                if now - at >= Duration::from_millis(250) {
+                    tab.query_changed = None;
+                    tab.search = tab.query.trim().to_owned();
+                    tab.selected = None;
+                    self.refresh(true);
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(250) - (now - at));
+                }
+            }
+            let tab = &mut self.tabs[index];
+            if let Some(at) = tab.draft_dirty {
+                if now - at >= Duration::from_millis(450) {
+                    self.save_draft(index);
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(450) - (now - at));
+                }
+            }
+        }
+        // Status/refs polling while the window has focus; a full refresh on refocus.
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        if focused && !self.focused && self.busy.is_none() {
+            self.refresh(true);
+        }
+        self.focused = focused;
+        if focused && self.active.is_some() {
+            let idle = self.busy.is_none() && self.tab().is_some_and(|t| !t.loading);
+            if idle && now - self.last_poll >= POLL {
+                self.refresh(false);
+            }
+            ctx.request_repaint_after(POLL);
+        }
+        if let Some(toast) = &self.toast {
+            let age = now - toast.at;
+            if age > Duration::from_millis(2600) {
+                self.toast = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(16));
+            }
+        }
+        // Remember the window size for the next launch.
+        ctx.input(|i| {
+            let vp = i.viewport();
+            let maximized = vp.maximized.unwrap_or(false);
+            if let Some(rect) = vp.inner_rect
+                && !maximized
+                && !vp.minimized.unwrap_or(false)
+            {
+                self.window.0 = rect.size();
+            }
+            self.window.1 = maximized;
+        });
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        use egui::{Key, Modifiers};
+        let overlay_open = !matches!(self.overlay, overlays::Overlay::None) || self.prompt.is_some();
+        let mut intents = Vec::new();
+        ctx.input_mut(|i| {
+            if i.consume_key(Modifiers::COMMAND, Key::K) {
+                if matches!(self.overlay, overlays::Overlay::Palette(_)) {
+                    self.overlay = overlays::Overlay::None;
+                } else if !overlay_open {
+                    intents.push(Intent::Palette(Scope::All));
+                }
+            }
+            if overlay_open {
+                return;
+            }
+            if i.consume_key(Modifiers::COMMAND, Key::O) {
+                intents.push(Intent::OpenDialog);
+            }
+            if i.consume_key(Modifiers::COMMAND, Key::Comma) {
+                intents.push(Intent::Settings);
+            }
+            if i.consume_key(Modifiers::COMMAND, Key::Enter) {
+                intents.push(Intent::Commit);
+            }
+            if i.consume_key(Modifiers::COMMAND, Key::Backtick) {
+                intents.push(Intent::ToggleTerminal);
+            }
+            if i.consume_key(Modifiers::NONE, Key::F5) || i.consume_key(Modifiers::COMMAND, Key::R) {
+                intents.push(Intent::Refresh);
+            }
+            if i.consume_key(Modifiers::COMMAND, Key::W)
+                && let Some(a) = self.active
+            {
+                intents.push(Intent::CloseTab(a));
+            }
+            if i.consume_key(Modifiers::NONE, Key::Escape) && self.sidebar_sheet {
+                self.sidebar_sheet = false;
+            }
+        });
+        // Arrow keys walk history when no text field or terminal has the keyboard.
+        if !overlay_open
+            && !ctx.egui_wants_keyboard_input()
+            && let Some(tab) = self.tab()
+            && tab.view == View::History
+        {
+            let len = tab.commits.len();
+            let current = tab.selected;
+            ctx.input_mut(|i| {
+                if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
+                    let next = current.map_or(0, |c| (c + 1).min(len.saturating_sub(1)));
+                    if len > 0 {
+                        intents.push(Intent::Select(next));
+                    }
+                }
+                if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
+                    let next = current.map_or(0, |c| c.saturating_sub(1));
+                    if len > 0 {
+                        intents.push(Intent::Select(next));
+                    }
+                }
+            });
+        }
+        self.intents.extend(intents);
+    }
+
+    fn save_window(&mut self) {
+        let mut prefs = self.prefs.clone();
+        prefs.window_maximized = self.window.1;
+        if !self.window.1 && self.window.0.x >= 100.0 {
+            prefs.window_width = self.window.0.x.round() as u32;
+            prefs.window_height = self.window.0.y.round() as u32;
+        }
+        let _ = self.runner.workspace.store.lock().unwrap().save_preferences(&prefs);
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        self.pump();
+        self.sync_theme(ctx);
+        self.tick(ctx);
+        self.shortcuts(ctx);
+        views::frame(self, ui);
+        overlays::show(self, ctx);
+        let intents = std::mem::take(&mut self.intents);
+        for intent in intents {
+            self.apply(ctx, intent);
+        }
+        if self.busy.is_some()
+            || self
+                .tabs
+                .iter()
+                .any(|t| t.loading || t.file_loading || t.detail_loading)
+        {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        self.t.canvas.to_normalized_gamma_f32()
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_window();
+        // Persist drafts synchronously: the process is about to end.
+        for tab in &self.tabs {
+            if tab.draft_ready {
+                let _ = self
+                    .runner
+                    .workspace
+                    .store
+                    .lock()
+                    .unwrap()
+                    .draft(&tab.info.path, Some(tab.draft.clone()));
+            }
+        }
+        for tab in &self.tabs {
+            tab.refresh_cancel.store(true, Ordering::Relaxed);
+            tab.detail_cancel.store(true, Ordering::Relaxed);
+            tab.file_cancel.store(true, Ordering::Relaxed);
+        }
+        if let Some(busy) = &self.busy {
+            busy.cancel.store(true, Ordering::Relaxed);
+        }
+        self.tabs.clear();
+    }
+}
+
+/// Credential prompts from Git's askpass helper surface as a modal; the worker waits
+/// for the answer (or cancellation / a four-minute timeout).
+fn install_prompt(workspace: &Arc<Workspace>, runner: &Runner) {
+    let tx = std::sync::Mutex::new(runner.tx.clone());
+    let ctx = runner.ctx.clone();
+    *workspace.prompt.lock().unwrap() = Some(Arc::new(move |text: String, cancelled: Arc<AtomicBool>| {
+        let id = uuid::Uuid::new_v4().to_string();
+        let (reply, receiver) = std::sync::mpsc::channel();
+        let tx = tx.lock().unwrap().clone();
+        let _ = tx.send(Msg::Prompt {
+            id: id.clone(),
+            text: crate::git::redact(&text),
+            reply,
+        });
+        ctx.request_repaint();
+        let deadline = Instant::now() + Duration::from_secs(240);
+        let result = loop {
+            if cancelled.load(Ordering::Relaxed) || Instant::now() > deadline {
+                break Err(AppError::new("cancelled", "Credential request cancelled."));
+            }
+            match receiver.recv_timeout(Duration::from_millis(100)) {
+                Ok(Some(value)) if !value.contains(['\r', '\n', '\0']) => break Ok(value),
+                Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    break Err(AppError::new("cancelled", "Credential request cancelled."));
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        };
+        let _ = tx.send(Msg::Dismiss { id });
+        ctx.request_repaint();
+        result
+    }));
+}

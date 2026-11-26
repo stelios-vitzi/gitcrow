@@ -1,46 +1,54 @@
 # Implementation and validation status
 
-Verified locally on Windows on **21 October 2026**, using Rust 1.95.0, Node 24.21.0 and system Git 2.46.2.windows.1.
+Verified locally on Windows 11 on **26 November 2026**, using Rust 1.95, egui/eframe 0.37 and system Git 2.46.2.windows.1.
 
 ## Delivered
 
-The milestone 1 development alpha includes the native shell, Midnight & Sea Glass interface, local fonts, repository tabs/open/clone, explicit trust, SQLite preferences and drafts, history pagination/virtualization, topology lanes, changed/full file trees, read-only syntax highlighting, unified/split diffs, file/hunk staging, subject/body commits, local and tracking branches, fetch/pull/push/upstream controls, embedded/external terminals, operation progress/cancellation, and persistent pane/window sizing.
+The milestone 1 development alpha now runs as a single native Rust executable. The Tauri shell and the Nuxt/Vue frontend have been removed. The interface follows the "sleek" mockup in `docs/mockups/vijigit-sleek.html`, with light and dark themes.
 
-Status/refs refresh while visible and on focus; external ref changes reload history. Replaced inspections cancel their subprocesses, with generation checks preventing late responses from replacing newer selections. Bare repositories are history-only. Existing conflict/sequencer states show terminal recovery guidance. Advanced merge/rebase/squash/tag mutation/conflict editing is not implemented; see [milestone 2](backlog.md).
+Features:
+
+- **Repositories:** tabs, open/clone, explicit trust, a command palette (Ctrl K), and SQLite preferences and drafts.
+- **History:** pagination and virtualisation, a lane-coloured topology graph with lineage highlighting, and commit details with per-file stats.
+- **Diffs:** unified, split and source views, syntax highlighting, and word-level change marks.
+- **Changes:** file and hunk staging, subject/body commits.
+- **Branches and remotes:** local and tracking branches; fetch, pull and push, with ahead/behind counts and publish-upstream.
+- **Terminals:** embedded and external, plus an operation log, progress and cancellation.
+- **Window:** pane, window and theme state persist between runs.
+
+Status and refs refresh while the window is focused and when it regains focus. External ref changes reload history. A replaced read cancels its Git subprocess, and stale results are dropped. Bare repositories are history-only. Existing conflict/sequencer states show terminal recovery guidance. Advanced merge, rebase, squash, tag mutation and conflict editing are not implemented; see [milestone 2](backlog.md).
 
 ## Validation
 
-| Check                                     | Local result                                                                                                                                                       |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Rust backend integration/unit tests       | 18 passed: 15 Git workflows, credential bridge, DTO generation, PTY lifecycle                                                                                      |
-| Real executable askpass helper            | Passed; Git invokes the helper from a path with spaces, using synthetic credentials and no remote network                                                          |
-| Frontend graph/diff unit tests            | 5 passed                                                                                                                                                           |
-| Chrome interaction tests                  | 7 passed with isolated IPC fixtures: history/source/diffs/hunks, trust, narrow layout, commits, conflict guidance, failure/draft preservation, welcome/preferences |
-| Rust format and strict Clippy             | Passed                                                                                                                                                             |
-| Frontend TypeScript and formatting        | Passed                                                                                                                                                             |
-| Static Nuxt production generation         | Passed                                                                                                                                                             |
-| Windows native executable                 | Built and visually inspected: actual repository history and working-tree diff in the native shell                                                                  |
-| Windows NSIS development installer        | Built unsigned; not installed or validated on a clean Windows machine                                                                                              |
-| Real 50,000-commit fixture                | Passed; page at offset 40,000 loaded in approximately 159 ms on this machine                                                                                       |
-| macOS/Linux native builds and smoke tests | Not run locally; cross-platform CI is supplied but has not been executed here                                                                                      |
-| npm/Cargo/Git release security gate       | **Fails**, as intended; findings below                                                                                                                             |
+| Check | Local result |
+| --- | --- |
+| Backend integration tests (`cargo test`) | 19 passed: 17 Git workflow tests, PTY lifecycle, real askpass helper invoked by Git from a path with spaces |
+| Unit tests | 8 passed: credential bridge, diff parsing and split pairing, source numbering, graph merge lanes and lineage, highlighter, icon path parser, date phrasing |
+| `cargo fmt --check`, `cargo clippy --all-targets` | Clean |
+| `cargo audit --deny warnings` | No vulnerabilities; 3 documented "unmaintained" warnings (see [security.md](security.md)) |
+| Windows release executable | Built (8.4 MB), run against this repository and a scratch repository, visually checked. Covered: dark and light themes, history and graph, commit details and diff, Changes view, palette with keyboard navigation, Preferences, trust flow, embedded Git Bash terminal |
+| Memory (Windows, release, this repository open) | About 92 MB private / 87 MB working set, 14 threads; idle CPU about 1–2 % with the terminal open |
+| Real 50,000-commit fixture | Not re-run after the UI rewrite (the backend paging code is unchanged; previously ~159 ms at offset 40,000) |
+| macOS/Linux native builds and smoke tests | Not run locally; CI builds and tests all three OSes |
 
-Git tests cover empty history, initial staging/unstaging, Unicode/space filenames, CRLF preservation, hunk stage/unstage, stale patches, literal pathspecs, rename/binary handling, linked worktrees, detached HEAD, merge-parent inspection, conflict detection, local clone/fetch/push/pull, index locks, failed pre-commit hooks, process-tree cancellation, and disabled untrusted fsmonitor/textconv/signature verification. The signature test proves its synthetic configured verifier executes when enabled, then verifies inspection does not execute it.
+Most of the memory figure is the GPU vendor's OpenGL driver. On the test machine, the NVIDIA driver DLLs alone map about 140 MB of images, and the app's own heap is a small fraction. The wgpu/DX12 renderer was measured at about 570 MB on the same machine, so glow is used on every platform. The previous Tauri build ran a WebView2 browser process tree on top of the Rust process.
 
-The PTY test covers ConPTY startup cursor negotiation, input/output, resize and child cleanup. Native terminal behavior on macOS/Linux, real hosted HTTPS/SSH login, credential-manager interoperability, GPG pinentry and signed commits still need platform testing. Browser tests verify UI behavior against fixtures; they do not substitute for native packaged IPC testing.
+The Git tests cover:
+
+- **History shapes:** empty history, detached HEAD, merge-parent inspection, linked worktrees.
+- **Staging:** initial staging/unstaging, hunk stage/unstage, stale patches, literal pathspecs, rename/binary handling.
+- **File contents:** Unicode/space filenames, CRLF preservation.
+- **Remotes:** local clone, fetch, push and pull.
+- **Failures and safety:** conflict detection, index locks, failed pre-commit hooks, process-tree cancellation, and disabled untrusted fsmonitor/textconv/signature verification.
 
 ## Artifacts
 
-- `src-tauri/target/debug/vijigit.exe`: unsigned development app after `npm run build:debug` or the installer build.
-- `src-tauri/target/debug/bundle/nsis/VijiGit_0.1.0_x64-setup.exe`: unsigned Windows development installer, approximately 4.13 MiB.
+`cargo build --release` produces `target/release/vijigit` (`vijigit.exe` on Windows; it carries the app icon). Build artifacts are Git-ignored. There is currently no installer. The Tauri bundler was removed together with Tauri.
 
-Build artifacts are intentionally Git-ignored. `npm run dev` starts native development; `npm run build` produces production packages on the host OS. Building directly with Cargo after a packaged build can replace the executable with a dev-server variant; use the Tauri build command for a standalone executable.
+## Known limits
 
-## Release blockers and limits
-
-- npm reports 11 high-severity affected nodes from two underlying upstream advisories; Cargo reports two native dependency warnings. Neither is hidden or waived. The installed Git is below published security patch floors. See [security.md](security.md).
-- Source inspection is bounded to 4 MiB, general Git output to 32 MiB. Non-UTF-8 names or unsupported path forms require external tools. Source remains read-only; new/deleted/renamed/binary files use whole-file staging.
-- Git itself protects index/context when applying a patch; VijiGit also fingerprints and revalidates. External programs do not participate in the in-process mutex and can still change a repository between separate Git operations; errors require refresh/retry.
-- Commit drafts are saved shortly after editing and before repository switches/commits. Abrupt OS/process termination inside the short debounce interval can lose the last keystrokes.
-- Repository trust is not a sandbox; revocation cannot undo hooks or tools already launched. Cancelled clones may leave a partial directory for the user to inspect.
-- No macOS notarization, release signing, clean-machine installer verification or auto-update mechanism is configured.
+- Source inspection is limited to 4 MiB and general Git output to 32 MiB. Diff highlighting stops at 1 MiB. Non-UTF-8 names and unsupported path forms need external tools. New, deleted, renamed and binary files are staged as whole files.
+- External programs don't take part in VijiGit's per-repository mutex, so they can change a repository between two Git operations. The resulting errors ask for a refresh and retry.
+- Commit drafts are saved about 0.5 s after typing stops, and again on exit. If the process is killed inside that window, the last keystrokes can be lost.
+- Trusting a repository is consent, not a sandbox. Revoking trust can't undo hooks or tools that already ran. A cancelled clone may leave a partial directory for the user to inspect.
+- There is no installer, code signing, notarisation or auto-update yet.

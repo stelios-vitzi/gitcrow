@@ -1,0 +1,2528 @@
+//! Layout and views, following docs/mockups/vijigit-sleek.html: a 40px title bar with
+//! repository tabs, then a gutter-separated shell of elevated panels.
+use super::{
+    App, Intent, Scope, Tab, View,
+    diff::{self, Layout as DiffLayout},
+    icons::{self, Icon},
+    theme::{self, Theme, with_alpha},
+    time,
+    widgets::{self, Button, ChipKind},
+};
+use crate::model::Preferences;
+use eframe::egui::{
+    self, Align, Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, ResizeDirection, Sense, Shape, Stroke, Ui,
+    UiBuilder, Vec2, pos2, vec2,
+};
+
+const GAP: f32 = 8.0;
+const INSET: f32 = 6.0;
+const TITLE_H: f32 = 40.0;
+const SIDEBAR_BREAKPOINT: f32 = 1040.0;
+pub(super) const COMPACT_BREAKPOINT: f32 = 760.0;
+const AUTHOR_BREAKPOINT: f32 = 1280.0;
+const LANE: f32 = 12.0;
+const LANE_PAD: f32 = 10.0;
+
+pub struct Notice {
+    pub key: String,
+    pub icon: Icon,
+    pub text: String,
+    pub action: Option<(&'static str, NoticeAction)>,
+}
+#[derive(Clone, Copy)]
+pub enum NoticeAction {
+    Trust,
+    Settings,
+    Terminal,
+}
+
+fn child(ui: &mut Ui, rect: Rect) -> Ui {
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(Align::Min)),
+    );
+    c.set_clip_rect(rect.intersect(ui.clip_rect()));
+    c
+}
+
+fn compact(ui: &Ui) -> bool {
+    ui.ctx().content_rect().width() <= COMPACT_BREAKPOINT
+}
+
+pub fn frame(app: &mut App, root: &mut Ui) {
+    let t = app.t.clone();
+    let ctx = root.ctx().clone();
+    egui::CentralPanel::default()
+        .frame(egui::Frame::NONE.fill(t.canvas))
+        .show(root, |ui| {
+            let full = ui.max_rect();
+            ambient(ui, full, &t);
+            let narrow = full.width() <= SIDEBAR_BREAKPOINT;
+            let title_h = if compact(ui) { 48.0 } else { TITLE_H };
+            let title = Rect::from_min_size(full.min, vec2(full.width(), title_h));
+            let shell = Rect::from_min_max(
+                pos2(full.left() + GAP, title.bottom()),
+                pos2(full.right() - GAP, full.bottom() - GAP),
+            );
+            titlebar(app, ui, title, &t, narrow);
+            if app.active.is_some() {
+                if compact(ui) {
+                    let mut scroll = child(ui, shell);
+                    let viewport_h = shell.height();
+                    let tab = &app.tabs[app.active.expect("active repository")];
+                    let history = tab.view == View::History;
+                    let scroll_id = ("compact-workspace", &tab.info.id, history);
+                    egui::ScrollArea::vertical()
+                        .id_salt(scroll_id)
+                        .auto_shrink([false, false])
+                        .show(&mut scroll, |ui| {
+                            let tab = app.tab().expect("active repository");
+                            let content_h = match tab.view {
+                                View::History => {
+                                    compact_history_height(viewport_h, tab.commits.len())
+                                        + GAP
+                                        + compact_detail_height(ui, shell.width(), tab, &t)
+                                }
+                                View::Changes => (viewport_h * 0.75).max(320.0) + GAP + 372.0,
+                            };
+                            let terminal_h = if app.terminal_open {
+                                app.terminal_height.clamp(140.0, viewport_h * 0.7) + GAP
+                            } else {
+                                0.0
+                            };
+                            let (content, _) =
+                                ui.allocate_exact_size(vec2(shell.width(), content_h + terminal_h), Sense::hover());
+                            workspace(app, ui, content, &t, true, viewport_h);
+                        });
+                } else {
+                    workspace(app, ui, shell, &t, narrow, shell.height());
+                }
+                if narrow && app.sidebar_sheet {
+                    sidebar_sheet(app, ui, shell, &t);
+                }
+            } else {
+                welcome(app, ui, shell, &t);
+            }
+            status_pill(app, ui, full, &t);
+        });
+    if !cfg!(target_os = "macos") {
+        resize_edges(&ctx);
+    }
+}
+
+/// The canvas' faint top light: radial-gradient(120% 70% at 50% -20%).
+fn ambient(ui: &Ui, rect: Rect, t: &Theme) {
+    let center = pos2(rect.center().x, rect.top() - rect.height() * 0.2);
+    let (rx, ry) = (rect.width() * 1.2 * 0.7, rect.height() * 0.7 * 0.7);
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(center, t.canvas_glow);
+    let n = 48;
+    for i in 0..=n {
+        let a = std::f32::consts::PI * i as f32 / n as f32;
+        mesh.colored_vertex(
+            pos2(center.x + rx * a.cos(), center.y + ry * a.sin()),
+            with_alpha(t.canvas_glow, 0.0),
+        );
+        if i > 0 {
+            mesh.add_triangle(0, i, i + 1);
+        }
+    }
+    ui.painter().add(Shape::mesh(mesh));
+}
+
+fn resize_edges(ctx: &egui::Context) {
+    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    if maximized {
+        return;
+    }
+    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let rect = ctx.content_rect();
+    let m = 5.0;
+    let (l, r, t, b) = (
+        pos.x - rect.left() < m,
+        rect.right() - pos.x < m,
+        pos.y - rect.top() < m,
+        rect.bottom() - pos.y < m,
+    );
+    let dir = match (l, r, t, b) {
+        (true, _, true, _) => Some((ResizeDirection::NorthWest, CursorIcon::ResizeNorthWest)),
+        (_, true, true, _) => Some((ResizeDirection::NorthEast, CursorIcon::ResizeNorthEast)),
+        (true, _, _, true) => Some((ResizeDirection::SouthWest, CursorIcon::ResizeSouthWest)),
+        (_, true, _, true) => Some((ResizeDirection::SouthEast, CursorIcon::ResizeSouthEast)),
+        (true, ..) => Some((ResizeDirection::West, CursorIcon::ResizeWest)),
+        (_, true, ..) => Some((ResizeDirection::East, CursorIcon::ResizeEast)),
+        (_, _, true, _) => Some((ResizeDirection::North, CursorIcon::ResizeNorth)),
+        (.., true) => Some((ResizeDirection::South, CursorIcon::ResizeSouth)),
+        _ => None,
+    };
+    if let Some((dir, cursor)) = dir {
+        ctx.set_cursor_icon(cursor);
+        if ctx.input(|i| i.pointer.primary_pressed()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+        }
+    }
+}
+
+// ── Title bar ────────────────────────────────────────────────────────
+
+fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
+    // Background first so every control placed later sits above the drag region.
+    let drag = ui.interact(rect, Id::unique("titlebar"), Sense::click_and_drag());
+    if drag.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    if drag.double_clicked() {
+        app.intents.push(Intent::Maximize);
+    }
+    let mac = cfg!(target_os = "macos");
+    let compact = compact(ui);
+    if compact && !mac {
+        drag.context_menu(|ui| {
+            let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+            for (label, intent) in [
+                ("Minimize", Intent::Minimize),
+                (if maximized { "Restore" } else { "Maximize" }, Intent::Maximize),
+                ("Close window", Intent::Close),
+            ] {
+                if ui.button(label).clicked() {
+                    app.intents.push(intent);
+                    ui.close();
+                }
+            }
+        });
+    }
+    let control = if compact { 36.0 } else { 28.0 };
+    let mut x = rect.left()
+        + if mac {
+            80.0
+        } else if compact {
+            16.0
+        } else if narrow {
+            GAP + 4.0
+        } else {
+            GAP + 12.0
+        };
+    let cy = rect.center().y;
+    let mut ui = child(ui, rect);
+    if narrow && app.active.is_some() {
+        let r = Rect::from_min_size(pos2(x, cy - control / 2.0), Vec2::splat(control));
+        if Button::icon(Icon::Sidebar)
+            .show_at(&mut ui, t, r, Id::unique("sidebar-toggle"))
+            .on_hover_text("Show sidebar")
+            .clicked()
+        {
+            app.intents.push(Intent::Sidebar(!app.sidebar_sheet));
+        }
+        x += control + 8.0;
+    } else {
+        app.paint_logo(
+            ui.painter(),
+            Rect::from_center_size(pos2(x + 10.0, cy), Vec2::splat(22.0)),
+        );
+        x += 34.0;
+    }
+    // Right cluster, laid out from the right edge.
+    let mut right = rect.right();
+    if !mac && !compact {
+        let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+        for (icon, intent, danger) in [
+            (Icon::X, 2, true),
+            (if maximized { Icon::WinRestore } else { Icon::WinMax }, 1, false),
+            (Icon::WinMin, 0, false),
+        ] {
+            right -= 42.0;
+            let r = Rect::from_min_size(pos2(right, rect.top()), vec2(42.0, rect.height()));
+            let response = ui.interact(r, Id::unique(("win", intent)), Sense::click());
+            let (bg, fg) = if response.hovered() {
+                if danger {
+                    (theme::oklch(0.58, 0.2, 25.0, 1.0), Color32::WHITE)
+                } else {
+                    (t.hover, t.text1)
+                }
+            } else {
+                (Color32::TRANSPARENT, t.text2)
+            };
+            ui.painter().rect_filled(r, 0.0, bg);
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(r.center(), Vec2::splat(12.0)),
+                icon,
+                fg,
+            );
+            if response.clicked() {
+                app.intents.push(match intent {
+                    0 => Intent::Minimize,
+                    1 => Intent::Maximize,
+                    _ => Intent::Close,
+                });
+            }
+        }
+        right -= GAP + 4.0;
+    } else if compact && !mac {
+        right -= 16.0;
+    } else {
+        right -= GAP + 4.0;
+    }
+    for (icon, tip, intent) in [
+        (Icon::Settings, "Preferences · Ctrl ,", Intent::Settings),
+        (
+            if t.dark { Icon::Sun } else { Icon::Moon },
+            if t.dark {
+                "Switch to light theme"
+            } else {
+                "Switch to dark theme"
+            },
+            Intent::ToggleTheme,
+        ),
+    ] {
+        right -= control;
+        let r = Rect::from_min_size(pos2(right, cy - control / 2.0), Vec2::splat(control));
+        if Button::icon(icon)
+            .show_at(&mut ui, t, r, Id::unique(("title", tip)))
+            .on_hover_text(tip)
+            .clicked()
+        {
+            app.intents.push(intent);
+        }
+        right -= 4.0;
+    }
+    // Tabs.
+    let palette_width = if compact {
+        40.0
+    } else {
+        (rect.width() * 0.28).min(300.0)
+    };
+    let tab_gutter = if compact { 8.0 } else { 16.0 };
+    let tabs_right_limit = right - tab_gutter * 2.0 - palette_width;
+    let name_width = |available: f32| (available - 36.0).clamp(1.0, 160.0);
+    let open_width = if compact { 0.0 } else { 28.0 + 4.0 };
+    let active_width = app.tab().map_or(0.0, |tab| {
+        widgets::elided(
+            ui.painter(),
+            &tab.info.name,
+            theme::medium(12.0),
+            t.text1,
+            name_width(tabs_right_limit - x - open_width),
+        )
+        .size()
+        .x + 40.0
+    });
+    let mut close = None;
+    for (i, tab) in app.tabs.iter().enumerate() {
+        let active = app.active == Some(i);
+        if compact && !active {
+            continue;
+        }
+        let label = &tab.info.name;
+        let reserve = if !active && app.active.is_some_and(|active| active > i) {
+            active_width
+        } else {
+            0.0
+        };
+        let available = tabs_right_limit - x - open_width - reserve;
+        let max_label = if active { name_width(available) } else { 160.0 };
+        let g = widgets::elided(ui.painter(), label, theme::medium(12.0), t.text1, max_label);
+        let w = g.size().x + 10.0 + 6.0 + 20.0;
+        if w + 4.0 > available && !active {
+            continue;
+        }
+        let r = Rect::from_min_size(pos2(x, cy - 13.0), vec2(w, 26.0));
+        let response = ui
+            .interact(r, Id::unique(("tab", &tab.info.id)), Sense::click())
+            .on_hover_text(&tab.info.path);
+        if active {
+            t.surface(ui.painter(), r, 6, 1, t.surface1);
+        } else if response.hovered() {
+            ui.painter().rect_filled(r, 6, t.hover);
+        }
+        if response.has_focus() {
+            t.focus_outline(ui.painter(), r, 6);
+        }
+        let color = if active || response.hovered() { t.text1 } else { t.text2 };
+        let g = widgets::elided(ui.painter(), label, theme::medium(12.0), color, max_label);
+        ui.painter()
+            .galley(pos2(r.left() + 10.0, cy - g.size().y / 2.0), g, color);
+        let cr = Rect::from_center_size(pos2(r.right() - 6.0 - 8.0, cy), Vec2::splat(16.0));
+        let close_response = ui.interact(cr, Id::unique(("tab-close", &tab.info.id)), Sense::click());
+        if active || response.hovered() || close_response.hovered() || close_response.has_focus() {
+            if close_response.hovered() {
+                ui.painter().rect_filled(cr, 6, t.press);
+            }
+            if close_response.has_focus() {
+                t.focus_outline(ui.painter(), cr, 6);
+            }
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(cr.center(), Vec2::splat(10.0)),
+                Icon::X,
+                if close_response.hovered() { t.text1 } else { t.text3 },
+            );
+        }
+        if close_response.clicked() || response.middle_clicked() {
+            close = Some(i);
+        } else if response.clicked() && !active {
+            app.intents.push(Intent::Activate(i));
+        }
+        x += w + 4.0;
+    }
+    if let Some(i) = close {
+        app.intents.push(Intent::CloseTab(i));
+    }
+    if !compact {
+        let r = Rect::from_center_size(pos2(x + 14.0, cy), Vec2::splat(28.0));
+        if Button::icon(Icon::Plus)
+            .show_at(&mut ui, t, r, Id::unique("open-repo"))
+            .on_hover_text("Open repository · Ctrl O")
+            .clicked()
+        {
+            app.intents.push(Intent::OpenDialog);
+        }
+        x += open_width;
+    }
+    // Command palette trigger, centred in the remaining space.
+    x += tab_gutter;
+    let avail = right - tab_gutter - x;
+    let w = palette_width.min(avail);
+    if compact {
+        let r = Rect::from_center_size(pos2(right - 20.0, cy), vec2(40.0, 36.0));
+        if Button::icon(Icon::Search)
+            .show_at(&mut ui, t, r, Id::unique("palette-trigger"))
+            .on_hover_text("Search commits, branches, actions")
+            .clicked()
+        {
+            app.intents.push(Intent::Palette(Scope::All));
+        }
+    } else if w > 120.0 {
+        let left = (x + (avail - w) / 2.0).max(x);
+        let r = Rect::from_min_size(pos2(left, cy - 14.0), vec2(w, 28.0));
+        let response = ui.interact(r, Id::unique("palette-trigger"), Sense::click());
+        let fill = if response.hovered() {
+            widgets::lerp(t.sunken, t.press, 0.35)
+        } else {
+            t.sunken
+        };
+        ui.painter().rect_filled(r, 6, fill);
+        if response.has_focus() {
+            t.focus_outline(ui.painter(), r, 6);
+        }
+        icons::paint(
+            ui.painter(),
+            Rect::from_min_size(pos2(r.left() + 10.0, cy - 7.0), Vec2::splat(14.0)),
+            Icon::Search,
+            t.text3,
+        );
+        let kbd = if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl K" };
+        let kw = widgets::kbd_width(&ui, kbd);
+        let g = widgets::elided(
+            ui.painter(),
+            "Search commits, branches, actions",
+            theme::sans(12.0),
+            t.text3,
+            r.width() - 42.0 - kw,
+        );
+        ui.painter()
+            .galley(pos2(r.left() + 32.0, cy - g.size().y / 2.0), g, t.text3);
+        widgets::paint_kbd(ui.painter(), t, pos2(r.right() - 8.0 - kw, cy), kbd, false);
+        if response.clicked() {
+            app.intents.push(Intent::Palette(Scope::All));
+        }
+    }
+}
+
+// ── Workspace shell ──────────────────────────────────────────────────
+
+fn notices(app: &App, tab: &Tab) -> Vec<Notice> {
+    let mut list = Vec::new();
+    if let Some(warning) = &app.git_warning {
+        list.push(Notice {
+            key: "git-version".into(),
+            icon: Icon::Alert,
+            text: warning.clone(),
+            action: Some(("Preferences", NoticeAction::Settings)),
+        });
+    }
+    if !tab.info.trusted {
+        list.push(Notice {
+            key: "inspection-mode".into(),
+            icon: Icon::Shield,
+            text: "Inspection mode. Trust this repository to enable Git operations, hooks and terminals.".into(),
+            action: Some(("Trust", NoticeAction::Trust)),
+        });
+    }
+    if let Some(op) = &tab.status.operation {
+        list.push(Notice {
+            key: format!("operation:{op}"),
+            icon: Icon::Alert,
+            text: format!("{op}. Resolve, then continue or abort in the terminal. Changes are preserved."),
+            action: tab.can_write().then_some(("Terminal", NoticeAction::Terminal)),
+        });
+    }
+    list.retain(|n| !app.prefs.hidden_warnings.contains(&n.key));
+    list
+}
+
+fn workspace(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme, narrow: bool, viewport_h: f32) {
+    let Some(index) = app.active else {
+        return;
+    };
+    let sidebar_w = if narrow {
+        0.0
+    } else {
+        app.prefs.sidebar_width.clamp(180, 320) as f32
+    };
+    let notices = notices(app, &app.tabs[index]);
+    let busy = app.busy.is_some();
+    let can_commit = app.can_commit();
+    let prefs = app.prefs.clone();
+    let main = if narrow {
+        shell
+    } else {
+        let side = Rect::from_min_size(shell.min, vec2(sidebar_w, shell.height()));
+        t.surface(ui.painter(), side, 12, 1, t.surface1);
+        let mut c = child(ui, side);
+        sidebar(&mut c, side, t, &mut app.tabs[index], &notices, &mut app.intents);
+        Rect::from_min_max(pos2(side.right() + GAP, shell.top()), shell.max)
+    };
+    let (content, bottom) = if app.terminal_open {
+        let max_h = if compact(ui) {
+            viewport_h * 0.7
+        } else {
+            (viewport_h * 0.7).min(viewport_h - 230.0)
+        }
+        .max(140.0);
+        let h = app.terminal_height.clamp(140.0, max_h);
+        let content = Rect::from_min_max(main.min, pos2(main.right(), main.bottom() - h - GAP));
+        let bottom = Rect::from_min_max(pos2(main.left(), content.bottom() + GAP), main.max);
+        // The gutter is the resize handle.
+        let handle = Rect::from_min_max(pos2(main.left(), content.bottom()), pos2(main.right(), bottom.top()));
+        let r = ui.interact(handle, Id::unique("terminal-resize"), Sense::drag());
+        if r.hovered() || r.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+        }
+        if r.dragged() {
+            app.terminal_height = (h - r.drag_delta().y).clamp(140.0, max_h);
+        }
+        (content, Some(bottom))
+    } else {
+        (main, None)
+    };
+    let tab = &mut app.tabs[index];
+    match tab.view {
+        View::History => {
+            let top_h = if compact(ui) {
+                compact_history_height(viewport_h, tab.commits.len())
+            } else {
+                ((content.height() - GAP) / 2.1).max(140.0)
+            };
+            history_view(ui, content, top_h, t, tab, &prefs, busy, &mut app.intents);
+        }
+        View::Changes => changes_view(ui, content, t, tab, &prefs, busy, can_commit, narrow, &mut app.intents),
+    }
+    if let Some(bottom) = bottom {
+        t.surface(ui.painter(), bottom, 12, 1, t.surface1);
+        let mut c = child(ui, bottom);
+        bottom_pane(
+            &mut c,
+            bottom,
+            t,
+            &mut app.tabs[index],
+            &app.log,
+            &mut app.bottom_log,
+            &mut app.intents,
+            &mut app.error,
+        );
+    }
+}
+
+fn sidebar_sheet(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
+    let Some(index) = app.active else {
+        return;
+    };
+    let notices = notices(app, &app.tabs[index]);
+    let side = Rect::from_min_size(shell.min, vec2(248.0, shell.height()));
+    let outside = Rect::from_min_max(pos2(side.right(), shell.top()), shell.max);
+    egui::Area::new(Id::unique("sidebar-sheet"))
+        .order(egui::Order::Foreground)
+        .fade_in(false)
+        .fixed_pos(side.min)
+        .show(ui.ctx(), |ui| {
+            ui.allocate_rect(shell, Sense::hover());
+            if ui
+                .interact(outside, Id::unique("sheet-dismiss"), Sense::click())
+                .clicked()
+            {
+                app.intents.push(Intent::Sidebar(false));
+            }
+            t.surface(ui.painter(), side, 12, 3, t.surface2);
+            let mut c = child(ui, side);
+            sidebar(&mut c, side, t, &mut app.tabs[index], &notices, &mut app.intents);
+        });
+}
+
+// ── Sidebar ──────────────────────────────────────────────────────────
+
+fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice], out: &mut Vec<Intent>) {
+    let inner = rect.shrink(INSET);
+    let notice_h: f32 = notices.iter().map(|n| notice_height(ui, n, inner.width()) + 6.0).sum();
+    let list = Rect::from_min_max(
+        pos2(inner.left(), inner.top() + INSET),
+        pos2(inner.right(), inner.bottom() - notice_h),
+    );
+    let mut c = child(ui, list);
+    egui::ScrollArea::vertical()
+        .id_salt(("sidebar", &tab.info.id))
+        .auto_shrink([false, false])
+        .show(&mut c, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let width = list.width();
+            let changes = tab.status.files.len();
+            for (view, icon, label, count) in [
+                (
+                    View::Changes,
+                    Icon::Changes,
+                    "Local changes",
+                    (changes > 0).then_some(changes),
+                ),
+                (View::History, Icon::History, "History", None),
+            ] {
+                if view == View::Changes && tab.info.bare {
+                    continue;
+                }
+                let (r, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
+                let current = tab.view == view;
+                widgets::row_bg(ui, t, r, &response, current, t.press);
+                let fg = if current || response.hovered() {
+                    t.text1
+                } else {
+                    t.text2
+                };
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_min_size(pos2(r.left() + 10.0, r.center().y - 7.0), Vec2::splat(14.0)),
+                    icon,
+                    fg,
+                );
+                ui.painter().text(
+                    pos2(r.left() + 34.0, r.center().y),
+                    Align2::LEFT_CENTER,
+                    label,
+                    theme::medium(12.0),
+                    fg,
+                );
+                if let Some(count) = count {
+                    ui.painter().text(
+                        pos2(r.right() - 10.0, r.center().y),
+                        Align2::RIGHT_CENTER,
+                        count.to_string(),
+                        theme::sans(12.0),
+                        t.text3,
+                    );
+                }
+                if response.clicked() {
+                    out.push(Intent::SetView(view));
+                }
+            }
+            ui.add_space(14.0);
+            // Branches
+            let header = group_header(ui, t, "Branches", width, tab.can_write());
+            if header {
+                out.push(Intent::BranchDialog("create", String::new(), String::new()));
+            }
+            let can_write = tab.can_write();
+            let locals: Vec<_> = tab.refs.iter().filter(|r| r.kind == "local").cloned().collect();
+            if locals.is_empty() {
+                empty_row(ui, t, "No branches yet", width);
+            }
+            for r in &locals {
+                let sync = if r.current {
+                    sync_label(tab.status.ahead, tab.status.behind)
+                } else {
+                    sync_label(r.ahead, r.behind)
+                };
+                let response = ref_row(ui, t, &r.name, &sync, width, r.current, 0.0, None);
+                if response.clicked() && !r.current && can_write {
+                    out.push(Intent::Switch(r.name.clone()));
+                }
+                response.context_menu(|ui| {
+                    if ui
+                        .add_enabled(can_write && !r.current, egui::Button::new("Switch to branch"))
+                        .clicked()
+                    {
+                        out.push(Intent::Switch(r.name.clone()));
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(can_write, egui::Button::new("Create branch from here…"))
+                        .clicked()
+                    {
+                        out.push(Intent::BranchDialog("create", String::new(), r.oid.clone()));
+                        ui.close();
+                    }
+                    if ui.add_enabled(can_write, egui::Button::new("Rename…")).clicked() {
+                        out.push(Intent::BranchDialog("rename", r.name.clone(), r.name.clone()));
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(can_write && !r.current, egui::Button::new("Delete…"))
+                        .clicked()
+                    {
+                        out.push(Intent::BranchDialog("delete", r.name.clone(), String::new()));
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui.button("Copy name").clicked() {
+                        out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
+                        ui.close();
+                    }
+                });
+            }
+            ui.add_space(14.0);
+            // Remotes, grouped and collapsible.
+            group_header(ui, t, "Remotes", width, false);
+            if tab.remotes.is_empty() {
+                empty_row(ui, t, "No remotes", width);
+            }
+            let remotes = tab.remotes.clone();
+            for remote in &remotes {
+                let key = format!("remote:{remote}");
+                let open = tab.open_groups.contains(&key);
+                let response = ref_row(ui, t, remote, "", width, false, 0.0, Some(open));
+                if response.clicked() {
+                    toggle(&mut tab.open_groups, key);
+                }
+                if open {
+                    let prefix = format!("{remote}/");
+                    let branches: Vec<_> = tab
+                        .refs
+                        .iter()
+                        .filter(|r| {
+                            r.kind == "remote" && r.name.starts_with(&prefix) && r.name != format!("{remote}/HEAD")
+                        })
+                        .cloned()
+                        .collect();
+                    for r in branches.iter().take(400) {
+                        let short = &r.name[prefix.len()..];
+                        let response = ref_row(ui, t, short, "", width, false, 18.0, None);
+                        if response.clicked() && can_write {
+                            let local = short.to_owned();
+                            out.push(Intent::BranchDialog("track", r.name.clone(), local));
+                        }
+                        response.context_menu(|ui| {
+                            if ui
+                                .add_enabled(can_write, egui::Button::new("Check out as local branch…"))
+                                .clicked()
+                            {
+                                out.push(Intent::BranchDialog("track", r.name.clone(), short.to_owned()));
+                                ui.close();
+                            }
+                            if ui.button("Copy name").clicked() {
+                                out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
+                                ui.close();
+                            }
+                        });
+                    }
+                    if branches.len() > 400 {
+                        empty_row(ui, t, &format!("{} more…", branches.len() - 400), width);
+                    }
+                }
+            }
+            ui.add_space(14.0);
+            // Tags
+            group_header(ui, t, "Tags", width, false);
+            let tags: Vec<_> = tab.refs.iter().filter(|r| r.kind == "tag").cloned().collect();
+            if tags.is_empty() {
+                empty_row(ui, t, "No tags", width);
+            } else {
+                let open = tab.open_groups.contains("tags");
+                let response = ref_row(
+                    ui,
+                    t,
+                    "All tags",
+                    &tags.len().to_string(),
+                    width,
+                    false,
+                    0.0,
+                    Some(open),
+                );
+                if response.clicked() {
+                    toggle(&mut tab.open_groups, "tags".into());
+                }
+                if open {
+                    for r in tags.iter().rev().take(400) {
+                        let response = ref_row(ui, t, &r.name, "", width, false, 18.0, None);
+                        if response.clicked()
+                            && let Some(i) = tab.commits.iter().position(|c| c.oid == r.oid)
+                        {
+                            out.push(Intent::Select(i));
+                        }
+                        response.context_menu(|ui| {
+                            if ui.add_enabled(can_write, egui::Button::new("Check out tag")).clicked() {
+                                out.push(Intent::Checkout(r.oid.clone()));
+                                ui.close();
+                            }
+                            if ui.button("Copy name").clicked() {
+                                out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
+                                ui.close();
+                            }
+                        });
+                    }
+                    if tags.len() > 400 {
+                        empty_row(ui, t, &format!("{} more…", tags.len() - 400), width);
+                    }
+                }
+            }
+            ui.add_space(8.0);
+        });
+    // Notices pinned to the bottom of the sidebar.
+    let mut y = list.bottom();
+    for notice in notices {
+        let h = notice_height(ui, notice, inner.width());
+        let r = Rect::from_min_size(pos2(inner.left(), y + 6.0), vec2(inner.width(), h));
+        paint_notice(ui, t, r, notice, out);
+        y += h + 6.0;
+    }
+}
+
+fn toggle(set: &mut std::collections::HashSet<String>, key: String) {
+    if !set.remove(&key) {
+        set.insert(key);
+    }
+}
+
+fn notice_height(ui: &Ui, notice: &Notice, width: f32) -> f32 {
+    let g = ui.painter().layout(
+        notice.text.clone(),
+        theme::sans(11.0),
+        Color32::WHITE,
+        width - 20.0 - 20.0,
+    );
+    g.size().y + 20.0 + if notice.action.is_some() { 28.0 } else { 0.0 }
+}
+
+fn paint_notice(ui: &mut Ui, t: &Theme, r: Rect, notice: &Notice, out: &mut Vec<Intent>) {
+    ui.painter().rect_filled(r, 8, t.sunken);
+    icons::paint(
+        ui.painter(),
+        Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 10.0), Vec2::splat(14.0)),
+        notice.icon,
+        t.accent_text,
+    );
+    let g = ui
+        .painter()
+        .layout(notice.text.clone(), theme::sans(11.0), t.text2, r.width() - 40.0);
+    let text_h = g.size().y;
+    ui.painter().galley(pos2(r.left() + 30.0, r.top() + 10.0), g, t.text2);
+    let close = Rect::from_min_size(pos2(r.right() - 22.0, r.top() + 6.0), Vec2::splat(16.0));
+    let close_r = ui.interact(close, Id::unique(("notice-x", &notice.key)), Sense::click());
+    if close_r.hovered() {
+        icons::paint(ui.painter(), close.shrink(3.0), Icon::X, t.text1);
+    }
+    if close_r.on_hover_text("Don't show again").clicked() {
+        out.push(Intent::HideWarning(notice.key.clone()));
+    }
+    if let Some((label, action)) = notice.action {
+        let btn = Button::new(label).small();
+        let size = btn.measure(ui);
+        let br = Rect::from_min_size(pos2(r.left() + 24.0, r.top() + 14.0 + text_h), size);
+        if btn.show_at(ui, t, br, Id::unique(("notice", &notice.key))).clicked() {
+            out.push(match action {
+                NoticeAction::Trust => Intent::Trust(true),
+                NoticeAction::Settings => Intent::Settings,
+                NoticeAction::Terminal => Intent::ToggleTerminal,
+            });
+        }
+    }
+}
+
+fn sync_label(ahead: u32, behind: u32) -> String {
+    let mut s = String::new();
+    if ahead > 0 {
+        s.push_str(&format!("↑{ahead}"));
+    }
+    if behind > 0 {
+        if !s.is_empty() {
+            s.push(' ');
+        }
+        s.push_str(&format!("↓{behind}"));
+    }
+    s
+}
+
+/// Group title (10.5px, tertiary) with an optional hover-revealed + button.
+fn group_header(ui: &mut Ui, t: &Theme, label: &str, width: f32, add: bool) -> bool {
+    let (r, response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+    ui.painter().text(
+        pos2(r.left() + 10.0, r.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::medium(10.5),
+        t.text3,
+    );
+    if !add {
+        return false;
+    }
+    let br = Rect::from_center_size(pos2(r.right() - 12.0, r.center().y), Vec2::splat(20.0));
+    let group_hovered = ui.rect_contains_pointer(Rect::from_min_size(r.min, vec2(width, 22.0 + 200.0)));
+    let btn = ui.interact(br, Id::unique(("group-add", label)), Sense::click());
+    if response.hovered() || group_hovered || btn.hovered() {
+        if btn.hovered() {
+            ui.painter().rect_filled(br, 4, t.hover);
+        }
+        icons::paint(ui.painter(), br.shrink(4.0), Icon::Plus, t.text2);
+    }
+    btn.on_hover_text("Create branch").clicked()
+}
+
+fn empty_row(ui: &mut Ui, t: &Theme, text: &str, width: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+    ui.painter().text(
+        pos2(r.left() + 10.0, r.center().y),
+        Align2::LEFT_CENTER,
+        text,
+        theme::sans(11.0),
+        t.text3,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ref_row(
+    ui: &mut Ui,
+    t: &Theme,
+    name: &str,
+    sync: &str,
+    width: f32,
+    current: bool,
+    indent: f32,
+    expandable: Option<bool>,
+) -> egui::Response {
+    let (r, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
+    widgets::row_bg(ui, t, r, &response, false, Color32::TRANSPARENT);
+    let mut x = r.left() + 10.0 + indent;
+    let cy = r.center().y;
+    if let Some(open) = expandable {
+        let angle = ui.ctx().animate_bool_with_time(response.id.with("chev"), open, 0.2);
+        let icon_rect = Rect::from_center_size(pos2(x + 4.0, cy), Vec2::splat(12.0));
+        // Rotate the chevron 0→90° by switching icons around the midpoint.
+        icons::paint(
+            ui.painter(),
+            icon_rect,
+            if angle > 0.5 { Icon::ChevDown } else { Icon::ChevRight },
+            t.text3,
+        );
+        x += 16.0;
+    }
+    let sync_w = if sync.is_empty() {
+        0.0
+    } else {
+        let g = ui.painter().layout_no_wrap(sync.to_owned(), theme::sans(10.5), t.text3);
+        let w = g.size().x;
+        ui.painter()
+            .galley(pos2(r.right() - 10.0 - w, cy - g.size().y / 2.0), g, t.text3);
+        w + 8.0
+    };
+    let max = r.right() - 10.0 - sync_w - x;
+    let (font, color) = if current {
+        (theme::semibold(12.0), t.text1)
+    } else {
+        (theme::sans(12.0), if response.hovered() { t.text1 } else { t.text2 })
+    };
+    // "feature/" style prefixes are de-emphasised.
+    let mut job = egui::text::LayoutJob::default();
+    if let Some(slash) = name.rfind('/')
+        && expandable.is_none()
+    {
+        job.append(&name[..=slash], 0.0, egui::TextFormat::simple(font.clone(), t.text3));
+        job.append(&name[slash + 1..], 0.0, egui::TextFormat::simple(font, color));
+    } else {
+        job.append(name, 0.0, egui::TextFormat::simple(font, color));
+    }
+    job.wrap = egui::text::TextWrapping {
+        max_width: max.max(10.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    let g = ui.painter().layout_job(job);
+    ui.painter().galley(pos2(x, cy - g.size().y / 2.0), g, color);
+    response.on_hover_text(name)
+}
+
+// ── History ──────────────────────────────────────────────────────────
+
+fn compact_history_height(viewport_h: f32, commit_count: usize) -> f32 {
+    let list_h = 28.0 + commit_count.max(2) as f32 * 34.0;
+    list_h.min((viewport_h + 48.0 + GAP) * 0.56) + 92.0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn history_view(
+    ui: &mut Ui,
+    rect: Rect,
+    top_h: f32,
+    t: &Theme,
+    tab: &mut Tab,
+    prefs: &Preferences,
+    busy: bool,
+    out: &mut Vec<Intent>,
+) {
+    let top = Rect::from_min_size(rect.min, vec2(rect.width(), top_h));
+    let bottom = Rect::from_min_max(pos2(rect.left(), top.bottom() + GAP), rect.max);
+    t.surface(ui.painter(), top, 12, 1, t.surface1);
+    t.surface(ui.painter(), bottom, 12, 1, t.surface1);
+    let mut c = child(ui, top);
+    history_panel(&mut c, top, t, tab, prefs, busy, out);
+    let mut c = child(ui, bottom);
+    detail_panel(&mut c, bottom, t, tab, prefs, busy, out);
+}
+
+fn history_panel(
+    ui: &mut Ui,
+    rect: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    prefs: &Preferences,
+    busy: bool,
+    out: &mut Vec<Intent>,
+) {
+    let can = tab.can_write() && !busy;
+    let compact = compact(ui);
+    let control = if compact { 36.0 } else { 28.0 };
+    // Toolbar
+    let bar = Rect::from_min_size(rect.min + vec2(INSET, 0.0), vec2(rect.width() - INSET * 2.0, 40.0));
+    let bar = if compact { bar.translate(vec2(0.0, 4.0)) } else { bar };
+    let mut bui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(bar)
+            .layout(egui::Layout::left_to_right(Align::Center)),
+    );
+    bui.spacing_mut().item_spacing.x = 4.0;
+    let branch = if tab.status.branch.is_empty() {
+        "…"
+    } else {
+        tab.status.branch.as_str()
+    };
+    if Button::new(branch)
+        .with_icon(Icon::Branch)
+        .strong()
+        .trailing(Icon::ChevDown)
+        .max_label_width(if compact {
+            (bar.width() - 205.0).clamp(20.0, 150.0)
+        } else {
+            (bar.width() * 0.29).min(224.0)
+        })
+        .enabled(!tab.info.bare)
+        .show(&mut bui, t)
+        .on_hover_text("Switch branch")
+        .clicked()
+    {
+        out.push(Intent::Palette(Scope::Branches));
+    }
+    if !compact {
+        bui.add_space(12.0);
+    }
+    let remote_ok = can && !tab.remotes.is_empty();
+    let mut fetch = Button::icon(Icon::Fetch).enabled(remote_ok);
+    if !compact {
+        fetch = Button::new("Fetch").with_icon(Icon::Fetch).enabled(remote_ok);
+    } else {
+        fetch = fetch.height(control);
+    }
+    if fetch.show(&mut bui, t).on_hover_text("Fetch from remote").clicked() {
+        out.push(Intent::Fetch);
+    }
+    let mut pull = if compact {
+        Button::icon(Icon::Down).height(control)
+    } else {
+        Button::new("Pull").with_icon(Icon::Down)
+    }
+    .enabled(remote_ok && tab.status.upstream.is_some());
+    if tab.status.behind > 0 && !compact {
+        pull = pull.count(tab.status.behind);
+    }
+    if pull
+        .show(&mut bui, t)
+        .on_hover_text("Pull (fast-forward only)")
+        .clicked()
+    {
+        out.push(Intent::Pull);
+    }
+    let ahead = tab.status.ahead;
+    let mut push = if compact {
+        Button::icon(Icon::Up).height(control)
+    } else {
+        Button::new("Push").with_icon(Icon::Up)
+    }
+    .primary(
+        remote_ok
+            && (ahead > 0
+                || tab.status.upstream.is_none() && !tab.status.branch.is_empty() && !tab.status.head.is_empty()),
+    )
+    .enabled(remote_ok);
+    if ahead > 0 && !compact {
+        push = push.count(ahead);
+    }
+    let tip = if tab.status.upstream.is_none() {
+        "Publish branch"
+    } else {
+        "Push"
+    };
+    if push.show(&mut bui, t).on_hover_text(tip).clicked() {
+        out.push(Intent::Push);
+    }
+    // Right side: filter + terminal.
+    let search_w = if ui.ctx().content_rect().width() <= SIDEBAR_BREAKPOINT {
+        200.0
+    } else {
+        220.0
+    };
+    let tr = Rect::from_min_size(
+        pos2(bar.right() - control, bar.center().y - control / 2.0),
+        Vec2::splat(control),
+    );
+    if Button::icon(Icon::Terminal)
+        .enabled(tab.can_write())
+        .show_at(ui, t, tr, Id::unique("toolbar-terminal"))
+        .on_hover_text("Terminal · Ctrl `")
+        .clicked()
+    {
+        out.push(Intent::ToggleTerminal);
+    }
+    let sr = if compact {
+        Rect::from_min_size(pos2(bar.left(), bar.bottom() + 6.0), vec2(bar.width(), 36.0))
+    } else {
+        Rect::from_min_size(
+            pos2(tr.left() - 4.0 - search_w, bar.center().y - 14.0),
+            vec2(search_w, 28.0),
+        )
+    };
+    let before = tab.query.clone();
+    let response = widgets::field_at(
+        ui,
+        t,
+        sr,
+        Id::unique(("history-search", &tab.info.id)),
+        &mut tab.query,
+        "Filter commits",
+        Some(Icon::Search),
+        false,
+        theme::sans(if compact { 16.0 } else { 12.0 }),
+        0.0,
+    );
+    if tab.query != before {
+        tab.query_changed = Some(std::time::Instant::now());
+    }
+    if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        tab.query.clear();
+        tab.query_changed = Some(std::time::Instant::now());
+    }
+    if tab.loading {
+        widgets::spinner(
+            ui.painter(),
+            pos2(
+                if compact { sr.right() - 14.0 } else { sr.left() - 14.0 },
+                sr.center().y,
+            ),
+            5.0,
+            t.text3,
+            ui.input(|i| i.time),
+        );
+    }
+    // List
+    let list = Rect::from_min_max(
+        pos2(
+            rect.left() + INSET,
+            if compact { sr.bottom() + INSET } else { bar.bottom() },
+        ),
+        pos2(rect.right() - INSET, rect.bottom() - INSET),
+    );
+    let row_h = if compact {
+        34.0
+    } else if prefs.density == "comfortable" {
+        30.0
+    } else {
+        26.0
+    };
+    let graph_w =
+        (LANE_PAD * 2.0 + (tab.graph.lanes.clamp(1, 24) - 1) as f32 * LANE).clamp(32.0, (list.width() * 0.4).max(32.0));
+    let show_author = ui.ctx().content_rect().width() > AUTHOR_BREAKPOINT;
+    let cols = Columns::new(list.width(), graph_w, show_author, compact);
+    // Header
+    let head = Rect::from_min_size(list.min, vec2(list.width(), 22.0));
+    for (label, x, right_align) in [
+        ("Graph", cols.graph, false),
+        ("Description", cols.msg, false),
+        ("Author", if show_author { cols.author } else { -1.0 }, false),
+        ("Date", cols.date, false),
+        ("Commit", if compact { -1.0 } else { cols.hash_right }, true),
+    ] {
+        if x < 0.0 {
+            continue;
+        }
+        ui.painter().text(
+            pos2(head.left() + x, head.center().y),
+            if right_align {
+                Align2::RIGHT_CENTER
+            } else {
+                Align2::LEFT_CENTER
+            },
+            label,
+            theme::medium(10.5),
+            t.text3,
+        );
+    }
+    let body = Rect::from_min_max(pos2(list.left(), head.bottom()), list.max);
+    if tab.commits.is_empty() {
+        let mut c = child(ui, body);
+        diff::centered_note(
+            &mut c,
+            t,
+            if tab.loading {
+                "Reading history…"
+            } else if !tab.search.is_empty() {
+                "No commits match this filter"
+            } else {
+                "No commits yet"
+            },
+        );
+        return;
+    }
+    let mut c = child(ui, body);
+    c.spacing_mut().item_spacing.y = 0.0;
+    let mut scroll = egui::ScrollArea::vertical()
+        .id_salt(("history", &tab.info.id))
+        .auto_shrink([false, false]);
+    if std::mem::take(&mut tab.scroll_to_selected)
+        && let Some(sel) = tab.selected
+    {
+        let state = egui::scroll_area::State::load(c.ctx(), c.make_persistent_id(("history", &tab.info.id)));
+        let (offset, view_h) = (state.map_or(0.0, |s| s.clamped_offset().y), body.height());
+        let top = sel as f32 * row_h;
+        if top < offset {
+            scroll = scroll.vertical_scroll_offset(top);
+        } else if top + row_h > offset + view_h {
+            scroll = scroll.vertical_scroll_offset(top + row_h - view_h);
+        }
+    }
+    let now = time::now();
+    let n = tab.commits.len();
+    let selected_lane_pos = tab.selected;
+    let output = scroll.show_rows(&mut c, row_h, n, |ui, range| {
+        if range.end + 30 > n && tab.has_more && !tab.loading {
+            out.push(Intent::More);
+        }
+        for i in range {
+            let (r, response) = ui.allocate_exact_size(vec2(list.width(), row_h), Sense::click());
+            let commit = &tab.commits[i];
+            let selected = tab.selected == Some(i);
+            widgets::row_bg(ui, t, r, &response, selected, t.accent_tint);
+            let painter = ui.painter();
+            let gx = r.left() + INSET;
+            let graph_rect = Rect::from_min_size(r.min, vec2(graph_w + INSET, r.height()));
+            paint_graph_row(
+                &painter.with_clip_rect(graph_rect.intersect(painter.clip_rect())),
+                t,
+                &tab.graph.rows[i],
+                commit,
+                gx,
+                r.top(),
+                row_h,
+                selected,
+                i == 0 && commit.refs.contains("HEAD ->"),
+            );
+            // Description: chips then subject.
+            let cy = r.center().y;
+            let mut x = r.left() + cols.msg;
+            let msg_end = r.left() + cols.msg + cols.msg_w;
+            let msg_clip = Rect::from_min_max(pos2(x, r.top()), pos2(msg_end, r.bottom()));
+            let msg_painter = painter.with_clip_rect(msg_clip.intersect(painter.clip_rect()));
+            let lane_color = t.lane(tab.graph.rows[i].color as usize);
+            for (text, kind) in chips(&commit.refs, &tab.remotes, lane_color) {
+                if x + 40.0 > msg_end {
+                    break;
+                }
+                x += widgets::paint_chip(&msg_painter, t, x, cy, &text, kind) + 6.0;
+            }
+            let merge = commit.parents.len() > 1;
+            let g = widgets::elided(
+                &msg_painter,
+                &commit.subject,
+                theme::sans(12.0),
+                if merge { t.text3 } else { t.text1 },
+                msg_end - x,
+            );
+            msg_painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text1);
+            if show_author {
+                let g = widgets::elided(painter, &commit.author, theme::sans(11.0), t.text2, 120.0);
+                painter.galley(pos2(r.left() + cols.author, cy - g.size().y / 2.0), g, t.text2);
+            }
+            painter.text(
+                pos2(r.left() + cols.date, cy),
+                Align2::LEFT_CENTER,
+                time::relative(tab.times[i], &now),
+                theme::sans(11.0),
+                t.text3,
+            );
+            if !compact {
+                painter.text(
+                    pos2(r.left() + cols.hash_right, cy),
+                    Align2::RIGHT_CENTER,
+                    &commit.oid[..7.min(commit.oid.len())],
+                    theme::mono(10.5),
+                    if selected || response.hovered() {
+                        t.text2
+                    } else {
+                        t.text3
+                    },
+                );
+            }
+            if response.clicked() {
+                out.push(Intent::Select(i));
+            }
+            let can = tab.info.trusted && !tab.info.bare;
+            response.context_menu(|ui| {
+                if ui
+                    .add_enabled(can && !busy, egui::Button::new("Check out this commit"))
+                    .clicked()
+                {
+                    out.push(Intent::Checkout(commit.oid.clone()));
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(can && !busy, egui::Button::new("Create branch here…"))
+                    .clicked()
+                {
+                    out.push(Intent::BranchDialog("create", String::new(), commit.oid.clone()));
+                    ui.close();
+                }
+                ui.separator();
+                if ui.button("Copy hash").clicked() {
+                    out.push(Intent::Copy(commit.oid.clone(), format!("Copied {}", &commit.oid[..7])));
+                    ui.close();
+                }
+                if ui.button("Copy subject").clicked() {
+                    out.push(Intent::Copy(commit.subject.clone(), "Copied subject".into()));
+                    ui.close();
+                }
+            });
+        }
+    });
+    let _ = (output, selected_lane_pos);
+}
+
+struct Columns {
+    graph: f32,
+    msg: f32,
+    msg_w: f32,
+    author: f32,
+    date: f32,
+    hash_right: f32,
+}
+impl Columns {
+    /// Grid: graph | description | author 120 | date 72 | commit 56, 12px gaps, 6px row inset.
+    fn new(width: f32, graph_w: f32, author: bool, compact: bool) -> Self {
+        let inner = width - INSET * 2.0;
+        let hash_right = INSET + inner;
+        let date = hash_right - if compact { 64.0 } else { 56.0 + 12.0 + 72.0 };
+        let author_x = date - 12.0 - 120.0;
+        let msg = INSET + graph_w + 12.0;
+        let msg_end = if author { author_x - 12.0 } else { date - 12.0 };
+        Self {
+            graph: INSET,
+            msg,
+            msg_w: (msg_end - msg).max(40.0),
+            author: author_x,
+            date,
+            hash_right,
+        }
+    }
+}
+
+fn chips(refs: &str, remotes: &[String], lane: Color32) -> Vec<(String, ChipKind)> {
+    let mut out = Vec::new();
+    for part in refs.split(", ").filter(|p| !p.is_empty()) {
+        if let Some(name) = part.strip_prefix("HEAD -> ") {
+            out.insert(0, (name.to_owned(), ChipKind::Head));
+        } else if part == "HEAD" {
+            out.insert(0, ("HEAD".into(), ChipKind::Head));
+        } else if let Some(tag) = part.strip_prefix("tag: ") {
+            out.push((tag.to_owned(), ChipKind::Tag));
+        } else if part.ends_with("/HEAD") {
+            continue;
+        } else if remotes.iter().any(|r| part.starts_with(&format!("{r}/"))) {
+            out.push((part.to_owned(), ChipKind::Remote));
+        } else {
+            out.push((part.to_owned(), ChipKind::Lane(lane)));
+        }
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_graph_row(
+    painter: &egui::Painter,
+    t: &Theme,
+    row: &super::graph::Row,
+    commit: &crate::model::Commit,
+    x0: f32,
+    top: f32,
+    h: f32,
+    selected: bool,
+    head: bool,
+) {
+    let lane_x = |l: u16| x0 + LANE_PAD + l.min(23) as f32 * LANE;
+    let mid = top + h / 2.0;
+    let bottom = top + h;
+    let rail = |color: u16, lit: bool| {
+        let c = t.lane(color as usize);
+        Stroke::new(1.5_f32, with_alpha(c, if lit { 0.9 } else { 0.28 }))
+    };
+    let curve = |a: Pos2, b: Pos2, stroke: Stroke| {
+        if (a.x - b.x).abs() < 0.5 {
+            painter.line_segment([a, b], stroke);
+        } else {
+            let k = (b.y - a.y) * 0.55;
+            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+                [a, pos2(a.x, a.y + k), pos2(b.x, b.y - k), b],
+                false,
+                Color32::TRANSPARENT,
+                stroke,
+            ));
+        }
+    };
+    if let Some((lit, color)) = row.incoming {
+        painter.line_segment(
+            [pos2(lane_x(row.lane), top), pos2(lane_x(row.lane), mid)],
+            rail(color, lit),
+        );
+    }
+    for e in &row.edges {
+        let (start_y, a) = if e.from_node {
+            (mid, lane_x(e.from))
+        } else {
+            (top, lane_x(e.from))
+        };
+        curve(pos2(a, start_y), pos2(lane_x(e.to), bottom), rail(e.color, e.lit));
+    }
+    let c = pos2(lane_x(row.lane), mid);
+    let color = t.lane(row.color as usize);
+    let alpha = if row.lit { 1.0 } else { 0.4 };
+    let col = with_alpha(color, alpha);
+    if head {
+        painter.circle_filled(c, 7.5, with_alpha(t.accent_glow, alpha));
+    }
+    if commit.parents.len() > 1 {
+        painter.circle_filled(c, 3.25, t.surface1);
+        painter.circle_stroke(c, 3.25, Stroke::new(1.5_f32, col));
+    } else if !commit.refs.is_empty() {
+        painter.circle_filled(c, if head { 4.5 } else { 4.0 } + 0.75, t.surface1);
+        painter.circle_filled(c, if head { 4.5 } else { 4.0 }, col);
+    } else {
+        painter.circle_filled(c, 3.0, col);
+    }
+    if selected {
+        painter.circle_stroke(c, 7.0, Stroke::new(1.5_f32, t.accent));
+    }
+}
+
+// ── Commit detail ────────────────────────────────────────────────────
+
+struct CommitText {
+    subject: std::sync::Arc<egui::Galley>,
+    body: Option<std::sync::Arc<egui::Galley>>,
+}
+
+fn commit_text(ui: &Ui, tab: &Tab, width: f32, t: &Theme) -> Option<CommitText> {
+    let commit = tab.selected_commit()?;
+    let compact = compact(ui);
+    let inset = if compact { 12.0 } else { 16.0 };
+    let actions_w = if compact { 80.0 } else { 124.0 };
+    let subject_size = if compact { 18.0 } else { 16.0 };
+    let mut subject = egui::text::LayoutJob::simple(
+        commit.subject.clone(),
+        theme::semibold(subject_size),
+        t.text1,
+        (width - inset * 2.0 - actions_w).max(1.0),
+    );
+    subject.wrap.max_rows = 2;
+    let body = tab
+        .details
+        .as_ref()
+        .and_then(|d| d.message.trim().split_once('\n'))
+        .map(|(_, body)| body.trim())
+        .filter(|body| !body.is_empty())
+        .map(|body| {
+            let max_width = if compact {
+                width - inset * 2.0
+            } else {
+                subject.wrap.max_width
+            }
+            .min(560.0);
+            let mut job = egui::text::LayoutJob::simple(body.into(), theme::sans(12.0), t.text2, max_width);
+            job.wrap.max_rows = 4;
+            ui.painter().layout_job(job)
+        });
+    Some(CommitText {
+        subject: ui.painter().layout_job(subject),
+        body,
+    })
+}
+
+fn commit_files_height(tab: &Tab) -> f32 {
+    let count = tab
+        .details
+        .as_ref()
+        .map_or(0, |d| d.tree.as_ref().map_or(d.changes.len(), Vec::len));
+    count.clamp(1, 6) as f32 * 41.0 - 1.0
+}
+
+fn compact_detail_height(ui: &Ui, width: f32, tab: &Tab, t: &Theme) -> f32 {
+    let header = commit_text(ui, tab, width, t).map_or(0.0, |text| {
+        16.0 + text.subject.size().y + text.body.map_or(0.0, |body| body.size().y + 4.0) + 42.0
+    });
+    header + commit_files_height(tab) + INSET * 2.0 + 360.0
+}
+
+fn detail_panel(
+    ui: &mut Ui,
+    rect: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    prefs: &Preferences,
+    busy: bool,
+    out: &mut Vec<Intent>,
+) {
+    let Some(index) = tab.selected else {
+        diff::centered_note(ui, t, "Select a commit to explore its files and diff");
+        return;
+    };
+    let commit = &tab.commits[index];
+    let now = time::now();
+    let compact = compact(ui);
+    let inset = if compact { 12.0 } else { 16.0 };
+    // Head: subject, actions, body, meta.
+    let mut y = rect.top() + if compact { 16.0 } else { 14.0 };
+    let Some(CommitText { subject, body }) = commit_text(ui, tab, rect.width(), t) else {
+        return;
+    };
+    let sh = subject.size().y;
+    ui.painter().galley(pos2(rect.left() + inset, y), subject, t.text1);
+    y += sh + 2.0;
+    if let Some(g) = body {
+        let r = Rect::from_min_size(pos2(rect.left() + inset, y + 2.0), g.size());
+        let h = g.size().y;
+        let body = g.job.text.clone();
+        ui.painter().galley(r.min, g, t.text2);
+        ui.interact(r, Id::unique("commit-body"), Sense::hover())
+            .on_hover_text(&body);
+        y += h + 4.0;
+    }
+    y += 8.0;
+    // Meta row
+    let mut x = rect.left() + inset;
+    let cy = y + 10.0;
+    for (text, font, color) in [
+        (commit.author.clone(), theme::medium(11.0), t.text1),
+        (time::detailed(tab.times[index], &now), theme::sans(11.0), t.text2),
+    ] {
+        let g = widgets::elided(ui.painter(), &text, font, color, (rect.width() - 100.0) / 2.0);
+        let w = g.size().x;
+        ui.painter().galley(pos2(x, cy - g.size().y / 2.0), g, color);
+        x += w + 12.0;
+    }
+    let short = &commit.oid[..7.min(commit.oid.len())];
+    let hg = ui
+        .painter()
+        .layout_no_wrap(short.to_owned(), theme::mono(11.0), t.text2);
+    let hr = Rect::from_min_size(pos2(x - 6.0, cy - 10.0), vec2(hg.size().x + 12.0 + 16.0, 20.0));
+    let hresp = ui.interact(hr, Id::unique("copy-hash"), Sense::click());
+    if hresp.hovered() {
+        ui.painter().rect_filled(hr, 4, t.hover);
+        icons::paint(
+            ui.painter(),
+            Rect::from_min_size(pos2(hr.right() - 18.0, cy - 6.0), Vec2::splat(12.0)),
+            Icon::Copy,
+            t.text3,
+        );
+    }
+    ui.painter().galley(
+        pos2(x, cy - hg.size().y / 2.0),
+        hg,
+        if hresp.hovered() { t.text1 } else { t.text2 },
+    );
+    if hresp.on_hover_text("Copy commit hash").clicked() {
+        out.push(Intent::Copy(commit.oid.clone(), format!("Copied {short}")));
+    }
+    y = cy + 10.0 + 12.0;
+    // Actions
+    let can = tab.can_write() && !busy;
+    let control = if compact { 36.0 } else { 28.0 };
+    let more = Rect::from_min_size(
+        pos2(
+            rect.right() - if compact { inset } else { 8.0 } - control,
+            rect.top() + if compact { 12.0 } else { 10.0 },
+        ),
+        Vec2::splat(control),
+    );
+    let checkout = if compact {
+        Button::icon(Icon::Checkout).height(control)
+    } else {
+        Button::new("Check out").with_icon(Icon::Checkout)
+    }
+    .enabled(can);
+    let cw = checkout.measure(ui).x;
+    if checkout
+        .show_at(
+            ui,
+            t,
+            Rect::from_min_size(pos2(more.left() - 4.0 - cw, more.top()), vec2(cw, control)),
+            Id::unique("checkout"),
+        )
+        .on_hover_text("Check out this commit (detached HEAD)")
+        .clicked()
+    {
+        out.push(Intent::Checkout(commit.oid.clone()));
+    }
+    let more_response = Button::icon(Icon::More).show_at(ui, t, more, Id::unique("commit-more"));
+    egui::Popup::menu(&more_response).show(|ui| {
+        if ui.add_enabled(can, egui::Button::new("Create branch here…")).clicked() {
+            out.push(Intent::BranchDialog("create", String::new(), commit.oid.clone()));
+        }
+        if ui
+            .button(if tab.tree_mode {
+                "Show changed files"
+            } else {
+                "Browse all files at this commit"
+            })
+            .clicked()
+        {
+            out.push(Intent::ToggleTree);
+        }
+        ui.separator();
+        if ui.button("Copy full hash").clicked() {
+            out.push(Intent::Copy(commit.oid.clone(), format!("Copied {short}")));
+        }
+        if ui.button("Copy message").clicked() {
+            let message = tab
+                .details
+                .as_ref()
+                .map_or(commit.subject.clone(), |d| d.message.trim().to_owned());
+            out.push(Intent::Copy(message, "Copied message".into()));
+        }
+        if tab.file.is_some()
+            && ui
+                .button(if tab.source_mode {
+                    "Show diff"
+                } else {
+                    "View file source"
+                })
+                .clicked()
+        {
+            out.push(Intent::SetSource(!tab.source_mode));
+        }
+    });
+    // Body: files | diff well.
+    let body_rect = Rect::from_min_max(
+        pos2(rect.left() + INSET, y),
+        pos2(rect.right() - INSET, rect.bottom() - INSET),
+    );
+    if body_rect.height() <= 34.0 {
+        return;
+    }
+    let files_w = if ui.ctx().content_rect().width() <= AUTHOR_BREAKPOINT {
+        228.0
+    } else {
+        260.0
+    };
+    let (files_rect, well) = if compact {
+        let files = Rect::from_min_size(body_rect.min, vec2(body_rect.width(), commit_files_height(tab)));
+        (
+            files,
+            Rect::from_min_max(pos2(body_rect.left(), files.bottom() + INSET), body_rect.max),
+        )
+    } else {
+        let files = Rect::from_min_size(body_rect.min, vec2(files_w, body_rect.height()));
+        (
+            files,
+            Rect::from_min_max(pos2(files.right() + INSET, body_rect.top()), body_rect.max),
+        )
+    };
+    let mut c = child(ui, files_rect);
+    commit_files(&mut c, files_rect, t, tab, out);
+    let layout = if prefs.diff_layout == "split" {
+        DiffLayout::Split
+    } else {
+        DiffLayout::Unified
+    };
+    diff_well(ui, well, t, tab, layout, None, out);
+}
+
+fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, out: &mut Vec<Intent>) {
+    let Some(details) = &tab.details else {
+        if tab.detail_loading {
+            widgets::spinner(
+                ui.painter(),
+                rect.center_top() + vec2(0.0, 30.0),
+                6.0,
+                t.text3,
+                ui.input(|i| i.time),
+            );
+        }
+        return;
+    };
+    let paths: Vec<&str> = match &details.tree {
+        Some(tree) => tree.iter().map(String::as_str).collect(),
+        None => details.changes.iter().map(|c| c.path.as_str()).collect(),
+    };
+    if paths.is_empty() {
+        diff::centered_note(ui, t, "No file changes against the first parent");
+        return;
+    }
+    let selected = tab.file.as_ref().map(|f| f.0.as_str());
+    ui.spacing_mut().item_spacing.y = 1.0;
+    egui::ScrollArea::vertical()
+        .id_salt(("files", &tab.info.id, details.tree.is_some()))
+        .auto_shrink([false, false])
+        .show_rows(ui, file_row_height(ui), paths.len(), |ui, range| {
+            for i in range {
+                let path = paths[i];
+                let change = if details.tree.is_some() {
+                    details.changes.iter().find(|c| c.path == path)
+                } else {
+                    details.changes.get(i)
+                };
+                let response = file_row(
+                    ui,
+                    t,
+                    rect.width(),
+                    path,
+                    change.map(|c| c.status.as_str()),
+                    change.map(|c| (c.additions, c.deletions)),
+                    selected == Some(path),
+                    None,
+                );
+                if response.0.clicked() {
+                    out.push(Intent::LoadFile(path.to_owned(), false));
+                }
+                response.0.context_menu(|ui| {
+                    if ui.button("Copy path").clicked() {
+                        out.push(Intent::Copy(path.to_owned(), "Copied path".into()));
+                        ui.close();
+                    }
+                });
+            }
+        });
+}
+
+/// File row: status letter · base name · faint directory · stats or action button.
+fn file_row_height(ui: &Ui) -> f32 {
+    if compact(ui) { 40.0 } else { 28.0 }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn file_row(
+    ui: &mut Ui,
+    t: &Theme,
+    width: f32,
+    path: &str,
+    status: Option<&str>,
+    stats: Option<(Option<u32>, Option<u32>)>,
+    selected: bool,
+    action: Option<(Icon, &str, bool)>,
+) -> (egui::Response, bool) {
+    let compact = compact(ui);
+    let (r, response) = ui.allocate_exact_size(vec2(width, file_row_height(ui)), Sense::click());
+    widgets::row_bg(ui, t, r, &response, selected, t.press);
+    let painter = ui.painter().clone();
+    let cy = r.center().y;
+    let mut x = r.left() + 12.0;
+    if let Some(status) = status {
+        painter.text(
+            pos2(x + 6.0, cy),
+            Align2::CENTER_CENTER,
+            status,
+            theme::mono_medium(10.5),
+            widgets::status_color(t, status),
+        );
+    }
+    x += 12.0 + 10.0;
+    let mut right = r.right() - 10.0;
+    let mut acted = false;
+    if let Some((icon, tip, enabled)) = action {
+        let size = if compact { 36.0 } else { 20.0 };
+        let br = Rect::from_center_size(pos2(r.right() - 6.0 - size / 2.0, cy), Vec2::splat(size));
+        let show = compact || response.hovered() || selected || ui.rect_contains_pointer(br);
+        let b = ui.interact(
+            br,
+            response.id.with("act"),
+            if enabled { Sense::click() } else { Sense::hover() },
+        );
+        if show {
+            if b.hovered() && enabled {
+                painter.rect_filled(br, 4, t.press);
+            }
+            icons::paint(
+                &painter,
+                Rect::from_center_size(br.center(), Vec2::splat(14.0)),
+                icon,
+                with_alpha(
+                    if b.hovered() { t.text1 } else { t.text2 },
+                    if enabled { 1.0 } else { 0.4 },
+                ),
+            );
+        }
+        acted = b.on_hover_text(tip).clicked();
+        right = br.left() - 4.0;
+    } else if let Some((add, del)) = stats {
+        let font = theme::mono(10.5);
+        for (text, color) in [
+            (del.filter(|d| *d > 0).map(|d| format!("−{d}")), t.del),
+            (add.filter(|a| *a > 0).map(|a| format!("+{a}")), t.add),
+        ] {
+            if let Some(text) = text {
+                let g = painter.layout_no_wrap(text, font.clone(), color);
+                right -= g.size().x;
+                painter.galley(pos2(right, cy - g.size().y / 2.0), g, color);
+                right -= 6.0;
+            }
+        }
+    }
+    let (dir, base) = widgets::split_path(path);
+    let g = widgets::elided(&painter, base, theme::sans(12.0), t.text1, (right - x).max(20.0));
+    let bw = g.size().x;
+    painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text1);
+    let dir_w = right - x - bw - 8.0;
+    if !dir.is_empty() && dir_w > 24.0 {
+        // Show the end of long directories: the closest folders say the most.
+        let mut shown = dir.to_owned();
+        let full = painter.layout_no_wrap(shown.clone(), theme::sans(11.0), t.text3);
+        if full.size().x > dir_w {
+            let chars: Vec<char> = dir.chars().collect();
+            let mut keep = chars.len();
+            while keep > 1 {
+                keep -= 1;
+                shown = format!("…{}", chars[chars.len() - keep..].iter().collect::<String>());
+                if painter
+                    .layout_no_wrap(shown.clone(), theme::sans(11.0), t.text3)
+                    .size()
+                    .x
+                    <= dir_w
+                {
+                    break;
+                }
+            }
+        }
+        painter.text(
+            pos2(x + bw + 8.0, cy + 0.5),
+            Align2::LEFT_CENTER,
+            shown,
+            theme::sans(11.0),
+            t.text3,
+        );
+    }
+    (response.on_hover_text(path), acted)
+}
+
+/// Sunken diff well with path header, layout switch and the code view.
+fn diff_well(
+    ui: &mut Ui,
+    well: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    layout: DiffLayout,
+    stage: Option<(&str, &str, bool)>,
+    out: &mut Vec<Intent>,
+) {
+    ui.painter().rect_filled(well, 6, t.sunken);
+    let head = Rect::from_min_size(well.min, vec2(well.width(), 34.0));
+    let Some((path, staged)) = tab.file.clone() else {
+        let mut c = child(ui, well);
+        diff::centered_note(
+            &mut c,
+            t,
+            if tab.detail_loading || tab.file_loading {
+                ""
+            } else {
+                "Select a file to see its changes"
+            },
+        );
+        return;
+    };
+    if stage.is_some() {
+        let path_response = ui.interact(head, Id::unique("diff-header"), Sense::click());
+        path_response.context_menu(|ui| {
+            for (label, intent) in [
+                ("Unified diff", Intent::SetLayout(DiffLayout::Unified)),
+                ("Split diff", Intent::SetLayout(DiffLayout::Split)),
+                (
+                    if tab.source_mode {
+                        "Show diff"
+                    } else {
+                        "View file source"
+                    },
+                    Intent::SetSource(!tab.source_mode),
+                ),
+            ] {
+                if ui.button(label).clicked() {
+                    out.push(intent);
+                    ui.close();
+                }
+            }
+        });
+    }
+    let mut hui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(head.shrink2(vec2(6.0, 0.0)))
+            .layout(egui::Layout::right_to_left(Align::Center)),
+    );
+    hui.spacing_mut().item_spacing.x = 10.0;
+    if let Some((label, _, enabled)) = stage
+        && Button::new(label).small().enabled(enabled).show(&mut hui, t).clicked()
+    {
+        out.push(Intent::Stage(vec![path.clone()], staged));
+    }
+    if stage.is_none() {
+        let current = if tab.source_mode {
+            2
+        } else {
+            usize::from(layout == DiffLayout::Split)
+        };
+        if let Some(choice) = widgets::segmented(&mut hui, t, Id::unique("diff-layout"), &["Unified", "Split"], current)
+        {
+            out.push(Intent::SetLayout(if choice == 0 {
+                DiffLayout::Unified
+            } else {
+                DiffLayout::Split
+            }));
+        }
+    }
+    if stage.is_some()
+        && let Some(doc) = &tab.doc
+        && !doc.source
+        && !doc.binary
+    {
+        for (text, color) in [
+            ((doc.deletions > 0).then(|| format!("−{}", doc.deletions)), t.del),
+            ((doc.additions > 0).then(|| format!("+{}", doc.additions)), t.add),
+        ] {
+            if let Some(text) = text {
+                hui.label(egui::RichText::new(text).font(theme::mono(10.5)).color(color));
+            }
+        }
+    }
+    let used = hui.min_rect().width();
+    let path_w = head.width() - 12.0 - used - 12.0;
+    let (dir, base) = widgets::split_path(&path);
+    let mut job = egui::text::LayoutJob::default();
+    if !dir.is_empty() {
+        job.append(
+            &format!("{dir}/"),
+            0.0,
+            egui::TextFormat::simple(theme::sans(11.0), t.text3),
+        );
+    }
+    job.append(base, 0.0, egui::TextFormat::simple(theme::sans(11.0), t.text1));
+    job.wrap = egui::text::TextWrapping {
+        max_width: path_w.max(20.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    let g = ui.painter().layout_job(job);
+    ui.painter()
+        .galley(pos2(head.left() + 12.0, head.center().y - g.size().y / 2.0), g, t.text1);
+    let code = Rect::from_min_max(
+        pos2(well.left(), head.bottom()),
+        pos2(well.right(), well.bottom() - 8.0),
+    );
+    let mut c = child(ui, code);
+    match &tab.doc {
+        Some(doc) => {
+            let hunk_label = stage.map(|(_, hunk, _)| hunk).filter(|_| doc.partial);
+            let enabled = stage.is_some_and(|s| s.2);
+            if let Some(diff::Action::StageHunk(i)) = doc.show(
+                &mut c,
+                t,
+                Id::unique(("code", &tab.info.id, &path, staged)),
+                layout,
+                hunk_label,
+                enabled,
+            ) {
+                out.push(Intent::StageHunk(i));
+            }
+        }
+        None => {
+            if tab.file_loading {
+                widgets::spinner(c.painter(), code.center(), 7.0, t.text3, c.input(|i| i.time));
+            }
+        }
+    }
+}
+
+// ── Local changes ────────────────────────────────────────────────────
+
+#[allow(clippy::too_many_arguments)]
+fn changes_view(
+    ui: &mut Ui,
+    rect: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    prefs: &Preferences,
+    busy: bool,
+    can_commit: bool,
+    narrow: bool,
+    out: &mut Vec<Intent>,
+) {
+    let left_w = if narrow { 288.0 } else { 320.0 };
+    let compact = compact(ui);
+    let (left, right) = if compact {
+        let split = rect.bottom() - (360.0 + INSET * 2.0);
+        (
+            Rect::from_min_max(rect.min, pos2(rect.right(), split - GAP)),
+            Rect::from_min_max(pos2(rect.left(), split), rect.max),
+        )
+    } else {
+        let left = Rect::from_min_size(rect.min, vec2(left_w, rect.height()));
+        (left, Rect::from_min_max(pos2(left.right() + GAP, rect.top()), rect.max))
+    };
+    t.surface(ui.painter(), left, 12, 1, t.surface1);
+    t.surface(ui.painter(), right, 12, 1, t.surface1);
+    let can = tab.can_write() && !busy;
+    // Composer at the bottom of the left panel.
+    let composer_h = 10.0 + 32.0 + 6.0 + 72.0 + 8.0 + 32.0 + INSET;
+    let lists = Rect::from_min_max(
+        pos2(left.left() + INSET, left.top() + INSET),
+        pos2(left.right() - INSET, left.bottom() - composer_h),
+    );
+    let mut c = child(ui, lists);
+    let width = lists.width();
+    let selected = tab.file.clone();
+    egui::ScrollArea::vertical()
+        .id_salt(("stage", &tab.info.id))
+        .auto_shrink([false, false])
+        .show(&mut c, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.add_space(INSET);
+            for staged_group in [false, true] {
+                let files: Vec<_> = if staged_group {
+                    tab.staged_files().cloned().collect()
+                } else {
+                    tab.unstaged_files().cloned().collect()
+                };
+                let (hr, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
+                let title = if staged_group { "Staged" } else { "Unstaged" };
+                let g = ui
+                    .painter()
+                    .layout_no_wrap(title.into(), theme::semibold(13.0), t.text1);
+                let tw = g.size().x;
+                ui.painter()
+                    .galley(pos2(hr.left() + 10.0, hr.center().y - g.size().y / 2.0), g, t.text1);
+                ui.painter().text(
+                    pos2(hr.left() + 10.0 + tw + 8.0, hr.center().y),
+                    Align2::LEFT_CENTER,
+                    files.len().to_string(),
+                    theme::sans(13.0),
+                    t.text3,
+                );
+                let label = if staged_group { "Unstage all" } else { "Stage all" };
+                let btn = Button::new(label).small().enabled(can && !files.is_empty());
+                let size = btn.measure(ui);
+                let br = Rect::from_min_size(pos2(hr.right() - size.x, hr.center().y - size.y / 2.0), size);
+                if btn
+                    .show_at(ui, t, br, Id::unique(("stage-all", staged_group)))
+                    .clicked()
+                {
+                    out.push(Intent::Stage(
+                        files.iter().map(|f| f.path.clone()).collect(),
+                        staged_group,
+                    ));
+                }
+                ui.add_space(2.0);
+                if files.is_empty() {
+                    empty_row(
+                        ui,
+                        t,
+                        if staged_group {
+                            "Stage changes to prepare a commit"
+                        } else {
+                            "Working tree is clean"
+                        },
+                        width,
+                    );
+                }
+                for f in &files {
+                    let status = if f.conflict {
+                        "!"
+                    } else if staged_group {
+                        f.index.as_str()
+                    } else if f.worktree == "?" {
+                        "U"
+                    } else {
+                        f.worktree.as_str()
+                    };
+                    let is_selected = selected
+                        .as_ref()
+                        .is_some_and(|(p, s)| p == &f.path && *s == staged_group);
+                    let (response, acted) = file_row(
+                        ui,
+                        t,
+                        width,
+                        &f.path,
+                        Some(status),
+                        None,
+                        is_selected,
+                        Some((
+                            if staged_group { Icon::Minus } else { Icon::Plus },
+                            if staged_group { "Unstage" } else { "Stage" },
+                            can && !f.conflict,
+                        )),
+                    );
+                    let mut paths = vec![f.path.clone()];
+                    if let Some(old) = &f.old_path {
+                        paths.insert(0, old.clone());
+                    }
+                    if acted || (response.double_clicked() && can && !f.conflict) {
+                        out.push(Intent::Stage(paths, staged_group));
+                    } else if response.clicked() {
+                        out.push(Intent::LoadFile(f.path.clone(), staged_group));
+                    }
+                    response.context_menu(|ui| {
+                        if ui
+                            .add_enabled(
+                                can && !f.conflict,
+                                egui::Button::new(if staged_group { "Unstage" } else { "Stage" }),
+                            )
+                            .clicked()
+                        {
+                            out.push(Intent::Stage(vec![f.path.clone()], staged_group));
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(can && f.worktree != "D", egui::Button::new("Open in editor"))
+                            .clicked()
+                        {
+                            out.push(Intent::External(true, Some(f.path.clone())));
+                            ui.close();
+                        }
+                        if ui.button("Copy path").clicked() {
+                            out.push(Intent::Copy(f.path.clone(), "Copied path".into()));
+                            ui.close();
+                        }
+                    });
+                }
+                ui.add_space(16.0);
+            }
+        });
+    // Composer
+    let cx = left.left() + INSET;
+    let cw = left.width() - INSET * 2.0;
+    let mut y = left.bottom() - composer_h + 10.0;
+    let subject_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, 32.0));
+    let subject_id = Id::unique(("subject", &tab.info.id));
+    let before = (tab.draft.subject.clone(), tab.draft.body.clone());
+    let focused = ui.memory(|m| m.has_focus(subject_id));
+    let counter = format!("{} / 72", tab.draft.subject.chars().count());
+    let counter_w = if focused { 52.0 } else { 0.0 };
+    {
+        let mut sc = ui.new_child(UiBuilder::new().max_rect(subject_rect));
+        sc.add_enabled_ui(can, |ui| {
+            widgets::field_at(
+                ui,
+                t,
+                subject_rect,
+                subject_id,
+                &mut tab.draft.subject,
+                "Summary",
+                None,
+                false,
+                theme::medium(if compact { 16.0 } else { 12.0 }),
+                counter_w,
+            );
+        });
+    }
+    if focused {
+        ui.painter().text(
+            pos2(subject_rect.right() - 12.0, subject_rect.center().y),
+            Align2::RIGHT_CENTER,
+            counter,
+            theme::sans(11.0),
+            if tab.draft.subject.chars().count() > 72 {
+                t.del
+            } else {
+                t.text3
+            },
+        );
+    }
+    y += 32.0 + 6.0;
+    let body_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, 72.0));
+    widgets::text_area(
+        ui,
+        t,
+        body_rect,
+        Id::unique(("body", &tab.info.id)),
+        &mut tab.draft.body,
+        "Description",
+        can,
+        theme::sans(if compact { 16.0 } else { 12.0 }),
+    );
+    if (tab.draft.subject.clone(), tab.draft.body.clone()) != before {
+        tab.draft_dirty = Some(std::time::Instant::now());
+    }
+    y += 72.0 + 8.0;
+    let staged_n = tab.staged_files().count();
+    let branch = if tab.status.branch.is_empty() {
+        "HEAD"
+    } else {
+        &tab.status.branch
+    };
+    let label = if staged_n == 0 {
+        "Nothing staged".to_owned()
+    } else {
+        format!(
+            "Commit {staged_n} file{} to {branch}",
+            if staged_n == 1 { "" } else { "s" }
+        )
+    };
+    let kbd = if cfg!(target_os = "macos") {
+        "⌘ ↵"
+    } else {
+        "Ctrl ↵"
+    };
+    let commit_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, 32.0));
+    if Button::new(&label)
+        .primary(true)
+        .kbd(kbd)
+        .width(cw)
+        .height(32.0)
+        .enabled(can_commit)
+        .show_at(ui, t, commit_rect, Id::unique("commit"))
+        .clicked()
+    {
+        out.push(Intent::Commit);
+    }
+    // Diff panel
+    let well = right.shrink(INSET);
+    let layout = if prefs.diff_layout == "split" {
+        DiffLayout::Split
+    } else {
+        DiffLayout::Unified
+    };
+    let staged = tab.file.as_ref().is_some_and(|f| f.1);
+    let conflict = tab
+        .file
+        .as_ref()
+        .and_then(|(p, _)| tab.status.files.iter().find(|f| &f.path == p))
+        .is_some_and(|f| f.conflict);
+    if tab.status.files.is_empty() && tab.file.is_none() {
+        let mut c = child(ui, well);
+        diff::centered_note(&mut c, t, "Your working tree is clean. Changes will appear here.");
+        return;
+    }
+    diff_well(
+        ui,
+        well,
+        t,
+        tab,
+        layout,
+        Some(if staged {
+            ("Unstage file", "Unstage hunk", can && !conflict)
+        } else {
+            ("Stage file", "Stage hunk", can && !conflict)
+        }),
+        out,
+    );
+}
+
+// ── Bottom pane: terminal / output ───────────────────────────────────
+
+#[allow(clippy::too_many_arguments)]
+fn bottom_pane(
+    ui: &mut Ui,
+    rect: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    log: &[String],
+    show_log: &mut bool,
+    out: &mut Vec<Intent>,
+    error: &mut Option<crate::model::AppError>,
+) {
+    let head = Rect::from_min_size(rect.min + vec2(INSET, 0.0), vec2(rect.width() - INSET * 2.0, 38.0));
+    let mut hui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(head)
+            .layout(egui::Layout::left_to_right(Align::Center)),
+    );
+    if let Some(choice) = widgets::segmented(
+        &mut hui,
+        t,
+        Id::unique("bottom-tabs"),
+        &["Terminal", "Output"],
+        usize::from(*show_log),
+    ) {
+        *show_log = choice == 1;
+    }
+    let close = Rect::from_center_size(pos2(head.right() - 14.0, head.center().y), Vec2::splat(28.0));
+    if Button::icon(Icon::X)
+        .show_at(ui, t, close, Id::unique("bottom-close"))
+        .on_hover_text("Close panel")
+        .clicked()
+    {
+        out.push(Intent::ToggleTerminal);
+    }
+    let ext = Rect::from_center_size(pos2(close.left() - 18.0, head.center().y), Vec2::splat(28.0));
+    if Button::icon(Icon::External)
+        .enabled(tab.can_write())
+        .show_at(ui, t, ext, Id::unique("external-terminal"))
+        .on_hover_text("Open external terminal")
+        .clicked()
+    {
+        out.push(Intent::External(false, None));
+    }
+    let body = Rect::from_min_max(pos2(rect.left() + INSET, head.bottom()), rect.max - vec2(INSET, INSET));
+    let mut c = child(ui, body);
+    if *show_log {
+        c.painter().rect_filled(body, 6, t.sunken);
+        let inner = body.shrink(8.0);
+        let mut lc = child(&mut c, inner);
+        egui::ScrollArea::vertical()
+            .id_salt("operation-log")
+            .stick_to_bottom(true)
+            .auto_shrink([false, false])
+            .show(&mut lc, |ui| {
+                if log.is_empty() {
+                    ui.label(
+                        egui::RichText::new("Operations will appear here.")
+                            .color(t.text3)
+                            .font(theme::mono(11.0)),
+                    );
+                }
+                for line in log {
+                    ui.label(egui::RichText::new(line).color(t.text2).font(theme::mono(11.0)));
+                }
+            });
+        return;
+    }
+    match &mut tab.terminal {
+        Some(term) if tab.info.trusted => {
+            if let Some(e) = term.show(&mut c, t, Id::unique(("terminal", &tab.info.id))) {
+                *error = Some(e);
+            }
+        }
+        _ => diff::centered_note(
+            &mut c,
+            t,
+            if tab.info.trusted {
+                "The terminal has exited. Close and reopen the panel to start a new one."
+            } else {
+                "Trust this repository to open a terminal."
+            },
+        ),
+    }
+}
+
+// ── Welcome ──────────────────────────────────────────────────────────
+
+fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
+    let col_w = 440.0_f32.min(shell.width() - 32.0);
+    let recent_h = if app.recent.is_empty() {
+        0.0
+    } else {
+        40.0 + app.recent.len().min(8) as f32 * 48.0
+    };
+    let total_h = 64.0 + 24.0 + 60.0 + 16.0 + 44.0 + 32.0 + 36.0 + recent_h;
+    let top = (shell.center().y - total_h / 2.0).max(shell.top() + 24.0);
+    let cx = shell.center().x;
+    let painter = ui.painter().clone();
+    let mark = Rect::from_center_size(pos2(cx, top + 32.0), Vec2::splat(64.0));
+    t.surface(&painter, mark, 16, 1, t.surface1);
+    app.paint_logo(&painter, mark.shrink(10.0));
+    let mut y = mark.bottom() + 24.0;
+    painter.text(
+        pos2(cx, y),
+        Align2::CENTER_TOP,
+        "A little clarity. A better commit.",
+        theme::semibold(22.0),
+        t.text1,
+    );
+    y += 34.0;
+    painter.text(
+        pos2(cx, y),
+        Align2::CENTER_TOP,
+        "Your branches, your changes, your next move — a quiet place to work with Git.",
+        theme::sans(13.0),
+        t.text2,
+    );
+    y += 40.0;
+    let open = Button::new("Open repository")
+        .with_icon(Icon::Folder)
+        .primary(true)
+        .kbd(if cfg!(target_os = "macos") { "⌘ O" } else { "Ctrl O" });
+    let clone = Button::new("Clone repository").with_icon(Icon::Clone);
+    let (ow, cw) = (open.measure(ui).x + 8.0, clone.measure(ui).x);
+    let start = cx - (ow + 8.0 + cw) / 2.0;
+    if open
+        .width(ow)
+        .height(32.0)
+        .show_at(
+            ui,
+            t,
+            Rect::from_min_size(pos2(start, y), vec2(ow, 32.0)),
+            Id::unique("welcome-open"),
+        )
+        .clicked()
+    {
+        app.intents.push(Intent::OpenDialog);
+    }
+    if clone
+        .height(32.0)
+        .show_at(
+            ui,
+            t,
+            Rect::from_min_size(pos2(start + ow + 8.0, y), vec2(cw, 32.0)),
+            Id::unique("welcome-clone"),
+        )
+        .clicked()
+    {
+        app.intents.push(Intent::CloneDialog);
+    }
+    y += 32.0 + 40.0;
+    if !app.recent.is_empty() {
+        painter.text(
+            pos2(cx - col_w / 2.0 + 12.0, y),
+            Align2::LEFT_TOP,
+            "Recent",
+            theme::medium(10.5),
+            t.text3,
+        );
+        y += 22.0;
+        let card = Rect::from_min_size(
+            pos2(cx - col_w / 2.0, y),
+            vec2(col_w, app.recent.len().min(8) as f32 * 48.0 + 12.0),
+        );
+        t.surface(&painter, card, 12, 1, t.surface1);
+        let mut ry = card.top() + 6.0;
+        for path in app.recent.iter().take(8) {
+            let r = Rect::from_min_size(pos2(card.left() + 6.0, ry), vec2(card.width() - 12.0, 48.0));
+            let response = ui.interact(r, Id::unique(("recent", path)), Sense::click());
+            widgets::row_bg(ui, t, r, &response, false, Color32::TRANSPARENT);
+            icons::paint(
+                &painter,
+                Rect::from_min_size(pos2(r.left() + 12.0, r.center().y - 8.0), Vec2::splat(16.0)),
+                Icon::Folder,
+                t.text2,
+            );
+            let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            painter.text(
+                pos2(r.left() + 40.0, r.top() + 9.0),
+                Align2::LEFT_TOP,
+                name,
+                theme::medium(12.0),
+                t.text1,
+            );
+            let g = widgets::elided(&painter, path, theme::sans(11.0), t.text3, r.width() - 80.0);
+            painter.galley(pos2(r.left() + 40.0, r.top() + 26.0), g, t.text3);
+            icons::paint(
+                &painter,
+                Rect::from_min_size(pos2(r.right() - 26.0, r.center().y - 7.0), Vec2::splat(14.0)),
+                Icon::ChevRight,
+                t.text3,
+            );
+            if response.clicked() {
+                app.intents.push(Intent::OpenPath(path.clone()));
+            }
+            ry += 48.0;
+        }
+    }
+    if !app.git_version.is_empty() {
+        painter.text(
+            pos2(cx, shell.bottom() - 8.0),
+            Align2::CENTER_BOTTOM,
+            &app.git_version,
+            theme::sans(11.0),
+            t.text3,
+        );
+    }
+}
+
+// ── Progress pill and toast ──────────────────────────────────────────
+
+fn status_pill(app: &mut App, ui: &mut Ui, full: Rect, t: &Theme) {
+    let painter = ui
+        .ctx()
+        .layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("pill")));
+    let bottom = full.bottom() - 24.0;
+    if let Some(busy) = &app.busy {
+        let text = if busy.progress.is_empty() {
+            format!("{}…", busy.label)
+        } else {
+            format!("{} · {}", busy.label, busy.progress)
+        };
+        let g = widgets::elided(
+            &painter,
+            &text,
+            theme::medium(12.0),
+            t.text1,
+            (full.width() - 122.0).clamp(1.0, 420.0),
+        );
+        let w = g.size().x + 14.0 + 22.0 + 70.0;
+        let r = Rect::from_min_size(pos2(full.center().x - w / 2.0, bottom - 34.0), vec2(w, 34.0));
+        t.surface(&painter, r, 10, 2, t.surface2);
+        widgets::spinner(
+            &painter,
+            pos2(r.left() + 20.0, r.center().y),
+            5.5,
+            t.accent,
+            ui.input(|i| i.time),
+        );
+        painter.galley(pos2(r.left() + 34.0, r.center().y - g.size().y / 2.0), g, t.text1);
+        let cr = Rect::from_min_size(pos2(r.right() - 66.0, r.center().y - 11.0), vec2(58.0, 22.0));
+        let cancel = busy.cancel.clone();
+        let mut c = ui.new_child(
+            UiBuilder::new()
+                .max_rect(cr)
+                .layer_id(egui::LayerId::new(egui::Order::Tooltip, Id::unique("pill"))),
+        );
+        if Button::new("Cancel")
+            .small()
+            .width(58.0)
+            .show_at(&mut c, t, cr, Id::unique("cancel-op"))
+            .clicked()
+        {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        return;
+    }
+    if let Some(toast) = &app.toast {
+        let age = toast.at.elapsed().as_secs_f32();
+        let appear = (age / 0.18).min(1.0);
+        let fade = ((2.6 - age) / 0.25).clamp(0.0, 1.0);
+        let alpha = appear.min(fade);
+        let g = widgets::elided(
+            &painter,
+            &toast.text,
+            theme::medium(12.0),
+            with_alpha(t.text1, alpha),
+            (full.width() - 66.0).max(1.0),
+        );
+        let w = g.size().x + 50.0;
+        let offset = (1.0 - appear) * 8.0;
+        let r = Rect::from_min_size(pos2(full.center().x - w / 2.0, bottom - 34.0 + offset), vec2(w, 34.0));
+        let fill = with_alpha(t.surface2, alpha);
+        let cr = egui::CornerRadius::same(10);
+        for s in t.shadows(2) {
+            let mut s = s;
+            s.color = with_alpha(s.color, alpha);
+            painter.add(s.as_shape(r, cr));
+        }
+        painter.rect_filled(r, 10, fill);
+        icons::paint(
+            &painter,
+            Rect::from_min_size(pos2(r.left() + 14.0, r.center().y - 7.0), Vec2::splat(14.0)),
+            Icon::Check,
+            with_alpha(t.add, alpha),
+        );
+        painter.galley(pos2(r.left() + 36.0, r.center().y - g.size().y / 2.0), g, t.text1);
+    }
+}

@@ -14,11 +14,12 @@ Acceptance: fixtures cover successful and conflicting operations, preserved dirt
 
 ## Release gates
 
-- [ ] Resolve npm advisories in the Nuxt/Nitro chain and Rust native-webview warnings.
+- [x] Remove the npm/Nuxt/webview dependency chain (native egui rewrite); Cargo audit is clean apart from the documented Linux accessibility exceptions in `.cargo/audit.toml`.
+- [ ] Installer packaging for Windows/macOS/Linux (removed with the Tauri bundler).
 - [ ] Upgrade development/verification Git and recheck current upstream advisories.
 - [ ] Packaged smoke tests on macOS Intel/Apple Silicon and Linux; Windows installer test.
 - [ ] Real Git credential-helper/SSH-agent/askpass and commit-signing interoperability on each OS.
-- [ ] Keyboard/screen-reader review and high-contrast OS checks beyond the automated browser scenarios.
+- [ ] Keyboard/screen-reader review and high-contrast OS checks (AccessKit is enabled; not yet reviewed with real screen readers).
 - [ ] Configure signing/notarization and verify installer identity.
 
 ## Deliberate exclusions

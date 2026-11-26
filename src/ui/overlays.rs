@@ -1,0 +1,1171 @@
+//! Command palette, dialogs, credential prompt and error sheet.
+use super::{
+    App, Intent, Scope, View,
+    icons::{self, Icon},
+    theme::{self, Theme},
+    widgets::{self, Button},
+};
+use crate::model::{AppError, Preferences};
+use eframe::egui::{self, Align, Align2, Color32, Id, Key, Modifiers, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
+use std::sync::mpsc::Sender;
+
+pub enum Overlay {
+    None,
+    Palette(Palette),
+    Clone(CloneForm),
+    Settings(Box<Preferences>),
+    Branch(BranchForm),
+    Publish(String),
+    Identity(IdentityForm),
+}
+
+pub struct Palette {
+    scope: Scope,
+    query: String,
+    index: usize,
+    focus: bool,
+}
+pub struct CloneForm {
+    url: String,
+    parent: String,
+    name: String,
+    name_edited: bool,
+    focus: bool,
+}
+pub struct BranchForm {
+    action: &'static str,
+    name: String,
+    target: String,
+    confirmed: bool,
+    focus: bool,
+}
+pub struct IdentityForm {
+    name: String,
+    email: String,
+}
+
+impl Overlay {
+    pub fn palette(scope: Scope) -> Self {
+        Self::Palette(Palette {
+            scope,
+            query: String::new(),
+            index: 0,
+            focus: true,
+        })
+    }
+    pub fn clone_form() -> Self {
+        Self::Clone(CloneForm {
+            url: String::new(),
+            parent: dirs::home_dir()
+                .map(|h| h.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            name: String::new(),
+            name_edited: false,
+            focus: true,
+        })
+    }
+    pub fn settings(prefs: Preferences) -> Self {
+        Self::Settings(Box::new(prefs))
+    }
+    pub fn branch(action: &'static str, name: String, target: String) -> Self {
+        Self::Branch(BranchForm {
+            action,
+            name,
+            target,
+            confirmed: false,
+            focus: true,
+        })
+    }
+    pub fn publish(remote: String) -> Self {
+        Self::Publish(remote)
+    }
+    pub fn identity() -> Self {
+        Self::Identity(IdentityForm {
+            name: String::new(),
+            email: String::new(),
+        })
+    }
+}
+
+pub struct PromptState {
+    pub id: String,
+    text: String,
+    value: String,
+    reply: Sender<Option<String>>,
+    focus: bool,
+}
+impl PromptState {
+    pub fn new(id: String, text: String, reply: Sender<Option<String>>) -> Self {
+        Self {
+            id,
+            text,
+            value: String::new(),
+            reply,
+            focus: true,
+        }
+    }
+}
+
+pub fn show(app: &mut App, ctx: &egui::Context) {
+    let t = app.t.clone();
+    if let Some(prompt) = &mut app.prompt {
+        let mut answer = None;
+        let secret = !prompt.text.to_ascii_lowercase().starts_with("username");
+        let response = dialog(ctx, &t, "prompt", "Git needs your credentials", 420.0, |ui| {
+            ui.label(egui::RichText::new(prompt.text.trim()).color(t.text2));
+            ui.add_space(10.0);
+            let id = Id::unique("prompt-value");
+            let r = widgets::field(
+                ui,
+                &t,
+                id,
+                &mut prompt.value,
+                "",
+                None,
+                ui.available_width(),
+                30.0,
+                secret,
+            );
+            if std::mem::take(&mut prompt.focus) {
+                r.request_focus();
+            }
+            if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                answer = Some(Some(prompt.value.clone()));
+            }
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new("Sent once to Git. VijiGit never stores credentials.")
+                    .font(theme::sans(11.0))
+                    .color(t.text3),
+            );
+            match buttons(ui, &t, "Cancel", "Continue", !prompt.value.is_empty(), false) {
+                Some(true) => answer = Some(Some(prompt.value.clone())),
+                Some(false) => answer = Some(None),
+                None => {}
+            }
+        });
+        if response {
+            answer = Some(None);
+        }
+        if let Some(answer) = answer {
+            let _ = prompt.reply.send(answer);
+            app.prompt = None;
+        }
+        return;
+    }
+    match std::mem::replace(&mut app.overlay, Overlay::None) {
+        Overlay::None => {}
+        Overlay::Palette(p) => palette(app, ctx, &t, p),
+        Overlay::Clone(form) => clone_dialog(app, ctx, &t, form),
+        Overlay::Settings(prefs) => settings_dialog(app, ctx, &t, prefs),
+        Overlay::Branch(form) => branch_dialog(app, ctx, &t, form),
+        Overlay::Publish(remote) => publish_dialog(app, ctx, &t, remote),
+        Overlay::Identity(form) => identity_dialog(app, ctx, &t, form),
+    }
+    if matches!(app.overlay, Overlay::None)
+        && let Some(error) = app.error.clone()
+    {
+        error_dialog(app, ctx, &t, error);
+    }
+}
+
+/// A centred sheet on a scrim. Returns true when dismissed (Esc / scrim click).
+fn dialog(ctx: &egui::Context, t: &Theme, id: &str, title: &str, width: f32, content: impl FnOnce(&mut Ui)) -> bool {
+    let frame = egui::Frame::NONE
+        .fill(t.surface2)
+        .corner_radius(16)
+        .shadow(t.shadows(3)[1])
+        .inner_margin(egui::Margin::same(20));
+    let width = width.min(ctx.content_rect().width() - 48.0);
+    let response = egui::Modal::new(Id::unique(("dialog", id)))
+        .backdrop_color(t.scrim)
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+            ui.label(egui::RichText::new(title).font(theme::semibold(15.0)).color(t.text1));
+            ui.add_space(10.0);
+            content(ui);
+        });
+    response.should_close()
+}
+
+fn label(ui: &mut Ui, t: &Theme, text: &str) {
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new(text).font(theme::medium(11.0)).color(t.text2));
+}
+
+/// Right-aligned Cancel / primary pair. Some(true) = primary, Some(false) = cancel.
+fn buttons(ui: &mut Ui, t: &Theme, cancel: &str, primary: &str, enabled: bool, danger: bool) -> Option<bool> {
+    ui.add_space(14.0);
+    let mut result = None;
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), 30.0),
+        egui::Layout::right_to_left(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let mut b = Button::new(primary).primary(true).enabled(enabled);
+            if danger {
+                b = Button::new(primary).primary(true).enabled(enabled);
+            }
+            if b.show(ui, t).clicked() {
+                result = Some(true);
+            }
+            if Button::new(cancel).show(ui, t).clicked() {
+                result = Some(false);
+            }
+        },
+    );
+    result
+}
+
+// ── Command palette ──────────────────────────────────────────────────
+
+struct Item {
+    group: &'static str,
+    icon: Icon,
+    label: String,
+    hint: Option<(String, bool)>,
+    intent: Intent,
+}
+
+fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
+    let q = query.trim().to_lowercase();
+    let mut list = Vec::new();
+    let mut push = |group, icon, label: String, hint: Option<(String, bool)>, intent| {
+        list.push(Item {
+            group,
+            icon,
+            label,
+            hint,
+            intent,
+        })
+    };
+    let tab = app.tab();
+    let can = tab.is_some_and(|t| t.can_write()) && app.busy.is_none();
+    let cmd = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+    if scope == Scope::All
+        && let Some(tab) = tab
+    {
+        if can && !tab.remotes.is_empty() {
+            let push_label = match (tab.status.upstream.as_deref(), tab.status.ahead) {
+                (None, _) => format!("Publish {}", tab.status.branch),
+                (Some(up), 0) => format!("Push to {up}"),
+                (Some(up), n) => format!("Push {n} commit{} to {up}", if n == 1 { "" } else { "s" }),
+            };
+            push("Actions", Icon::Up, push_label, None, Intent::Push);
+            if tab.status.upstream.is_some() {
+                push("Actions", Icon::Down, "Pull (fast-forward)".into(), None, Intent::Pull);
+            }
+            push("Actions", Icon::Fetch, "Fetch".into(), None, Intent::Fetch);
+        }
+        if can {
+            push(
+                "Actions",
+                Icon::Plus,
+                "Create branch…".into(),
+                None,
+                Intent::BranchDialog("create", String::new(), String::new()),
+            );
+        }
+        if !tab.info.bare {
+            push(
+                "Actions",
+                Icon::Changes,
+                "Go to local changes".into(),
+                None,
+                Intent::SetView(View::Changes),
+            );
+        }
+        push(
+            "Actions",
+            Icon::History,
+            "Go to history".into(),
+            None,
+            Intent::SetView(View::History),
+        );
+        if tab.file.is_some() {
+            for (label, intent) in [
+                ("Show unified diff", Intent::SetLayout(super::diff::Layout::Unified)),
+                ("Show split diff", Intent::SetLayout(super::diff::Layout::Split)),
+                (
+                    if tab.source_mode {
+                        "Show diff"
+                    } else {
+                        "View file source"
+                    },
+                    Intent::SetSource(!tab.source_mode),
+                ),
+            ] {
+                push("Actions", Icon::Code, label.into(), None, intent);
+            }
+        }
+        if tab.can_write() {
+            push(
+                "Actions",
+                Icon::Terminal,
+                "Toggle terminal".into(),
+                Some((format!("{cmd} `"), false)),
+                Intent::ToggleTerminal,
+            );
+            push(
+                "Actions",
+                Icon::External,
+                "Open external terminal".into(),
+                None,
+                Intent::External(false, None),
+            );
+            push(
+                "Actions",
+                Icon::Code,
+                "Open repository in editor".into(),
+                None,
+                Intent::External(true, None),
+            );
+        }
+        push(
+            "Actions",
+            Icon::Shield,
+            if tab.info.trusted {
+                "Revoke trust (inspection mode)".into()
+            } else {
+                "Trust this repository".into()
+            },
+            None,
+            Intent::Trust(!tab.info.trusted),
+        );
+        push(
+            "Actions",
+            Icon::Fetch,
+            "Refresh".into(),
+            Some(("F5".into(), false)),
+            Intent::Refresh,
+        );
+    }
+    if scope == Scope::All {
+        push(
+            "Actions",
+            if app.t.dark { Icon::Sun } else { Icon::Moon },
+            "Toggle theme".into(),
+            None,
+            Intent::ToggleTheme,
+        );
+        push(
+            "Actions",
+            Icon::Settings,
+            "Preferences".into(),
+            Some((format!("{cmd} ,"), false)),
+            Intent::Settings,
+        );
+    }
+    if let Some(tab) = tab {
+        if scope == Scope::Branches && can {
+            push(
+                "Branches",
+                Icon::Plus,
+                "Create branch…".into(),
+                None,
+                Intent::BranchDialog("create", String::new(), String::new()),
+            );
+        }
+        for r in tab.refs.iter().filter(|r| r.kind == "local") {
+            push(
+                "Branches",
+                Icon::Branch,
+                r.name.clone(),
+                r.current.then(|| ("current".into(), false)),
+                if r.current {
+                    Intent::SetView(View::History)
+                } else {
+                    Intent::Switch(r.name.clone())
+                },
+            );
+        }
+        if scope == Scope::Branches || !q.is_empty() {
+            let locals: Vec<&str> = tab
+                .refs
+                .iter()
+                .filter(|r| r.kind == "local")
+                .map(|r| r.name.as_str())
+                .collect();
+            for r in tab
+                .refs
+                .iter()
+                .filter(|r| r.kind == "remote" && !r.name.ends_with("/HEAD"))
+            {
+                let local = r.name.split_once('/').map_or(r.name.as_str(), |(_, b)| b);
+                if locals.contains(&local) || !can {
+                    continue;
+                }
+                push(
+                    "Remote branches",
+                    Icon::Clone,
+                    format!("Check out {}", r.name),
+                    None,
+                    Intent::BranchDialog("track", r.name.clone(), local.to_owned()),
+                );
+            }
+        }
+    }
+    if scope == Scope::All {
+        let cmd_o = format!("{cmd} O");
+        push(
+            "Repositories",
+            Icon::Folder,
+            "Open repository…".into(),
+            Some((cmd_o, false)),
+            Intent::OpenDialog,
+        );
+        push(
+            "Repositories",
+            Icon::Clone,
+            "Clone repository…".into(),
+            None,
+            Intent::CloneDialog,
+        );
+        for (i, t) in app.tabs.iter().enumerate() {
+            if app.active != Some(i) {
+                push(
+                    "Repositories",
+                    Icon::Folder,
+                    format!("Switch to {}", t.info.name),
+                    None,
+                    Intent::Activate(i),
+                );
+            }
+        }
+        for path in &app.recent {
+            if !app.tabs.iter().any(|t| &t.info.path == path) {
+                let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+                push(
+                    "Repositories",
+                    Icon::Folder,
+                    format!("Open {name}"),
+                    Some((path.clone(), false)),
+                    Intent::OpenPath(path.clone()),
+                );
+            }
+        }
+    }
+    let mut list: Vec<Item> = list
+        .into_iter()
+        .filter(|i| q.is_empty() || i.label.to_lowercase().contains(&q))
+        .collect();
+    if scope == Scope::All
+        && !q.is_empty()
+        && let Some(tab) = tab
+    {
+        let hits = tab
+            .commits
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.subject.to_lowercase().contains(&q) || c.oid.starts_with(&q))
+            .take(6);
+        for (i, c) in hits {
+            list.push(Item {
+                group: "Commits",
+                icon: Icon::History,
+                label: c.subject.clone(),
+                hint: Some((c.oid[..7.min(c.oid.len())].to_owned(), true)),
+                intent: Intent::Select(i),
+            });
+        }
+    }
+    list
+}
+
+fn palette(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Palette) {
+    let list = items(app, p.scope, &p.query);
+    let mut chosen: Option<usize> = None;
+    let mut close = false;
+    let mut moved = false;
+    ctx.input_mut(|i| {
+        if i.consume_key(Modifiers::NONE, Key::ArrowDown) && !list.is_empty() {
+            p.index = (p.index + 1) % list.len();
+            moved = true;
+        }
+        if i.consume_key(Modifiers::NONE, Key::ArrowUp) && !list.is_empty() {
+            p.index = (p.index + list.len() - 1) % list.len();
+            moved = true;
+        }
+        if i.consume_key(Modifiers::NONE, Key::Enter) && !list.is_empty() {
+            chosen = Some(p.index.min(list.len() - 1));
+        }
+    });
+    p.index = p.index.min(list.len().saturating_sub(1));
+    let screen = ctx.content_rect();
+    let compact = screen.width() <= super::views::COMPACT_BREAKPOINT;
+    let width = if compact {
+        screen.width()
+    } else {
+        560.0_f32.min(screen.width() - 32.0)
+    };
+    let row_h = if compact { 44.0 } else { 32.0 };
+    let corners = if compact {
+        egui::CornerRadius {
+            nw: 16,
+            ne: 16,
+            sw: 0,
+            se: 0,
+        }
+    } else {
+        egui::CornerRadius::same(16)
+    };
+    let (anchor, offset) = if compact {
+        (Align2::CENTER_BOTTOM, Vec2::ZERO)
+    } else {
+        (Align2::CENTER_TOP, vec2(0.0, screen.height() * 0.14))
+    };
+    let area = egui::Modal::default_area(Id::unique("palette"))
+        .anchor(anchor, offset)
+        .fade_in(false);
+    let response = egui::Modal::new(Id::unique("palette"))
+        .area(area)
+        .backdrop_color(t.scrim)
+        .frame(egui::Frame::NONE)
+        .show(ctx, |ui| {
+            let background = ui.painter().add(egui::Shape::Noop);
+            let rect = ui
+                .scope(|ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing = Vec2::ZERO;
+                    // Query row
+                    let (q, _) = ui.allocate_exact_size(vec2(width, 46.0), Sense::hover());
+                    icons::paint(
+                        ui.painter(),
+                        Rect::from_min_size(pos2(q.left() + 16.0, q.center().y - 8.0), Vec2::splat(16.0)),
+                        Icon::Search,
+                        t.text3,
+                    );
+                    let kw = widgets::kbd_width(ui, "Esc");
+                    widgets::paint_kbd(ui.painter(), t, pos2(q.right() - 16.0 - kw, q.center().y), "Esc", false);
+                    let input =
+                        Rect::from_min_max(pos2(q.left() + 42.0, q.top()), pos2(q.right() - 24.0 - kw, q.bottom()));
+                    let mut c = ui.new_child(
+                        UiBuilder::new()
+                            .max_rect(input)
+                            .layout(egui::Layout::left_to_right(Align::Center)),
+                    );
+                    let hint = if p.scope == Scope::Branches {
+                        "Switch to a branch"
+                    } else {
+                        "Search commits, branches, actions"
+                    };
+                    let edit = c.add_sized(
+                        input.size(),
+                        egui::TextEdit::singleline(&mut p.query)
+                            .id(Id::unique("palette-query"))
+                            .frame(egui::Frame::NONE)
+                            .font(theme::sans(13.0))
+                            .text_color(t.text1)
+                            .align(Align2::LEFT_CENTER)
+                            .margin(egui::Margin::ZERO)
+                            .hint_text(egui::RichText::new(hint).font(theme::sans(13.0)).color(t.text3))
+                            .desired_width(input.width()),
+                    );
+                    if std::mem::take(&mut p.focus) {
+                        edit.request_focus();
+                    }
+                    if edit.changed() {
+                        p.index = 0;
+                    }
+                    // Results
+                    if list.is_empty() {
+                        let (r, _) = ui.allocate_exact_size(vec2(width, 72.0), Sense::hover());
+                        let message = widgets::elided(
+                            ui.painter(),
+                            &format!("No matches for “{}”", p.query.trim()),
+                            theme::sans(12.0),
+                            t.text3,
+                            width - 24.0,
+                        );
+                        ui.painter().galley(r.center() - message.size() / 2.0, message, t.text3);
+                        return;
+                    }
+                    let rows: f32 = {
+                        let mut h = 0.0;
+                        let mut g = "";
+                        for item in &list {
+                            if item.group != g {
+                                g = item.group;
+                                h += 27.0;
+                            }
+                            h += row_h;
+                        }
+                        h
+                    };
+                    let max_h = 380.0_f32.min(screen.height() * 0.5) - 8.0;
+                    egui::ScrollArea::vertical()
+                        .max_height(max_h.min(rows))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            let inner_w = width - 16.0;
+                            let mut group = "";
+                            for (k, item) in list.iter().enumerate() {
+                                if item.group != group {
+                                    group = item.group;
+                                    let (r, _) = ui.allocate_exact_size(vec2(width, 27.0), Sense::hover());
+                                    ui.painter().text(
+                                        pos2(r.left() + 18.0, r.bottom() - 6.0),
+                                        Align2::LEFT_BOTTOM,
+                                        group,
+                                        theme::medium(10.5),
+                                        t.text3,
+                                    );
+                                }
+                                let (row, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
+                                let r = Rect::from_min_size(pos2(row.left() + 8.0, row.top()), vec2(inner_w, row_h));
+                                let response = ui.interact(r, Id::unique(("palette-item", k)), Sense::click());
+                                if response.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
+                                    p.index = k;
+                                }
+                                let selected = k == p.index;
+                                if selected {
+                                    ui.painter().rect_filled(r, 8, t.accent_tint);
+                                    if moved {
+                                        ui.scroll_to_rect(r, None);
+                                    }
+                                }
+                                icons::paint(
+                                    ui.painter(),
+                                    Rect::from_min_size(pos2(r.left() + 10.0, r.center().y - 7.0), Vec2::splat(14.0)),
+                                    item.icon,
+                                    if selected { t.accent_text } else { t.text2 },
+                                );
+                                let mut right = r.right() - 10.0;
+                                if let Some((hint, mono)) = &item.hint {
+                                    if *mono || hint.len() > 12 {
+                                        let g = widgets::elided(
+                                            ui.painter(),
+                                            hint,
+                                            if *mono { theme::mono(11.0) } else { theme::sans(11.0) },
+                                            t.text3,
+                                            220.0,
+                                        );
+                                        right -= g.size().x;
+                                        ui.painter()
+                                            .galley(pos2(right, r.center().y - g.size().y / 2.0), g, t.text3);
+                                    } else {
+                                        let w = widgets::kbd_width(ui, hint);
+                                        right -= w;
+                                        widgets::paint_kbd(ui.painter(), t, pos2(right, r.center().y), hint, false);
+                                    }
+                                    right -= 10.0;
+                                }
+                                let g = widgets::elided(
+                                    ui.painter(),
+                                    &item.label,
+                                    theme::sans(12.0),
+                                    t.text1,
+                                    right - r.left() - 34.0,
+                                );
+                                ui.painter()
+                                    .galley(pos2(r.left() + 34.0, r.center().y - g.size().y / 2.0), g, t.text1);
+                                if response.clicked() {
+                                    chosen = Some(k);
+                                }
+                            }
+                        });
+                    ui.add_space(8.0);
+                })
+                .response
+                .rect;
+            let [near, far] = t.shadows(3);
+            ui.painter().set(
+                background,
+                egui::Shape::Vec(vec![
+                    near.as_shape(rect, corners).into(),
+                    far.as_shape(rect, corners).into(),
+                    egui::Shape::rect_filled(rect, corners, t.surface2),
+                ]),
+            );
+            t.surface_highlight(ui.painter(), rect, corners, 3);
+        });
+    if response.should_close() {
+        close = true;
+    }
+    // Keep the selected row visible when moving with the keyboard.
+    if let Some(k) = chosen {
+        let intent = list.into_iter().nth(k).map(|i| i.intent);
+        if let Some(intent) = intent {
+            if let Intent::Select(_) = intent {
+                app.intents.push(Intent::SetView(View::History));
+            }
+            app.intents.push(intent);
+        }
+        return;
+    }
+    if !close {
+        app.overlay = Overlay::Palette(p);
+    }
+}
+
+// ── Dialogs ──────────────────────────────────────────────────────────
+
+fn clone_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: CloneForm) {
+    let mut result = None;
+    let mut browse = false;
+    let closed = dialog(ctx, t, "clone", "Clone repository", 460.0, |ui| {
+        let w = ui.available_width();
+        label(ui, t, "Repository URL");
+        let before = f.url.clone();
+        let r = widgets::field(
+            ui,
+            t,
+            Id::unique("clone-url"),
+            &mut f.url,
+            "https://github.com/owner/repo.git",
+            None,
+            w,
+            30.0,
+            false,
+        );
+        if std::mem::take(&mut f.focus) {
+            r.request_focus();
+        }
+        if f.url != before && !f.name_edited {
+            f.name = f
+                .url
+                .trim_end_matches('/')
+                .rsplit(['/', ':'])
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(".git")
+                .to_owned();
+        }
+        label(ui, t, "Parent folder");
+        ui.horizontal(|ui| {
+            widgets::field(
+                ui,
+                t,
+                Id::unique("clone-parent"),
+                &mut f.parent,
+                "",
+                Some(Icon::Folder),
+                w - 88.0,
+                30.0,
+                false,
+            );
+            if Button::new("Browse…").show(ui, t).clicked() {
+                browse = true;
+            }
+        });
+        label(ui, t, "Folder name");
+        let before = f.name.clone();
+        widgets::field(
+            ui,
+            t,
+            Id::unique("clone-name"),
+            &mut f.name,
+            "repo",
+            None,
+            w,
+            30.0,
+            false,
+        );
+        if f.name != before {
+            f.name_edited = true;
+        }
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(
+                "Submodules are not cloned. The new repository opens in inspection mode until you trust it.",
+            )
+            .font(theme::sans(11.0))
+            .color(t.text3),
+        );
+        let ready =
+            !f.url.trim().is_empty() && !f.parent.trim().is_empty() && !f.name.trim().is_empty() && app.busy.is_none();
+        result = buttons(ui, t, "Cancel", "Clone", ready, false);
+    });
+    if browse
+        && let Some(folder) = rfd::FileDialog::new()
+            .set_title("Choose the parent folder")
+            .pick_folder()
+    {
+        f.parent = folder.to_string_lossy().into_owned();
+    }
+    match result {
+        Some(true) => {
+            let destination = std::path::Path::new(f.parent.trim()).join(f.name.trim());
+            app.clone_repo(f.url.trim().to_owned(), destination.to_string_lossy().into_owned());
+        }
+        Some(false) => {}
+        None if closed => {}
+        None => app.overlay = Overlay::Clone(f),
+    }
+}
+
+fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Preferences>) {
+    let mut result = None;
+    let closed = dialog(ctx, t, "settings", "Preferences", 480.0, |ui| {
+        let w = ui.available_width();
+        let row = |ui: &mut Ui, text: &str, add: &mut dyn FnMut(&mut Ui)| {
+            ui.allocate_ui_with_layout(vec2(w, 30.0), egui::Layout::left_to_right(Align::Center), |ui| {
+                ui.label(egui::RichText::new(text).color(t.text1));
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| add(ui));
+            });
+        };
+        let theme_index = ["system", "light", "dark"]
+            .iter()
+            .position(|v| *v == p.theme)
+            .unwrap_or(0);
+        row(ui, "Theme", &mut |ui| {
+            if let Some(i) = widgets::segmented(
+                ui,
+                t,
+                Id::unique("pref-theme"),
+                &["System", "Light", "Dark"],
+                theme_index,
+            ) {
+                p.theme = ["system", "light", "dark"][i].into();
+            }
+        });
+        let density = usize::from(p.density == "comfortable");
+        row(ui, "Density", &mut |ui| {
+            if let Some(i) = widgets::segmented(ui, t, Id::unique("pref-density"), &["Compact", "Comfortable"], density)
+            {
+                p.density = ["compact", "comfortable"][i].into();
+            }
+        });
+        let layout = usize::from(p.diff_layout == "split");
+        row(ui, "Diff layout", &mut |ui| {
+            if let Some(i) = widgets::segmented(ui, t, Id::unique("pref-layout"), &["Unified", "Split"], layout) {
+                p.diff_layout = ["unified", "split"][i].into();
+            }
+        });
+        row(ui, "Interface size", &mut |ui| {
+            widgets::slider(ui, t, Id::unique("pref-size"), &mut p.font_size, 10, 20, 160.0);
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new(format!("{} px", p.font_size)).color(t.text2));
+        });
+        ui.add_space(8.0);
+        label(ui, t, "Git executable");
+        widgets::field(
+            ui,
+            t,
+            Id::unique("pref-git"),
+            &mut p.git_path,
+            "git",
+            None,
+            w,
+            30.0,
+            false,
+        );
+        label(
+            ui,
+            t,
+            "Shell executable (blank: Git Bash / PowerShell on Windows, $SHELL elsewhere)",
+        );
+        widgets::field(ui, t, Id::unique("pref-shell"), &mut p.shell, "", None, w, 30.0, false);
+        label(ui, t, "Editor executable");
+        widgets::field(
+            ui,
+            t,
+            Id::unique("pref-editor"),
+            &mut p.editor,
+            "e.g. code",
+            None,
+            w,
+            30.0,
+            false,
+        );
+        if !p.hidden_warnings.is_empty() {
+            ui.add_space(8.0);
+            if Button::new(&format!(
+                "Show {} hidden notice{} again",
+                p.hidden_warnings.len(),
+                if p.hidden_warnings.len() == 1 { "" } else { "s" }
+            ))
+            .small()
+            .show(ui, t)
+            .clicked()
+            {
+                p.hidden_warnings.clear();
+            }
+        }
+        result = buttons(ui, t, "Cancel", "Save", !p.git_path.trim().is_empty(), false);
+    });
+    match result {
+        Some(true) => {
+            let reload = p.git_path != app.prefs.git_path;
+            if app.save_preferences(*p) {
+                app.sync_theme(ctx);
+                if reload {
+                    app.runner.request(
+                        super::Tag::Bootstrap,
+                        crate::model::Request::Bootstrap,
+                        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                        |v| Ok(super::Payload::Bootstrap(Box::new(super::backend::decode(v)?))),
+                    );
+                }
+            }
+        }
+        Some(false) => {}
+        None if closed => {}
+        None => app.overlay = Overlay::Settings(p),
+    }
+}
+
+fn branch_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: BranchForm) {
+    let mut result = None;
+    let title = match f.action {
+        "create" => "Create branch",
+        "rename" => "Rename branch",
+        "delete" => "Delete branch",
+        "track" => "Check out remote branch",
+        _ => "Branch",
+    };
+    let closed = dialog(ctx, t, "branch", title, 420.0, |ui| {
+        let w = ui.available_width();
+        match f.action {
+            "create" => {
+                label(ui, t, "Branch name");
+                let r = widgets::field(
+                    ui,
+                    t,
+                    Id::unique("branch-name"),
+                    &mut f.name,
+                    "feature/my-change",
+                    None,
+                    w,
+                    30.0,
+                    false,
+                );
+                if std::mem::take(&mut f.focus) {
+                    r.request_focus();
+                }
+                let from = if f.target.is_empty() {
+                    "the current commit".to_owned()
+                } else {
+                    format!("commit {}", &f.target[..7.min(f.target.len())])
+                };
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(format!("Starts at {from} and switches to it."))
+                        .font(theme::sans(11.0))
+                        .color(t.text3),
+                );
+                result = buttons(ui, t, "Cancel", "Create", !f.name.trim().is_empty(), false);
+            }
+            "rename" => {
+                label(ui, t, &format!("New name for {}", f.name));
+                let r = widgets::field(
+                    ui,
+                    t,
+                    Id::unique("branch-target"),
+                    &mut f.target,
+                    "",
+                    None,
+                    w,
+                    30.0,
+                    false,
+                );
+                if std::mem::take(&mut f.focus) {
+                    r.request_focus();
+                }
+                result = buttons(
+                    ui,
+                    t,
+                    "Cancel",
+                    "Rename",
+                    !f.target.trim().is_empty() && f.target != f.name,
+                    false,
+                );
+            }
+            "delete" => {
+                ui.label(egui::RichText::new(format!("Delete the local branch {}? Only fully merged branches can be deleted; the remote is not changed.", f.name)).color(t.text2));
+                ui.add_space(6.0);
+                ui.checkbox(&mut f.confirmed, "I understand");
+                result = buttons(ui, t, "Cancel", "Delete", f.confirmed, true);
+            }
+            _ => {
+                ui.label(egui::RichText::new(format!("Create a local branch that tracks {}.", f.name)).color(t.text2));
+                label(ui, t, "Local branch name");
+                let r = widgets::field(
+                    ui,
+                    t,
+                    Id::unique("branch-target"),
+                    &mut f.target,
+                    "",
+                    None,
+                    w,
+                    30.0,
+                    false,
+                );
+                if std::mem::take(&mut f.focus) {
+                    r.request_focus();
+                }
+                result = buttons(ui, t, "Cancel", "Check out", !f.target.trim().is_empty(), false);
+            }
+        }
+        if ui.input(|i| i.key_pressed(Key::Enter)) && result.is_none() && f.action != "delete" {
+            result = Some(true);
+        }
+    });
+    match result {
+        Some(true) => {
+            let (name, target) = (f.name.trim().to_owned(), f.target.trim().to_owned());
+            app.branch(f.action, name, target);
+        }
+        Some(false) => {}
+        None if closed => {}
+        None => app.overlay = Overlay::Branch(f),
+    }
+}
+
+fn publish_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut remote: String) {
+    let Some(tab) = app.tab() else {
+        return;
+    };
+    let remotes = tab.remotes.clone();
+    let branch = tab.status.branch.clone();
+    let mut result = None;
+    let closed = dialog(ctx, t, "publish", "Publish branch", 420.0, |ui| {
+        ui.label(
+            egui::RichText::new(format!(
+                "{branch} has no upstream yet. Push it and track the remote branch."
+            ))
+            .color(t.text2),
+        );
+        label(ui, t, "Remote");
+        let index = remotes.iter().position(|r| *r == remote).unwrap_or(0);
+        if remotes.len() <= 4 {
+            let names: Vec<&str> = remotes.iter().map(String::as_str).collect();
+            if let Some(i) = widgets::segmented(ui, t, Id::unique("publish-remote"), &names, index) {
+                remote = remotes[i].clone();
+            }
+        } else {
+            egui::ComboBox::from_id_salt("publish-remote")
+                .selected_text(&remote)
+                .show_ui(ui, |ui| {
+                    for r in &remotes {
+                        ui.selectable_value(&mut remote, r.clone(), r);
+                    }
+                });
+        }
+        result = buttons(ui, t, "Cancel", "Publish", !remote.is_empty(), false);
+    });
+    match result {
+        Some(true) => app.publish(remote),
+        Some(false) => {}
+        None if closed => {}
+        None => app.overlay = Overlay::Publish(remote),
+    }
+}
+
+fn identity_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: IdentityForm) {
+    let mut result = None;
+    let closed = dialog(ctx, t, "identity", "Set your commit identity", 420.0, |ui| {
+        let w = ui.available_width();
+        ui.label(
+            egui::RichText::new(
+                "Git needs a name and email for commits. They are saved to this repository's local config.",
+            )
+            .color(t.text2),
+        );
+        label(ui, t, "Name");
+        widgets::field(
+            ui,
+            t,
+            Id::unique("identity-name"),
+            &mut f.name,
+            "Ada Lovelace",
+            None,
+            w,
+            30.0,
+            false,
+        );
+        label(ui, t, "Email");
+        widgets::field(
+            ui,
+            t,
+            Id::unique("identity-email"),
+            &mut f.email,
+            "ada@example.com",
+            None,
+            w,
+            30.0,
+            false,
+        );
+        result = buttons(
+            ui,
+            t,
+            "Cancel",
+            "Save",
+            !f.name.trim().is_empty() && f.email.contains('@'),
+            false,
+        );
+    });
+    match result {
+        Some(true) => {
+            if !app.set_identity(f.name.trim().to_owned(), f.email.trim().to_owned()) {
+                app.overlay = Overlay::Identity(f);
+            }
+        }
+        Some(false) => {}
+        None if closed => {}
+        None => app.overlay = Overlay::Identity(f),
+    }
+}
+
+fn error_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, error: AppError) {
+    let title = match error.code.as_str() {
+        "diverged" => "Branches have diverged",
+        "locked" => "Repository is busy",
+        "trust" => "Trust required",
+        "stalePatch" => "The file changed",
+        "gitUnavailable" => "Git is not available",
+        _ => "Could not complete the action",
+    };
+    let mut dismiss = false;
+    let mut extra = None;
+    let closed = dialog(ctx, t, "error", title, 460.0, |ui| {
+        ui.horizontal_top(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+            icons::paint(ui.painter(), r, Icon::Alert, t.danger);
+            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(error.message.trim()).color(t.text2))
+                        .selectable(true)
+                        .wrap(),
+                );
+            });
+        });
+        let action = match error.code.as_str() {
+            "identity" => Some("Set identity…"),
+            "gitUnavailable" => Some("Preferences…"),
+            "trust" => Some("Trust repository"),
+            _ => None,
+        };
+        ui.add_space(12.0);
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), 30.0),
+            egui::Layout::right_to_left(Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if Button::new("Dismiss").primary(true).show(ui, t).clicked() {
+                    dismiss = true;
+                }
+                if let Some(action) = action
+                    && Button::new(action).show(ui, t).clicked()
+                {
+                    extra = Some(error.code.clone());
+                }
+                if Button::new("Copy").show(ui, t).clicked() {
+                    ui.ctx().copy_text(error.message.clone());
+                }
+            },
+        );
+    });
+    if closed || dismiss || extra.is_some() {
+        app.error = None;
+    }
+    match extra.as_deref() {
+        Some("identity") => app.overlay = Overlay::identity(),
+        Some("gitUnavailable") => app.overlay = Overlay::settings(app.prefs.clone()),
+        Some("trust") => app.intents.push(Intent::Trust(true)),
+        _ => {}
+    }
+    let _ = Color32::TRANSPARENT;
+}

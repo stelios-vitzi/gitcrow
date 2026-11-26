@@ -1,0 +1,233 @@
+//! Runs workspace requests off the UI thread. Every read carries a ticket and a cancel
+//! flag: replaced reads are cancelled (terminating their Git subprocess) and stale
+//! results are discarded by ticket so a late reply never overwrites a newer selection.
+use crate::{git::Progress, model::*, workspace::Workspace};
+use eframe::egui;
+use serde::{Deserialize, de::DeserializeOwned};
+use std::sync::{
+    Arc,
+    atomic::AtomicBool,
+    mpsc::{Receiver, Sender, channel},
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bootstrap {
+    pub preferences: Preferences,
+    pub recent: Vec<String>,
+    pub git_version: Option<String>,
+    pub git_warning: Option<String>,
+    pub git_error: Option<AppError>,
+}
+
+#[derive(Deserialize)]
+pub struct RefsData {
+    pub refs: Vec<GitRef>,
+    pub remotes: Vec<String>,
+}
+
+pub struct Refreshed {
+    pub status: Status,
+    pub refs: RefsData,
+    pub history: Option<Vec<Commit>>,
+}
+
+#[derive(Deserialize)]
+pub struct Details {
+    pub message: String,
+    pub changes: Vec<ChangedFile>,
+    #[serde(skip)]
+    pub tree: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+pub struct Source {
+    pub binary: bool,
+    pub text: String,
+}
+
+pub enum Payload {
+    Bootstrap(Box<Bootstrap>),
+    Repo(Repository),
+    Refresh(Box<Refreshed>),
+    History(Vec<Commit>),
+    Details(Box<Details>),
+    Diff(Box<Diff>),
+    Source(Box<Source>),
+    Draft(Draft),
+    Unit,
+}
+
+#[derive(Clone)]
+pub enum Then {
+    Refresh,
+    Activate,
+    /// Clear the composer if it still holds the committed subject.
+    Committed {
+        repo: String,
+        subject: String,
+    },
+}
+
+#[derive(Clone)]
+pub enum Tag {
+    Bootstrap,
+    Open,
+    Refresh {
+        repo: String,
+        ticket: u64,
+    },
+    More {
+        repo: String,
+        ticket: u64,
+    },
+    Details {
+        repo: String,
+        ticket: u64,
+    },
+    File {
+        repo: String,
+        ticket: u64,
+        path: String,
+    },
+    DraftLoaded {
+        repo: String,
+    },
+    Trust {
+        repo: String,
+    },
+    Mutation {
+        label: String,
+        toast: Option<String>,
+        then: Then,
+    },
+    Quiet,
+}
+
+pub enum Msg {
+    Done {
+        tag: Tag,
+        result: Result<Payload>,
+    },
+    Progress {
+        text: String,
+    },
+    Prompt {
+        id: String,
+        text: String,
+        reply: Sender<Option<String>>,
+    },
+    Dismiss {
+        id: String,
+    },
+}
+
+pub struct Runner {
+    pub workspace: Arc<Workspace>,
+    pub tx: Sender<Msg>,
+    pub rx: Receiver<Msg>,
+    pub ctx: egui::Context,
+}
+
+pub type Job = Box<dyn FnOnce(&Workspace, Arc<AtomicBool>, Progress) -> Result<Payload> + Send>;
+
+impl Runner {
+    pub fn new(workspace: Arc<Workspace>, ctx: egui::Context) -> Self {
+        let (tx, rx) = channel();
+        Self { workspace, tx, rx, ctx }
+    }
+
+    pub fn spawn(&self, tag: Tag, cancel: Arc<AtomicBool>, report_progress: bool, job: Job) {
+        let workspace = self.workspace.clone();
+        let tx = self.tx.clone();
+        let ctx = self.ctx.clone();
+        let progress: Progress = if report_progress {
+            let (tx, ctx) = (tx.clone(), ctx.clone());
+            Arc::new(move |text: String| {
+                let _ = tx.send(Msg::Progress { text });
+                ctx.request_repaint();
+            })
+        } else {
+            Arc::new(|_| {})
+        };
+        std::thread::Builder::new()
+            .name("vijigit-job".into())
+            .stack_size(1024 * 1024)
+            .spawn(move || {
+                let result = job(&workspace, cancel, progress);
+                let _ = tx.send(Msg::Done { tag, result });
+                ctx.request_repaint();
+            })
+            .expect("spawn worker thread");
+    }
+
+    /// Dispatch a single request and decode its typed result.
+    pub fn request(
+        &self,
+        tag: Tag,
+        request: Request,
+        cancel: Arc<AtomicBool>,
+        decode: fn(serde_json::Value) -> Result<Payload>,
+    ) {
+        self.spawn(
+            tag,
+            cancel,
+            false,
+            Box::new(move |ws, cancel, progress| decode(ws.dispatch(request, cancel, progress)?)),
+        );
+    }
+}
+
+pub fn decode<T: DeserializeOwned>(value: serde_json::Value) -> Result<T> {
+    serde_json::from_value(value).map_err(|e| AppError::new("decode", e.to_string()))
+}
+
+pub fn call<T: DeserializeOwned>(ws: &Workspace, request: Request, cancel: &Arc<AtomicBool>) -> Result<T> {
+    decode(ws.dispatch(request, cancel.clone(), Arc::new(|_| {}))?)
+}
+
+/// Status and refs in parallel; history too when asked for, or when refs/HEAD moved.
+pub fn refresh(
+    ws: &Workspace,
+    repo: &str,
+    search: &str,
+    previous: &str,
+    include_history: bool,
+    cancel: &Arc<AtomicBool>,
+) -> Result<Refreshed> {
+    let history_request = || Request::History {
+        repo: repo.to_owned(),
+        skip: 0,
+        search: search.to_owned(),
+    };
+    let (status, refs, history) = std::thread::scope(|s| {
+        let status = s.spawn(|| call::<Status>(ws, Request::Status { repo: repo.into() }, cancel));
+        let refs = s.spawn(|| call::<RefsData>(ws, Request::Refs { repo: repo.into() }, cancel));
+        let history = include_history.then(|| s.spawn(|| call::<Vec<Commit>>(ws, history_request(), cancel)));
+        (
+            status.join().unwrap(),
+            refs.join().unwrap(),
+            history.map(|h| h.join().unwrap()),
+        )
+    });
+    let (status, refs) = (status?, refs?);
+    let history = match history {
+        Some(h) => Some(h?),
+        None if fingerprint(&status, &refs.refs) != previous => {
+            Some(call::<Vec<Commit>>(ws, history_request(), cancel)?)
+        }
+        None => None,
+    };
+    Ok(Refreshed { status, refs, history })
+}
+
+pub fn fingerprint(status: &Status, refs: &[GitRef]) -> String {
+    let mut s = status.head.clone();
+    for r in refs {
+        s.push('\n');
+        s.push_str(&r.full_name);
+        s.push(' ');
+        s.push_str(&r.oid);
+    }
+    s
+}

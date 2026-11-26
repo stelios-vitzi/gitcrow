@@ -1,0 +1,376 @@
+//! Design tokens from docs/mockups/vijigit-sleek.html, expressed in OKLCH exactly as the
+//! mockup does and converted to sRGB once when the theme is built.
+use eframe::egui::{
+    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Painter, Rect, Shadow, Stroke,
+    StrokeKind, Vec2, epaint::RectShape,
+};
+use std::sync::Arc;
+
+/// Neutral and accent hue (the mockup's `--H`).
+const H: f32 = 262.0;
+
+pub fn oklch(l: f32, c: f32, h: f32, alpha: f32) -> Color32 {
+    let (sin, cos) = h.to_radians().sin_cos();
+    let (a, b) = (c * cos, c * sin);
+    let l_ = l + 0.396_337_78 * a + 0.215_803_76 * b;
+    let m_ = l - 0.105_561_346 * a - 0.063_854_17 * b;
+    let s_ = l - 0.089_484_18 * a - 1.291_485_5 * b;
+    let (l3, m3, s3) = (l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_);
+    let r = 4.076_741_7 * l3 - 3.307_711_6 * m3 + 0.230_969_94 * s3;
+    let g = -1.268_438 * l3 + 2.609_757_4 * m3 - 0.341_319_38 * s3;
+    let bl = -0.004_196_086_3 * l3 - 0.703_418_6 * m3 + 1.707_614_7 * s3;
+    let encode = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        let v = if x <= 0.003_130_8 {
+            12.92 * x
+        } else {
+            1.055 * x.powf(1.0 / 2.4) - 0.055
+        };
+        (v * 255.0).round() as u8
+    };
+    Color32::from_rgba_unmultiplied(
+        encode(r),
+        encode(g),
+        encode(bl),
+        (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+    )
+}
+/// Neutral tinted with the shared hue.
+fn n(l: f32, c: f32, a: f32) -> Color32 {
+    oklch(l, c, H, a)
+}
+
+pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(r, g, b, (a as f32 * alpha).round() as u8)
+}
+
+#[derive(Clone)]
+pub struct Theme {
+    pub dark: bool,
+    pub canvas: Color32,
+    pub canvas_glow: Color32,
+    pub surface1: Color32,
+    pub surface2: Color32,
+    pub sunken: Color32,
+    pub hover: Color32,
+    pub press: Color32,
+    pub hairline: Color32,
+    pub text1: Color32,
+    pub text2: Color32,
+    pub text3: Color32,
+    pub accent: Color32,
+    pub accent_hover: Color32,
+    pub accent_text: Color32,
+    pub on_accent: Color32,
+    pub accent_tint: Color32,
+    pub accent_glow: Color32,
+    pub focus_ring: Color32,
+    pub add: Color32,
+    pub del: Color32,
+    pub modified: Color32,
+    pub renamed: Color32,
+    pub add_bg: Color32,
+    pub del_bg: Color32,
+    pub add_mark: Color32,
+    pub del_mark: Color32,
+    pub lanes: [Color32; 6],
+    pub syn_kw: Color32,
+    pub syn_str: Color32,
+    pub syn_num: Color32,
+    pub syn_var: Color32,
+    pub scrim: Color32,
+    pub danger: Color32,
+    shadow_color: (f32, f32),
+}
+
+impl Theme {
+    pub fn light() -> Self {
+        Self {
+            dark: false,
+            canvas: n(0.954, 0.009, 1.0),
+            canvas_glow: n(0.989, 0.009, 1.0),
+            surface1: n(0.991, 0.004, 1.0),
+            surface2: n(0.997, 0.002, 1.0),
+            sunken: n(0.956, 0.008, 1.0),
+            hover: n(0.50, 0.02, 0.06),
+            press: n(0.50, 0.02, 0.10),
+            hairline: n(0.50, 0.01, 0.09),
+            text1: n(0.22, 0.014, 1.0),
+            text2: n(0.42, 0.014, 1.0),
+            text3: n(0.53, 0.012, 1.0),
+            accent: n(0.55, 0.19, 1.0),
+            accent_hover: n(0.58, 0.19, 1.0),
+            accent_text: n(0.48, 0.19, 1.0),
+            on_accent: n(0.99, 0.004, 1.0),
+            accent_tint: n(0.55, 0.19, 0.10),
+            accent_glow: n(0.60, 0.19, 0.22),
+            focus_ring: n(0.55, 0.19, 0.55),
+            add: oklch(0.52, 0.13, 152.0, 1.0),
+            del: oklch(0.53, 0.18, 22.0, 1.0),
+            modified: oklch(0.56, 0.12, 70.0, 1.0),
+            renamed: oklch(0.52, 0.17, 305.0, 1.0),
+            add_bg: oklch(0.70, 0.14, 152.0, 0.12),
+            del_bg: oklch(0.68, 0.16, 22.0, 0.11),
+            add_mark: oklch(0.52, 0.13, 152.0, 0.22),
+            del_mark: oklch(0.53, 0.18, 22.0, 0.22),
+            lanes: [
+                n(0.55, 0.19, 1.0),
+                oklch(0.58, 0.17, 305.0, 1.0),
+                oklch(0.68, 0.14, 70.0, 1.0),
+                oklch(0.56, 0.12, 165.0, 1.0),
+                oklch(0.60, 0.16, 15.0, 1.0),
+                oklch(0.58, 0.10, 215.0, 1.0),
+            ],
+            syn_kw: oklch(0.50, 0.17, 305.0, 1.0),
+            syn_str: oklch(0.50, 0.10, 190.0, 1.0),
+            syn_num: oklch(0.55, 0.13, 55.0, 1.0),
+            syn_var: n(0.48, 0.15, 1.0),
+            scrim: n(0.30, 0.03, 0.22),
+            danger: oklch(0.58, 0.20, 25.0, 1.0),
+            shadow_color: (0.30, 0.04),
+        }
+    }
+    pub fn dark() -> Self {
+        Self {
+            dark: true,
+            canvas: n(0.255, 0.014, 1.0),
+            canvas_glow: n(0.28, 0.015, 1.0),
+            surface1: n(0.295, 0.016, 1.0),
+            surface2: n(0.34, 0.017, 1.0),
+            sunken: n(0.265, 0.014, 1.0),
+            hover: n(0.90, 0.01, 0.06),
+            press: n(0.90, 0.01, 0.10),
+            hairline: Color32::from_rgba_unmultiplied(255, 255, 255, 15),
+            text1: n(0.95, 0.006, 1.0),
+            text2: n(0.79, 0.012, 1.0),
+            text3: n(0.72, 0.012, 1.0),
+            accent: n(0.75, 0.11, 1.0),
+            accent_hover: n(0.78, 0.11, 1.0),
+            accent_text: n(0.82, 0.09, 1.0),
+            on_accent: n(0.18, 0.03, 1.0),
+            accent_tint: n(0.75, 0.11, 0.14),
+            accent_glow: n(0.75, 0.11, 0.24),
+            focus_ring: n(0.75, 0.11, 0.55),
+            add: oklch(0.78, 0.13, 152.0, 1.0),
+            del: oklch(0.75, 0.13, 22.0, 1.0),
+            modified: oklch(0.82, 0.12, 80.0, 1.0),
+            renamed: oklch(0.77, 0.12, 305.0, 1.0),
+            add_bg: oklch(0.72, 0.14, 152.0, 0.11),
+            del_bg: oklch(0.70, 0.14, 22.0, 0.11),
+            add_mark: oklch(0.78, 0.13, 152.0, 0.22),
+            del_mark: oklch(0.75, 0.13, 22.0, 0.22),
+            lanes: [
+                n(0.75, 0.11, 1.0),
+                oklch(0.72, 0.14, 305.0, 1.0),
+                oklch(0.80, 0.12, 75.0, 1.0),
+                oklch(0.76, 0.11, 165.0, 1.0),
+                oklch(0.74, 0.13, 15.0, 1.0),
+                oklch(0.76, 0.09, 215.0, 1.0),
+            ],
+            syn_kw: oklch(0.78, 0.12, 305.0, 1.0),
+            syn_str: oklch(0.80, 0.09, 190.0, 1.0),
+            syn_num: oklch(0.82, 0.10, 60.0, 1.0),
+            syn_var: n(0.80, 0.10, 1.0),
+            scrim: n(0.18, 0.02, 0.40),
+            danger: oklch(0.58, 0.20, 25.0, 1.0),
+            shadow_color: (0.15, 0.015),
+        }
+    }
+    pub fn lane(&self, i: usize) -> Color32 {
+        self.lanes[i % self.lanes.len()]
+    }
+    fn shadow(&self, y: i8, blur: u8, alpha: f32) -> Shadow {
+        Shadow {
+            offset: [0, y],
+            blur,
+            spread: 0,
+            color: oklch(self.shadow_color.0, self.shadow_color.1, H, alpha),
+        }
+    }
+    /// Two-layer tinted elevation, as `--shadow-1/2/3` in the mockup.
+    pub fn shadows(&self, level: u8) -> [Shadow; 2] {
+        match (level, self.dark) {
+            (1, false) => [self.shadow(1, 2, 0.07), self.shadow(4, 14, 0.06)],
+            (1, true) => [self.shadow(1, 2, 0.30), self.shadow(6, 16, 0.22)],
+            (2, false) => [self.shadow(2, 6, 0.08), self.shadow(12, 32, 0.12)],
+            (2, true) => [self.shadow(2, 6, 0.36), self.shadow(14, 36, 0.30)],
+            (_, false) => [self.shadow(6, 12, 0.08), self.shadow(28, 72, 0.22)],
+            (_, true) => [self.shadow(6, 14, 0.42), self.shadow(32, 80, 0.43)],
+        }
+    }
+    /// Paint an elevated surface: shadows, fill and (dark mode) the top-edge highlight.
+    pub fn surface(&self, painter: &Painter, rect: Rect, radius: u8, level: u8, fill: Color32) {
+        let cr = CornerRadius::same(radius);
+        for shadow in self.shadows(level) {
+            painter.add(shadow.as_shape(rect, cr));
+        }
+        painter.add(RectShape::filled(rect, cr, fill));
+        self.surface_highlight(painter, rect, cr, level);
+    }
+
+    pub fn surface_highlight(&self, painter: &Painter, rect: Rect, corners: CornerRadius, level: u8) {
+        if self.dark {
+            let alpha = match level {
+                1 => 0.055,
+                2 => 0.07,
+                _ => 0.08,
+            };
+            // Inset top highlight: a 1px lighter edge clipped to the top of the rounded rect.
+            let top_radius = corners.nw.max(corners.ne).max(1) as f32;
+            let clip = Rect::from_min_size(rect.min, Vec2::new(rect.width(), top_radius));
+            painter.with_clip_rect(clip.intersect(painter.clip_rect())).rect_stroke(
+                rect,
+                corners,
+                Stroke::new(1.0_f32, Color32::from_white_alpha((255.0 * alpha) as u8)),
+                StrokeKind::Inside,
+            );
+        }
+    }
+
+    pub fn focus_outline(&self, painter: &Painter, rect: Rect, radius: u8) {
+        painter.rect_stroke(rect, radius, Stroke::new(2.0, self.focus_ring), StrokeKind::Outside);
+    }
+}
+
+pub const SANS: &str = "geist";
+pub const MEDIUM: &str = "geist-medium";
+pub const SEMIBOLD: &str = "geist-semibold";
+pub const MONO: &str = "geist-mono";
+const MONO_MEDIUM: &str = "geist-mono-medium";
+
+pub fn sans(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Proportional)
+}
+pub fn medium(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(MEDIUM.into()))
+}
+pub fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
+}
+pub fn mono(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
+pub fn mono_medium(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(MONO_MEDIUM.into()))
+}
+
+/// Geist (OFL) is bundled; a few OS fonts are added only as glyph fallbacks for
+/// symbols and non-Latin scripts the bundled faces do not cover.
+pub fn fonts() -> FontDefinitions {
+    let mut defs = FontDefinitions::empty();
+    let mut add = |name: &str, bytes: &'static [u8]| {
+        defs.font_data
+            .insert(name.into(), Arc::new(FontData::from_static(bytes)));
+    };
+    add(SANS, include_bytes!("../../assets/fonts/Geist-Regular.ttf"));
+    add(MEDIUM, include_bytes!("../../assets/fonts/Geist-Medium.ttf"));
+    add(SEMIBOLD, include_bytes!("../../assets/fonts/Geist-SemiBold.ttf"));
+    add(MONO, include_bytes!("../../assets/fonts/GeistMono-Regular.ttf"));
+    add(MONO_MEDIUM, include_bytes!("../../assets/fonts/GeistMono-Medium.ttf"));
+    let mut fallbacks = Vec::new();
+    for path in system_fallbacks() {
+        if let Ok(bytes) = std::fs::read(path) {
+            let name = format!("system-{}", fallbacks.len());
+            defs.font_data
+                .insert(name.clone(), Arc::new(FontData::from_owned(bytes)));
+            fallbacks.push(name);
+        }
+    }
+    let family = |primary: &str| {
+        let mut list = vec![primary.to_owned()];
+        list.extend(fallbacks.iter().cloned());
+        list
+    };
+    defs.families.insert(FontFamily::Proportional, family(SANS));
+    defs.families.insert(FontFamily::Monospace, family(MONO));
+    defs.families
+        .insert(FontFamily::Name(MONO_MEDIUM.into()), family(MONO_MEDIUM));
+    defs.families.insert(FontFamily::Name(MEDIUM.into()), family(MEDIUM));
+    defs.families
+        .insert(FontFamily::Name(SEMIBOLD.into()), family(SEMIBOLD));
+    defs
+}
+
+fn system_fallbacks() -> Vec<&'static str> {
+    if cfg!(windows) {
+        vec!["C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\seguisym.ttf"]
+    } else if cfg!(target_os = "macos") {
+        vec!["/System/Library/Fonts/Apple Symbols.ttf"]
+    } else {
+        vec![
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+        ]
+    }
+}
+
+/// egui's own widgets (text edits, scrollbars, tooltips) follow the tokens too.
+pub fn apply(ctx: &egui::Context, t: &Theme) {
+    let mut visuals = if t.dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    visuals.panel_fill = t.canvas;
+    visuals.window_fill = t.surface2;
+    visuals.extreme_bg_color = t.sunken;
+    visuals.faint_bg_color = t.sunken;
+    visuals.code_bg_color = t.sunken;
+    visuals.window_stroke = Stroke::NONE;
+    visuals.window_corner_radius = CornerRadius::same(12);
+    visuals.menu_corner_radius = CornerRadius::same(10);
+    visuals.window_shadow = t.shadows(2)[1];
+    visuals.popup_shadow = t.shadows(2)[1];
+    visuals.selection.bg_fill = t.accent_tint;
+    visuals.selection.stroke = Stroke::new(1.0_f32, t.accent_text);
+    visuals.hyperlink_color = t.accent_text;
+    visuals.text_cursor.stroke = Stroke::new(1.5_f32, t.accent);
+    visuals.weak_text_color = Some(t.text3);
+    visuals.override_text_color = None;
+    for (w, fill) in [
+        (&mut visuals.widgets.noninteractive, Color32::TRANSPARENT),
+        (&mut visuals.widgets.inactive, Color32::TRANSPARENT),
+        (&mut visuals.widgets.hovered, t.hover),
+        (&mut visuals.widgets.active, t.press),
+        (&mut visuals.widgets.open, t.press),
+    ] {
+        w.bg_fill = fill;
+        w.weak_bg_fill = fill;
+        w.bg_stroke = Stroke::NONE;
+        w.fg_stroke = Stroke::new(1.0_f32, t.text1);
+        w.corner_radius = CornerRadius::same(6);
+        w.expansion = 0.0;
+    }
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, t.text1);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, t.hairline);
+    ctx.set_visuals(visuals);
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = egui::vec2(6.0, 4.0);
+        style.spacing.button_padding = egui::vec2(10.0, 5.0);
+        style.spacing.interact_size.y = 28.0;
+        style.spacing.scroll = egui::style::ScrollStyle {
+            bar_width: 8.0,
+            floating_width: 4.0,
+            floating_allocated_width: 0.0,
+            bar_inner_margin: 2.0,
+            bar_outer_margin: 2.0,
+            fade: egui::style::ScrollFadeStyle {
+                strength: 0.0,
+                size: 0.0,
+            },
+            ..egui::style::ScrollStyle::floating()
+        };
+        style.interaction.selectable_labels = false;
+        style.text_styles = [
+            (egui::TextStyle::Small, sans(11.0)),
+            (egui::TextStyle::Body, sans(12.0)),
+            (egui::TextStyle::Button, medium(12.0)),
+            (egui::TextStyle::Heading, semibold(16.0)),
+            (egui::TextStyle::Monospace, mono(11.0)),
+        ]
+        .into();
+        style.animation_time = 0.14;
+    });
+}

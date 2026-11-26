@@ -1,0 +1,10 @@
+# Documented exceptions for `cargo audit --deny warnings`; see docs/security.md.
+# Each entry is an "unmaintained" notice (not a vulnerability) reached only through
+# eframe -> accesskit_unix (the Linux AT-SPI screen-reader bridge). Remove these as
+# soon as AccessKit moves to zbus 6.
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0370", # zvariant 5
+  "RUSTSEC-2026-0371", # zbus_names 4
+  "RUSTSEC-2026-0372", # zvariant_derive 5
+]

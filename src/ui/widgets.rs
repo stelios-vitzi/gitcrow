@@ -1,0 +1,633 @@
+//! Controls with the mockup's metrics: 28px buttons, 6px radius, tonal hover/press,
+//! sunken fields with a focus ring, segmented controls, chips and key caps.
+use super::{
+    icons::{self, Icon},
+    theme::{self, Theme, with_alpha},
+};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Painter, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Ghost,
+    Primary,
+    /// Ghost styling but with primary-text colour, used for the branch picker.
+    Strong,
+}
+
+pub struct Button<'a> {
+    icon: Option<Icon>,
+    label: Option<&'a str>,
+    count: Option<String>,
+    kbd: Option<&'a str>,
+    kind: Kind,
+    small: bool,
+    enabled: bool,
+    width: Option<f32>,
+    height: Option<f32>,
+    trailing: Option<Icon>,
+    max_label_width: Option<f32>,
+}
+impl<'a> Button<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self {
+            icon: None,
+            label: Some(label),
+            count: None,
+            kbd: None,
+            kind: Kind::Ghost,
+            small: false,
+            enabled: true,
+            width: None,
+            height: None,
+            trailing: None,
+            max_label_width: None,
+        }
+    }
+    pub fn icon(icon: Icon) -> Self {
+        Self {
+            icon: Some(icon),
+            label: None,
+            ..Self::new("")
+        }
+    }
+    pub fn with_icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+    pub fn count(mut self, count: impl ToString) -> Self {
+        self.count = Some(count.to_string());
+        self
+    }
+    pub fn kbd(mut self, kbd: &'a str) -> Self {
+        self.kbd = Some(kbd);
+        self
+    }
+    pub fn primary(mut self, primary: bool) -> Self {
+        if primary {
+            self.kind = Kind::Primary;
+        }
+        self
+    }
+    pub fn strong(mut self) -> Self {
+        self.kind = Kind::Strong;
+        self
+    }
+    pub fn small(mut self) -> Self {
+        self.small = true;
+        self
+    }
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+    pub fn trailing(mut self, icon: Icon) -> Self {
+        self.trailing = Some(icon);
+        self
+    }
+
+    pub fn max_label_width(mut self, width: f32) -> Self {
+        self.max_label_width = Some(width);
+        self
+    }
+
+    fn metrics(&self) -> (f32, f32, f32, f32, FontId) {
+        // height, horizontal padding, gap, icon size, font
+        if self.small {
+            (22.0, 8.0, 4.0, 12.0, theme::medium(11.0))
+        } else {
+            (28.0, 10.0, 6.0, 14.0, theme::medium(12.0))
+        }
+    }
+
+    pub fn measure(&self, ui: &Ui) -> Vec2 {
+        let (h, pad, gap, icon, font) = self.metrics();
+        let h = self.height.unwrap_or(h);
+        if self.label.is_none() && self.count.is_none() {
+            return vec2(self.width.unwrap_or(h), h);
+        }
+        let mut w = pad * 2.0;
+        let mut items = 0;
+        if self.icon.is_some() {
+            w += icon;
+            items += 1;
+        }
+        let text_w = |s: &str, f: FontId| ui.painter().layout_no_wrap(s.to_owned(), f, Color32::WHITE).size().x;
+        if let Some(label) = self.label {
+            w += text_w(label, font.clone()).min(self.max_label_width.unwrap_or(f32::INFINITY));
+            items += 1;
+        }
+        if let Some(count) = &self.count {
+            w += text_w(count, font.clone());
+            items += 1;
+        }
+        if let Some(kbd) = self.kbd {
+            w += kbd_width(ui, kbd);
+            items += 1;
+        }
+        if self.trailing.is_some() {
+            w += 12.0;
+            items += 1;
+        }
+        w += gap * (items.max(1) - 1) as f32;
+        vec2(self.width.unwrap_or(w), h)
+    }
+
+    pub fn show(self, ui: &mut Ui, t: &Theme) -> Response {
+        let size = self.measure(ui);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        self.paint_at(ui, t, rect, response)
+    }
+
+    pub fn show_at(self, ui: &mut Ui, t: &Theme, rect: Rect, id: Id) -> Response {
+        let response = ui.interact(rect, id, Sense::click());
+        self.paint_at(ui, t, rect, response)
+    }
+
+    fn paint_at(self, ui: &mut Ui, t: &Theme, rect: Rect, response: Response) -> Response {
+        let (_, pad, gap, icon_size, font) = self.metrics();
+        let hovered = self.enabled && response.hovered();
+        let pressed = self.enabled && response.is_pointer_button_down_on();
+        let hover = ui
+            .ctx()
+            .animate_bool_with_time(response.id.with("hover"), hovered, 0.14);
+        let painter = ui.painter_at(rect.expand(8.0));
+        let radius = CornerRadius::same(if self.small { 4 } else { 6 });
+        let mut fg = match self.kind {
+            Kind::Strong => t.text1,
+            _ if hovered => t.text1,
+            _ => t.text2,
+        };
+        match self.kind {
+            Kind::Primary => {
+                if self.enabled {
+                    for shadow in [
+                        egui::Shadow {
+                            offset: [0, 1],
+                            blur: 2,
+                            spread: 0,
+                            color: with_alpha(t.text1, 0.12),
+                        },
+                        egui::Shadow {
+                            offset: [0, 4],
+                            blur: 12,
+                            spread: 0,
+                            color: with_alpha(t.accent, 0.22),
+                        },
+                    ] {
+                        painter.add(shadow.as_shape(rect, radius));
+                    }
+                }
+                let fill = lerp(t.accent, t.accent_hover, hover);
+                let fill = if self.enabled { fill } else { with_alpha(fill, 0.5) };
+                painter.rect_filled(rect, radius, fill);
+                fg = t.on_accent;
+            }
+            _ => {
+                let base = Color32::TRANSPARENT;
+                let fill = if pressed { t.press } else { lerp(base, t.hover, hover) };
+                painter.rect_filled(rect, radius, fill);
+            }
+        }
+        if self.enabled && response.has_focus() {
+            t.focus_outline(&painter, rect, radius.nw);
+        }
+        // Press feedback: content shifts imperceptibly smaller (the mockup's scale .98).
+        let rect = if pressed { rect.shrink(0.3) } else { rect };
+        let alpha = if self.enabled { 1.0 } else { 0.42 };
+        let fg = with_alpha(fg, alpha);
+        let only_icon = self.label.is_none() && self.count.is_none();
+        if only_icon {
+            if let Some(icon) = self.icon {
+                icons::paint(
+                    &painter,
+                    Rect::from_center_size(rect.center(), Vec2::splat(icon_size)),
+                    icon,
+                    fg,
+                );
+            }
+        } else {
+            let mut x = rect.left() + pad;
+            let cy = rect.center().y;
+            if let Some(icon) = self.icon {
+                icons::paint(
+                    &painter,
+                    Rect::from_min_size(pos2(x, cy - icon_size / 2.0), Vec2::splat(icon_size)),
+                    icon,
+                    fg,
+                );
+                x += icon_size + gap;
+            }
+            if let Some(label) = self.label {
+                let kbd_w = self.kbd.map_or(0.0, |key| kbd_width(ui, key) + gap);
+                let max_w = self
+                    .max_label_width
+                    .or_else(|| self.kbd.map(|_| rect.right() - pad - x - kbd_w));
+                let g = if let Some(max_w) = max_w {
+                    elided(&painter, label, font.clone(), fg, max_w)
+                } else {
+                    painter.layout_no_wrap(label.to_owned(), font.clone(), fg)
+                };
+                let w = g.size().x;
+                if self.icon.is_none() && self.count.is_none() && self.width.is_some() {
+                    x = rect.center().x - w / 2.0;
+                    x = x.min(rect.right() - pad - kbd_w - w).max(rect.left() + pad);
+                }
+                painter.galley(pos2(x, cy - g.size().y / 2.0), g, fg);
+                x += w + gap;
+            }
+            if let Some(count) = &self.count {
+                let c = with_alpha(fg, 0.72);
+                let g = painter.layout_no_wrap(count.clone(), font.clone(), c);
+                let w = g.size().x;
+                painter.galley(pos2(x, cy - g.size().y / 2.0), g, c);
+                x += w + gap;
+            }
+            if let Some(kbd) = self.kbd {
+                let on_accent = self.kind == Kind::Primary;
+                paint_kbd(
+                    &painter,
+                    t,
+                    pos2(rect.right() - pad - kbd_width(ui, kbd), cy),
+                    kbd,
+                    on_accent,
+                );
+            }
+            if let Some(trailing) = self.trailing {
+                icons::paint(
+                    &painter,
+                    Rect::from_min_size(pos2(x, cy - 6.0), Vec2::splat(12.0)),
+                    trailing,
+                    t.text3,
+                );
+            }
+        }
+        let response = if self.enabled {
+            response.on_hover_cursor(CursorIcon::Default)
+        } else {
+            response
+        };
+        if self.enabled {
+            response
+        } else {
+            // Disabled controls never report clicks.
+            let mut r = response;
+            r.flags.remove(egui::response::Flags::CLICKED);
+            r
+        }
+    }
+}
+
+pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
+    if t <= 0.0 {
+        return a;
+    }
+    if t >= 1.0 {
+        return b;
+    }
+    let a = a.to_srgba_unmultiplied();
+    let b = b.to_srgba_unmultiplied();
+    let mix = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+    // Transparent → colour fades alpha only.
+    if a[3] == 0 {
+        return Color32::from_rgba_unmultiplied(b[0], b[1], b[2], (b[3] as f32 * t) as u8);
+    }
+    Color32::from_rgba_unmultiplied(mix(0), mix(1), mix(2), mix(3))
+}
+
+pub fn kbd_width(ui: &Ui, text: &str) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), theme::mono_medium(10.0), Color32::WHITE)
+        .size()
+        .x
+        + 10.0
+}
+
+/// Key cap, vertically centred on `left_center`.
+pub fn paint_kbd(painter: &Painter, t: &Theme, left_center: Pos2, text: &str, on_accent: bool) {
+    let g = painter.layout_no_wrap(
+        text.to_owned(),
+        theme::mono_medium(10.0),
+        if on_accent { t.on_accent } else { t.text3 },
+    );
+    let rect = Rect::from_min_size(pos2(left_center.x, left_center.y - 8.0), vec2(g.size().x + 10.0, 16.0));
+    painter.rect_filled(
+        rect,
+        4,
+        if on_accent {
+            Color32::from_white_alpha(40)
+        } else {
+            t.hover
+        },
+    );
+    painter.galley(
+        rect.center() - g.size() / 2.0,
+        g,
+        if on_accent { t.on_accent } else { t.text3 },
+    );
+}
+
+/// Sunken single-line input with optional leading icon. Returns the TextEdit response.
+#[allow(clippy::too_many_arguments)]
+pub fn field(
+    ui: &mut Ui,
+    t: &Theme,
+    id: Id,
+    text: &mut String,
+    hint: &str,
+    icon: Option<Icon>,
+    width: f32,
+    height: f32,
+    password: bool,
+) -> Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    field_at(ui, t, rect, id, text, hint, icon, password, theme::sans(12.0), 0.0)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn field_at(
+    ui: &mut Ui,
+    t: &Theme,
+    rect: Rect,
+    id: Id,
+    text: &mut String,
+    hint: &str,
+    icon: Option<Icon>,
+    password: bool,
+    font: FontId,
+    trailing_space: f32,
+) -> Response {
+    let focused = ui.memory(|m| m.has_focus(id));
+    let painter = ui.painter_at(rect.expand(3.0));
+    if focused {
+        painter.rect_filled(rect, 6, t.surface1);
+        painter.rect_stroke(rect, 6, Stroke::new(2.0_f32, t.focus_ring), StrokeKind::Outside);
+    } else {
+        painter.rect_filled(rect, 6, t.sunken);
+    }
+    let mut inner = rect.shrink2(vec2(10.0, 0.0));
+    inner.max.x -= trailing_space;
+    if let Some(icon) = icon {
+        icons::paint(
+            &painter,
+            Rect::from_min_size(pos2(inner.left(), rect.center().y - 7.0), Vec2::splat(14.0)),
+            icon,
+            t.text3,
+        );
+        inner.min.x += 22.0;
+    }
+    let edit = TextEdit::singleline(text)
+        .id(id)
+        .frame(egui::Frame::NONE)
+        .font(font.clone())
+        .text_color(t.text1)
+        .password(password)
+        .margin(egui::Margin::ZERO)
+        .align(egui::Align2::LEFT_CENTER)
+        .hint_text(egui::RichText::new(hint).font(font).color(t.text3))
+        .desired_width(inner.width());
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.add_sized(inner.size(), edit)
+}
+
+/// Multi-line sunken text area.
+#[allow(clippy::too_many_arguments)]
+pub fn text_area(
+    ui: &mut Ui,
+    t: &Theme,
+    rect: Rect,
+    id: Id,
+    text: &mut String,
+    hint: &str,
+    enabled: bool,
+    font: FontId,
+) -> Response {
+    let focused = ui.memory(|m| m.has_focus(id));
+    let painter = ui.painter_at(rect.expand(3.0));
+    if focused {
+        painter.rect_filled(rect, 6, t.surface2);
+        painter.rect_stroke(rect, 6, Stroke::new(2.0_f32, t.focus_ring), StrokeKind::Outside);
+    } else {
+        painter.rect_filled(rect, 6, t.sunken);
+    }
+    let inner = rect.shrink2(vec2(10.0, 7.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+    child
+        .add_enabled_ui(enabled, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(id.with("scroll"))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add(
+                        TextEdit::multiline(text)
+                            .id(id)
+                            .frame(egui::Frame::NONE)
+                            .font(font.clone())
+                            .text_color(t.text1)
+                            .margin(egui::Margin::ZERO)
+                            .hint_text(egui::RichText::new(hint).font(font).color(t.text3))
+                            .desired_width(inner.width())
+                            .desired_rows(3),
+                    )
+                })
+                .inner
+        })
+        .inner
+}
+
+/// Segmented control; returns the newly chosen index when it changes.
+pub fn segmented(ui: &mut Ui, t: &Theme, id: Id, options: &[&str], selected: usize) -> Option<usize> {
+    let font = theme::medium(11.0);
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|o| {
+            ui.painter()
+                .layout_no_wrap((*o).to_owned(), font.clone(), Color32::WHITE)
+                .size()
+                .x
+                + 20.0
+        })
+        .collect();
+    let total = widths.iter().sum::<f32>() + 4.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(total, 24.0), Sense::hover());
+    let painter = ui.painter_at(rect.expand(8.0));
+    painter.rect_filled(rect, 6, t.sunken);
+    let mut x = rect.left() + 2.0;
+    let mut chosen = None;
+    for (i, (option, w)) in options.iter().zip(&widths).enumerate() {
+        let r = Rect::from_min_size(pos2(x, rect.top() + 2.0), vec2(*w, 20.0));
+        let response = ui.interact(r, id.with(i), Sense::click());
+        if i == selected {
+            for s in t.shadows(1) {
+                painter.add(s.as_shape(r, CornerRadius::same(4)));
+            }
+            painter.rect_filled(r, 4, t.surface2);
+        } else if response.hovered() {
+            painter.rect_filled(r, 4, t.hover);
+        }
+        let color = if i == selected || response.hovered() {
+            t.text1
+        } else {
+            t.text2
+        };
+        painter.text(r.center(), Align2::CENTER_CENTER, *option, font.clone(), color);
+        if response.clicked() && i != selected {
+            chosen = Some(i);
+        }
+        x += w;
+    }
+    chosen
+}
+
+#[derive(Clone, Copy)]
+pub enum ChipKind {
+    Head,
+    Lane(Color32),
+    Remote,
+    Tag,
+}
+
+/// Paint a ref chip with its left edge at `x`; returns its width.
+pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kind: ChipKind) -> f32 {
+    let font = theme::medium(10.5);
+    let (bg, fg, outline) = match kind {
+        ChipKind::Head => (t.accent_tint, t.accent_text, false),
+        ChipKind::Lane(c) => (with_alpha(c, 0.15), c, false),
+        ChipKind::Remote => (Color32::TRANSPARENT, t.text3, true),
+        ChipKind::Tag => (t.hover, t.text2, false),
+    };
+    let g = painter.layout_no_wrap(text.to_owned(), font, fg);
+    let icon_w = if matches!(kind, ChipKind::Tag) { 14.0 } else { 0.0 };
+    let rect = Rect::from_min_size(pos2(x, cy - 8.0), vec2(g.size().x + 12.0 + icon_w, 16.0));
+    painter.rect_filled(rect, 4, bg);
+    if outline {
+        painter.rect_stroke(rect, 4, Stroke::new(1.0_f32, t.hairline), StrokeKind::Inside);
+    }
+    if icon_w > 0.0 {
+        icons::paint(
+            painter,
+            Rect::from_min_size(pos2(rect.left() + 5.0, cy - 5.0), Vec2::splat(10.0)),
+            icons::Icon::Tag,
+            fg,
+        );
+    }
+    painter.galley(pos2(rect.left() + 6.0 + icon_w, cy - g.size().y / 2.0), g, fg);
+    rect.width()
+}
+
+/// A full-width list row (file, ref, nav item) with hover/selected backgrounds.
+pub fn row_bg(ui: &Ui, t: &Theme, rect: Rect, response: &Response, selected: bool, selected_fill: Color32) {
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
+    let fill = if selected {
+        selected_fill
+    } else {
+        lerp(Color32::TRANSPARENT, t.hover, hover)
+    };
+    if fill.a() > 0 {
+        ui.painter().rect_filled(rect, 6, fill);
+    }
+}
+
+/// Text clipped with an ellipsis to `max_width`.
+pub fn elided(
+    painter: &Painter,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping {
+        max_width: max_width.max(1.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    painter.layout_job(job)
+}
+
+pub fn status_color(t: &Theme, status: &str) -> Color32 {
+    match status {
+        "A" | "U" | "?" => t.add,
+        "D" => t.del,
+        "R" | "C" => t.renamed,
+        "!" => t.danger,
+        _ => t.modified,
+    }
+}
+
+/// `dir/base` split used by file rows.
+pub fn split_path(path: &str) -> (&str, &str) {
+    match path.rfind('/') {
+        Some(i) => (&path[..i], &path[i + 1..]),
+        None => ("", path),
+    }
+}
+
+pub fn spinner(painter: &Painter, center: Pos2, radius: f32, color: Color32, time: f64) {
+    let start = (time * 4.0) as f32;
+    let points: Vec<Pos2> = (0..=24)
+        .map(|i| {
+            let a = start + i as f32 / 24.0 * std::f32::consts::PI * 1.5;
+            center + radius * egui::Vec2::angled(a)
+        })
+        .collect();
+    painter.add(egui::Shape::line(points, Stroke::new(1.6_f32, color)));
+}
+
+/// Thin rail slider with a raised knob; returns true when the value changed.
+pub fn slider(ui: &mut Ui, t: &Theme, id: Id, value: &mut u32, min: u32, max: u32, width: f32) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let rail = Rect::from_center_size(rect.center(), vec2(rect.width() - 16.0, 4.0));
+    let before = *value;
+    if let Some(p) = response.interact_pointer_pos() {
+        let f = ((p.x - rail.left()) / rail.width()).clamp(0.0, 1.0);
+        *value = min + ((max - min) as f32 * f).round() as u32;
+    }
+    if response.hovered() || response.has_focus() {
+        ui.input(|i| {
+            if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp) {
+                *value = (*value + 1).min(max);
+            }
+            if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown) {
+                *value = value.saturating_sub(1).max(min);
+            }
+        });
+    }
+    let f = (*value - min) as f32 / (max - min).max(1) as f32;
+    let x = rail.left() + rail.width() * f;
+    let painter = ui.painter();
+    painter.rect_filled(rail, 2, t.sunken);
+    painter.rect_filled(Rect::from_min_max(rail.min, pos2(x, rail.bottom())), 2, t.accent);
+    let knob = pos2(x, rail.center().y);
+    let shadow = egui::Shadow {
+        offset: [0, 1],
+        blur: 4,
+        spread: 0,
+        color: with_alpha(Color32::BLACK, 0.25),
+    };
+    painter.add(shadow.as_shape(Rect::from_center_size(knob, Vec2::splat(14.0)), 7));
+    painter.circle_filled(knob, 7.0, t.surface2);
+    painter.circle_stroke(knob, 7.0, Stroke::new(1.0_f32, with_alpha(t.text1, 0.12)));
+    if response.hovered() || response.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    *value != before
+}
