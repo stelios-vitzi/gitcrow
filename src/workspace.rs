@@ -1,4 +1,4 @@
-use crate::{git::*, model::*, store::Store};
+use crate::{git::*, model::*, operations, store::Store};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -103,6 +103,21 @@ impl Workspace {
                 )
             }
             Request::Open { path } => Ok(json!(self.open(&path)?)),
+            Request::Init { path } => {
+                let root = Path::new(&path).canonicalize()?;
+                if !root.is_dir()
+                    || root.join(".git").exists()
+                    || (root.join("HEAD").is_file() && root.join("objects").is_dir())
+                {
+                    return Err(AppError::new(
+                        "init",
+                        "Choose a folder that does not already contain a Git repository.",
+                    ));
+                }
+                self.git(&root, cancel, progress)
+                    .run(&["init", "--", "."], true, None)?;
+                Ok(json!(self.open(&path)?))
+            }
             Request::Close { repo } => {
                 self.sessions.lock().unwrap().remove(&repo);
                 Ok(Value::Null)
@@ -112,19 +127,7 @@ impl Workspace {
                 Ok(json!(preferences))
             }
             Request::Clone { url, destination } => {
-                if url.starts_with('-') || url.contains('\0') || url.contains('\n') || url.starts_with("ext::") {
-                    return Err(AppError::new("url", "Use an HTTPS, SSH or local repository URL."));
-                }
-                // Never persist credentials in origin's URL.
-                if let Some((scheme, rest)) = url.split_once("://")
-                    && (!["https", "ssh", "file"].contains(&scheme)
-                        || (scheme == "https" && rest.split('/').next().unwrap_or("").contains('@')))
-                {
-                    return Err(AppError::new(
-                        "url",
-                        "Use HTTPS without embedded credentials, SSH, or a local path.",
-                    ));
-                }
+                validate_remote_url(&url)?;
                 let dest = PathBuf::from(&destination);
                 if !dest.is_absolute() {
                     return Err(AppError::new(
@@ -176,6 +179,13 @@ impl Workspace {
                         | Request::Commit { .. }
                         | Request::Branch { .. }
                         | Request::Remote { .. }
+                        | Request::PushBranch { .. }
+                        | Request::ConfigureRemote { .. }
+                        | Request::Integrate { .. }
+                        | Request::IntegrationStep { .. }
+                        | Request::Resolve { .. }
+                        | Request::SaveStash { .. }
+                        | Request::UseStash { .. }
                         | Request::Identity { .. }
                         | Request::OpenExternal { .. }
                 );
@@ -363,7 +373,7 @@ impl Workspace {
                         if status.operation.is_some() || status.files.iter().any(|f| f.conflict) {
                             return Err(AppError::new(
                                 "conflict",
-                                "Finish or abort the in-progress operation in the terminal before committing.",
+                                "Finish or abort the in-progress operation before committing.",
                             ));
                         }
                         git.run(
@@ -399,6 +409,10 @@ impl Workspace {
                             }
                             "checkout" => {
                                 git.run(&["switch", "--detach", &name], true, None)?;
+                            }
+                            "recover" => {
+                                validate_oid(&target)?;
+                                git.run(&["branch", "--", &name, &target], true, None)?;
                             }
                             "switch" => {
                                 git.run(&["switch", "--", &name], true, None)?;
@@ -451,11 +465,12 @@ impl Workspace {
                                 )?;
                             }
                             "push" => {
-                                let mut args = vec!["push", "--progress", "--", &remote];
-                                if !branch.is_empty() {
-                                    args.push(&branch);
-                                }
-                                git.run(&args, true, None)?;
+                                let source = if branch.is_empty() {
+                                    git.status(false)?.branch
+                                } else {
+                                    branch
+                                };
+                                operations::push(&git, &remote, &source, &source, false, None)?;
                             }
                             "upstream" => {
                                 if branch.is_empty() {
@@ -471,6 +486,75 @@ impl Workspace {
                         }
                         Ok(Value::Null)
                     }
+                    Request::PushBranch {
+                        remote,
+                        source,
+                        destination,
+                        track,
+                        expected_remote_tip,
+                        ..
+                    } => {
+                        operations::push(
+                            &git,
+                            &remote,
+                            &source,
+                            &destination,
+                            track,
+                            expected_remote_tip.as_deref(),
+                        )?;
+                        Ok(Value::Null)
+                    }
+                    Request::ConfigureRemote { name, change, .. } => {
+                        validate_ref(&git, &name)?;
+                        match change {
+                            RemoteChange::Add(url) => {
+                                validate_remote_url(&url)?;
+                                git.run(&["remote", "add", "--", &name, &url], true, None)?;
+                            }
+                            RemoteChange::SetUrl(url) => {
+                                validate_remote_url(&url)?;
+                                git.run(&["remote", "set-url", "--", &name, &url], true, None)?;
+                            }
+                            RemoteChange::Remove => {
+                                git.run(&["remote", "remove", "--", &name], true, None)?;
+                            }
+                        }
+                        Ok(Value::Null)
+                    }
+                    Request::Integrate { kind, target, head, .. } => {
+                        operations::integrate(&git, kind, &target, &head)?;
+                        Ok(Value::Null)
+                    }
+                    Request::IntegrationStep { kind, step, .. } => {
+                        operations::integration_step(&git, kind, step)?;
+                        Ok(Value::Null)
+                    }
+                    Request::Conflict { path, .. } => Ok(json!(operations::conflict(&git, &path)?)),
+                    Request::Resolve {
+                        path,
+                        fingerprint,
+                        resolution,
+                        ..
+                    } => {
+                        operations::resolve(&git, &path, &fingerprint, resolution)?;
+                        Ok(Value::Null)
+                    }
+                    Request::Stashes { .. } => Ok(json!(operations::entries(&git, true)?)),
+                    Request::SaveStash {
+                        message,
+                        include_untracked,
+                        ..
+                    } => {
+                        operations::save_stash(&git, &message, include_untracked)?;
+                        Ok(Value::Null)
+                    }
+                    Request::UseStash {
+                        action, selector, oid, ..
+                    } => {
+                        operations::use_stash(&git, action, &selector, &oid)?;
+                        Ok(Value::Null)
+                    }
+                    Request::Reflog { .. } => Ok(json!(operations::entries(&git, false)?)),
                     Request::Identity { name, email, .. } => {
                         if name.trim().is_empty()
                             || !email.contains('@')
@@ -514,6 +598,24 @@ impl Workspace {
         }
     }
 }
+fn validate_remote_url(url: &str) -> Result<()> {
+    let helper = url.split_once("::").is_some_and(|(name, _)| {
+        !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
+    });
+    let invalid = url.trim().is_empty() || url.starts_with('-') || url.contains(['\0', '\r', '\n']) || helper;
+    let invalid_scheme = url.split_once("://").is_some_and(|(scheme, rest)| {
+        !["https", "ssh", "file"].contains(&scheme)
+            || (scheme == "https" && rest.split('/').next().unwrap_or("").contains('@'))
+    });
+    if invalid || invalid_scheme {
+        return Err(AppError::new(
+            "url",
+            "Use HTTPS without embedded credentials, SSH, or a local path.",
+        ));
+    }
+    Ok(())
+}
+
 fn validate_ref(git: &Git, name: &str) -> Result<()> {
     if name.is_empty() || name.starts_with('-') || name.contains('\0') {
         return Err(AppError::new("branch", "Enter a valid branch name."));
@@ -537,6 +639,16 @@ fn request_repo(request: &Request) -> Option<&str> {
         | Request::Commit { repo, .. }
         | Request::Branch { repo, .. }
         | Request::Remote { repo, .. }
+        | Request::PushBranch { repo, .. }
+        | Request::ConfigureRemote { repo, .. }
+        | Request::Integrate { repo, .. }
+        | Request::IntegrationStep { repo, .. }
+        | Request::Conflict { repo, .. }
+        | Request::Resolve { repo, .. }
+        | Request::Stashes { repo }
+        | Request::SaveStash { repo, .. }
+        | Request::UseStash { repo, .. }
+        | Request::Reflog { repo }
         | Request::Identity { repo, .. }
         | Request::Draft { repo, .. }
         | Request::OpenExternal { repo, .. } => Some(repo),

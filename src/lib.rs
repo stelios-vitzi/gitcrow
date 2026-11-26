@@ -1,6 +1,7 @@
 pub mod askpass;
 pub mod git;
 pub mod model;
+mod operations;
 pub mod store;
 pub mod terminal;
 #[cfg(feature = "desktop")]

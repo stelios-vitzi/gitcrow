@@ -55,6 +55,8 @@ pub enum Payload {
     Diff(Box<Diff>),
     Source(Box<Source>),
     Draft(Draft),
+    Entries(Vec<RecoveryEntry>),
+    Conflict(Box<Conflict>),
     Unit,
 }
 
@@ -62,6 +64,10 @@ pub enum Payload {
 pub enum Then {
     Refresh,
     Activate,
+    Pull,
+    Integration,
+    Resolve(Box<super::workflows::ConflictForm>),
+    Stashes,
     /// Clear the composer if it still holds the committed subject.
     Committed {
         repo: String,
@@ -73,6 +79,10 @@ pub enum Then {
 pub enum Tag {
     Bootstrap,
     Open,
+    Workflow {
+        ticket: uuid::Uuid,
+        target: super::workflows::Load,
+    },
     Refresh {
         repo: String,
         ticket: u64,

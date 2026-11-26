@@ -224,6 +224,7 @@ impl Git {
                 behind: 0,
                 files: vec![],
                 operation: None,
+                operation_progress: None,
             });
         }
         let data = self.run(
@@ -232,15 +233,47 @@ impl Git {
             None,
         )?;
         let mut status = parse_status(&data)?;
-        for (file, label) in [
-            ("MERGE_HEAD", "Merge in progress"),
+        let markers = [
             ("rebase-merge", "Rebase in progress"),
+            ("rebase-apply/applying", "Patch application in progress"),
             ("rebase-apply", "Rebase in progress"),
+            ("MERGE_HEAD", "Merge in progress"),
             ("CHERRY_PICK_HEAD", "Cherry-pick in progress"),
-        ] {
-            let path = self.text(&["rev-parse", "--git-path", file], false)?;
-            if self.cwd.join(path.trim()).exists() {
+            ("REVERT_HEAD", "Revert in progress"),
+            ("sequencer", "Commit sequence in progress"),
+        ];
+        let args = ["rev-parse"]
+            .into_iter()
+            .chain(markers.iter().flat_map(|(file, _)| ["--git-path", file]))
+            .collect::<Vec<_>>();
+        let paths = self.text(&args, false)?;
+        for (path, (marker, label)) in paths.lines().zip(markers) {
+            let path = self.cwd.join(path);
+            if path.exists() {
                 status.operation = Some(label.into());
+                let step_paths = match marker {
+                    "rebase-merge" => Some(("msgnum", "end")),
+                    "rebase-apply" => Some(("next", "last")),
+                    _ => None,
+                };
+                if let Some((current, total)) = step_paths
+                    && path.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+                {
+                    let read = |file| -> Option<u32> {
+                        let file = path.join(file);
+                        if !file.symlink_metadata().ok()?.is_file() {
+                            return None;
+                        }
+                        let mut number = String::new();
+                        std::fs::File::open(file)
+                            .ok()?
+                            .take(32)
+                            .read_to_string(&mut number)
+                            .ok()?;
+                        number.trim().parse().ok()
+                    };
+                    status.operation_progress = read(current).zip(read(total));
+                }
                 break;
             }
         }
@@ -250,6 +283,7 @@ impl Git {
         let skip = format!("--skip={skip}");
         let mut args = vec![
             "log",
+            "--exclude=refs/vijigit/recovery/*",
             "--all",
             "--topo-order",
             "--date=iso-strict",
@@ -286,7 +320,7 @@ impl Git {
         let text = self.text(
             &[
                 "for-each-ref",
-                "--format=%(refname)%00%(refname:short)%00%(HEAD)%00%(upstream:short)%00%(objectname)%00%(symref)%00%(upstream:track,nobracket)",
+                "--format=%(refname)%00%(refname:short)%00%(HEAD)%00%(upstream:short)%00%(objectname)%00%(symref)%00%(upstream:track,nobracket)%00%(upstream:remotename)%00%(upstream:remoteref)",
                 "refs/heads",
                 "refs/remotes",
                 "refs/tags",
@@ -297,7 +331,7 @@ impl Git {
             .lines()
             .filter_map(|l| {
                 let fields = l.split('\0').collect::<Vec<_>>();
-                if fields.len() != 7 || !fields[5].is_empty() {
+                if fields.len() != 9 || !fields[5].is_empty() {
                     return None;
                 }
                 let track = |word: &str| {
@@ -312,6 +346,8 @@ impl Git {
                     name: fields[1].into(),
                     current: fields[2] == "*",
                     upstream: fields[3].into(),
+                    upstream_remote: fields[7].into(),
+                    upstream_ref: fields[8].into(),
                     oid: fields[4].into(),
                     ahead: track("ahead "),
                     behind: track("behind "),
@@ -479,6 +515,7 @@ pub fn parse_status(data: &[u8]) -> Result<Status> {
         behind: 0,
         files: vec![],
         operation: None,
+        operation_progress: None,
     };
     let mut rows = data.split(|b| *b == 0);
     while let Some(row) = rows.next() {

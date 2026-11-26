@@ -11,6 +11,7 @@ mod theme;
 mod time;
 mod views;
 mod widgets;
+mod workflows;
 
 use crate::{model::*, workspace::Workspace};
 use backend::{Msg, Payload, Runner, Tag, Then};
@@ -89,6 +90,7 @@ impl Tab {
                 behind: 0,
                 files: Vec::new(),
                 operation: None,
+                operation_progress: None,
             },
             refs: Vec::new(),
             remotes: Vec::new(),
@@ -177,6 +179,12 @@ pub enum Intent {
     Fetch,
     Pull,
     Push,
+    Integrate,
+    ResolveConflict(String),
+    Stashes,
+    Reflog,
+    Remotes,
+    Init,
     Trust(bool),
     External(bool, Option<String>),
     Palette(Scope),
@@ -467,6 +475,29 @@ impl App {
 
     fn done(&mut self, tag: Tag, result: Result<Payload>) {
         match tag {
+            Tag::Workflow { ticket, target } => {
+                if matches!(self.overlay, overlays::Overlay::Workflow(workflows::Workflow::Loading(id)) if id == ticket)
+                {
+                    self.overlay = match (target, result) {
+                        (workflows::Load::Conflict(path), Ok(Payload::Conflict(conflict))) => {
+                            overlays::Overlay::Workflow(workflows::Workflow::Conflict(Box::new(
+                                workflows::ConflictForm::new(path, *conflict),
+                            )))
+                        }
+                        (workflows::Load::Stashes, Ok(Payload::Entries(entries))) => {
+                            overlays::Overlay::Workflow(workflows::Workflow::Stashes(entries, String::new(), true))
+                        }
+                        (workflows::Load::Reflog, Ok(Payload::Entries(entries))) => {
+                            overlays::Overlay::Workflow(workflows::Workflow::Reflog(entries))
+                        }
+                        (_, Err(error)) => {
+                            self.fail(error);
+                            overlays::Overlay::None
+                        }
+                        _ => overlays::Overlay::None,
+                    };
+                }
+            }
             Tag::Bootstrap => match result {
                 Ok(Payload::Bootstrap(b)) => {
                     self.prefs = b.preferences;
@@ -610,6 +641,14 @@ impl App {
                         }
                         match (then, payload) {
                             (Then::Activate, Payload::Repo(repo)) => self.add_tab(repo),
+                            (Then::Resolve(_), _) => {
+                                self.overlay = overlays::Overlay::Workflow(workflows::Workflow::integration());
+                                self.refresh(true);
+                            }
+                            (Then::Stashes, _) => {
+                                self.load_workflow(workflows::Load::Stashes);
+                                self.refresh(true);
+                            }
                             (Then::Committed { repo, subject }, _) => {
                                 if let Some(tab) = self.tab_by_id(&repo)
                                     && tab.draft.subject == subject
@@ -627,7 +666,21 @@ impl App {
                     }
                     Err(e) => {
                         self.log.push(format!("{label} failed: {}", e.message));
-                        self.fail(e);
+                        match then {
+                            Then::Integration | Then::Stashes if e.code == "conflict" => {
+                                self.toast(e.message);
+                                self.overlay = overlays::Overlay::Workflow(workflows::Workflow::integration());
+                            }
+                            Then::Pull if e.code == "diverged" => {
+                                self.toast("Branches diverged. Choose Merge or Rebase to integrate the upstream.");
+                                self.overlay = overlays::Overlay::Workflow(workflows::Workflow::integration());
+                            }
+                            Then::Resolve(mut form) => {
+                                form.error = Some(e.message);
+                                self.overlay = overlays::Overlay::Workflow(workflows::Workflow::Conflict(form));
+                            }
+                            _ => self.fail(e),
+                        }
                         self.refresh(false);
                     }
                 }
@@ -1015,6 +1068,31 @@ impl App {
         self.tab().map(|t| t.info.id.clone())
     }
 
+    fn load_workflow(&mut self, target: workflows::Load) {
+        let Some(repo) = self.repo_id() else { return };
+        let ticket = uuid::Uuid::new_v4();
+        let request = match &target {
+            workflows::Load::Conflict(path) => Request::Conflict {
+                repo,
+                path: path.clone(),
+            },
+            workflows::Load::Stashes => Request::Stashes { repo },
+            workflows::Load::Reflog => Request::Reflog { repo },
+        };
+        self.overlay = overlays::Overlay::Workflow(workflows::Workflow::Loading(ticket));
+        let conflict = matches!(target, workflows::Load::Conflict(_));
+        self.runner.request(
+            Tag::Workflow { ticket, target },
+            request,
+            Arc::new(AtomicBool::new(false)),
+            if conflict {
+                |value| Ok(Payload::Conflict(Box::new(backend::decode(value)?)))
+            } else {
+                |value| Ok(Payload::Entries(backend::decode(value)?))
+            },
+        );
+    }
+
     fn stage(&mut self, paths: Vec<String>, unstage: bool) {
         let Some(tab) = self.tab() else {
             return;
@@ -1126,7 +1204,7 @@ impl App {
             return;
         };
         let label = match action {
-            "create" => format!("Create branch {name}"),
+            "create" | "recover" => format!("Create branch {name}"),
             "switch" => format!("Switch to {name}"),
             "rename" => format!("Rename {name}"),
             "delete" => format!("Delete {name}"),
@@ -1135,6 +1213,7 @@ impl App {
             _ => "Update branch".into(),
         };
         let toast = match action {
+            "recover" => Some(format!("Created branch {name}")),
             "create" | "track" => Some(format!(
                 "Switched to new branch {}",
                 if action == "track" { &target } else { &name }
@@ -1160,11 +1239,10 @@ impl App {
 
     fn default_remote(&self) -> Option<String> {
         let tab = self.tab()?;
-        if let Some(upstream) = &tab.status.upstream
-            && let Some((remote, _)) = upstream.split_once('/')
-            && tab.remotes.iter().any(|r| r == remote)
+        if let Some(branch) = tab.refs.iter().find(|r| r.current)
+            && tab.remotes.contains(&branch.upstream_remote)
         {
-            return Some(remote.to_owned());
+            return Some(branch.upstream_remote.clone());
         }
         tab.remotes
             .iter()
@@ -1181,23 +1259,6 @@ impl App {
         let (label, toast) = match action {
             "fetch" => ("Fetch".to_owned(), format!("Fetched {remote}")),
             "pull" => ("Pull".to_owned(), "Pulled with fast-forward".to_owned()),
-            "push" => {
-                let n = tab.status.ahead;
-                let target = tab.status.upstream.clone().unwrap_or_else(|| {
-                    format!(
-                        "{remote}/{}",
-                        if branch.is_empty() { &tab.status.branch } else { &branch }
-                    )
-                });
-                (
-                    "Push".to_owned(),
-                    if n > 0 {
-                        format!("Pushed {n} commit{} to {target}", if n == 1 { "" } else { "s" })
-                    } else {
-                        format!("Pushed to {target}")
-                    },
-                )
-            }
             _ => ("Set upstream".to_owned(), format!("Tracking {remote}/{branch}")),
         };
         self.mutate(
@@ -1209,7 +1270,7 @@ impl App {
                 branch,
             },
             Some(toast),
-            Then::Refresh,
+            if action == "pull" { Then::Pull } else { Then::Refresh },
         );
     }
 
@@ -1224,56 +1285,10 @@ impl App {
             ));
             return;
         }
-        if tab.status.upstream.is_none() {
-            // Publishing a new branch: choose where it goes, then track it.
-            self.overlay = overlays::Overlay::publish(self.default_remote().unwrap_or_default());
-            return;
-        }
-        if let Some(remote) = self.default_remote() {
-            self.remote("push", remote, String::new());
-        }
-    }
-
-    pub fn publish(&mut self, remote: String) {
-        let Some(tab) = self.tab() else {
-            return;
-        };
-        let branch = tab.status.branch.clone();
-        let repo = tab.info.id.clone();
-        if self.busy.is_some() {
-            return;
-        }
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.busy = Some(Busy {
-            label: format!("Publish {branch}"),
-            progress: String::new(),
-            cancel: cancel.clone(),
-        });
-        let toast = format!("Published {branch} to {remote}");
-        self.runner.spawn(
-            Tag::Mutation {
-                label: "Publish branch".into(),
-                toast: Some(toast),
-                then: Then::Refresh,
-            },
-            cancel,
-            true,
-            Box::new(move |ws, cancel, progress| {
-                for action in ["push", "upstream"] {
-                    ws.dispatch(
-                        Request::Remote {
-                            repo: repo.clone(),
-                            action: action.into(),
-                            remote: remote.clone(),
-                            branch: branch.clone(),
-                        },
-                        cancel.clone(),
-                        progress.clone(),
-                    )?;
-                }
-                Ok(Payload::Unit)
-            }),
-        );
+        self.overlay = overlays::Overlay::Workflow(workflows::Workflow::push(
+            tab,
+            self.default_remote().unwrap_or_default(),
+        ));
     }
 
     fn trust(&mut self, trusted: bool) {
@@ -1453,6 +1468,26 @@ impl App {
                 }
             }
             Intent::Push => self.push(),
+            Intent::Integrate => self.overlay = overlays::Overlay::Workflow(workflows::Workflow::integration()),
+            Intent::ResolveConflict(path) => self.load_workflow(workflows::Load::Conflict(path)),
+            Intent::Stashes => self.load_workflow(workflows::Load::Stashes),
+            Intent::Reflog => self.load_workflow(workflows::Load::Reflog),
+            Intent::Remotes => self.overlay = overlays::Overlay::Workflow(workflows::Workflow::remotes()),
+            Intent::Init => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Choose a folder to initialize")
+                    .pick_folder()
+                {
+                    self.mutate(
+                        "Initialize repository",
+                        Request::Init {
+                            path: path.to_string_lossy().into_owned(),
+                        },
+                        None,
+                        Then::Activate,
+                    );
+                }
+            }
             Intent::Trust(trusted) => self.trust(trusted),
             Intent::External(editor, path) => self.external(editor, path),
             Intent::Palette(scope) => self.overlay = overlays::Overlay::palette(scope),

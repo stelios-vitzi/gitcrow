@@ -15,7 +15,7 @@ pub enum Overlay {
     Clone(CloneForm),
     Settings(Box<Preferences>),
     Branch(BranchForm),
-    Publish(String),
+    Workflow(super::workflows::Workflow),
     Identity(IdentityForm),
 }
 
@@ -75,9 +75,6 @@ impl Overlay {
             confirmed: false,
             focus: true,
         })
-    }
-    pub fn publish(remote: String) -> Self {
-        Self::Publish(remote)
     }
     pub fn identity() -> Self {
         Self::Identity(IdentityForm {
@@ -159,7 +156,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Overlay::Clone(form) => clone_dialog(app, ctx, &t, form),
         Overlay::Settings(prefs) => settings_dialog(app, ctx, &t, prefs),
         Overlay::Branch(form) => branch_dialog(app, ctx, &t, form),
-        Overlay::Publish(remote) => publish_dialog(app, ctx, &t, remote),
+        Overlay::Workflow(workflow) => super::workflows::show(app, ctx, &t, workflow),
         Overlay::Identity(form) => identity_dialog(app, ctx, &t, form),
     }
     if matches!(app.overlay, Overlay::None)
@@ -170,7 +167,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 }
 
 /// A centred sheet on a scrim. Returns true when dismissed (Esc / scrim click).
-fn dialog(ctx: &egui::Context, t: &Theme, id: &str, title: &str, width: f32, content: impl FnOnce(&mut Ui)) -> bool {
+pub(super) fn dialog(
+    ctx: &egui::Context,
+    t: &Theme,
+    id: &str,
+    title: &str,
+    width: f32,
+    content: impl FnOnce(&mut Ui),
+) -> bool {
     let frame = egui::Frame::NONE
         .fill(t.surface2)
         .corner_radius(16)
@@ -190,13 +194,20 @@ fn dialog(ctx: &egui::Context, t: &Theme, id: &str, title: &str, width: f32, con
     response.should_close()
 }
 
-fn label(ui: &mut Ui, t: &Theme, text: &str) {
+pub(super) fn label(ui: &mut Ui, t: &Theme, text: &str) {
     ui.add_space(4.0);
     ui.label(egui::RichText::new(text).font(theme::medium(11.0)).color(t.text2));
 }
 
 /// Right-aligned Cancel / primary pair. Some(true) = primary, Some(false) = cancel.
-fn buttons(ui: &mut Ui, t: &Theme, cancel: &str, primary: &str, enabled: bool, danger: bool) -> Option<bool> {
+pub(super) fn buttons(
+    ui: &mut Ui,
+    t: &Theme,
+    cancel: &str,
+    primary: &str,
+    enabled: bool,
+    danger: bool,
+) -> Option<bool> {
     ui.add_space(14.0);
     let mut result = None;
     ui.allocate_ui_with_layout(
@@ -244,6 +255,15 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
     let tab = app.tab();
     let can = tab.is_some_and(|t| t.can_write()) && app.busy.is_none();
     let cmd = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+    if scope == Scope::All && app.busy.is_none() {
+        push(
+            "Actions",
+            Icon::Plus,
+            "Initialize repository…".into(),
+            None,
+            Intent::Init,
+        );
+    }
     if scope == Scope::All
         && let Some(tab) = tab
     {
@@ -260,12 +280,28 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
             push("Actions", Icon::Fetch, "Fetch".into(), None, Intent::Fetch);
         }
         if can {
+            for (name, icon, action) in [
+                ("Merge, rebase, or resolve conflicts…", Icon::Branch, Intent::Integrate),
+                ("Stashes…", Icon::Changes, Intent::Stashes),
+                ("Manage remotes…", Icon::Fetch, Intent::Remotes),
+            ] {
+                push("Actions", icon, name.into(), None, action);
+            }
             push(
                 "Actions",
                 Icon::Plus,
                 "Create branch…".into(),
                 None,
                 Intent::BranchDialog("create", String::new(), String::new()),
+            );
+        }
+        if !tab.info.bare {
+            push(
+                "Actions",
+                Icon::Branch,
+                "Recovery history…".into(),
+                None,
+                Intent::Reflog,
             );
         }
         if !tab.info.bare {
@@ -911,6 +947,7 @@ fn branch_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: BranchFor
     let mut result = None;
     let title = match f.action {
         "create" => "Create branch",
+        "recover" => "Create recovery branch",
         "rename" => "Rename branch",
         "delete" => "Delete branch",
         "track" => "Check out remote branch",
@@ -919,7 +956,7 @@ fn branch_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: BranchFor
     let closed = dialog(ctx, t, "branch", title, 420.0, |ui| {
         let w = ui.available_width();
         match f.action {
-            "create" => {
+            "create" | "recover" => {
                 label(ui, t, "Branch name");
                 let r = widgets::field(
                     ui,
@@ -942,9 +979,13 @@ fn branch_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: BranchFor
                 };
                 ui.add_space(4.0);
                 ui.label(
-                    egui::RichText::new(format!("Starts at {from} and switches to it."))
-                        .font(theme::sans(11.0))
-                        .color(t.text3),
+                    egui::RichText::new(if f.action == "recover" {
+                        format!("Starts at {from}.")
+                    } else {
+                        format!("Starts at {from} and switches to it.")
+                    })
+                    .font(theme::sans(11.0))
+                    .color(t.text3),
                 );
                 result = buttons(ui, t, "Cancel", "Create", !f.name.trim().is_empty(), false);
             }
@@ -1011,46 +1052,6 @@ fn branch_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: BranchFor
         Some(false) => {}
         None if closed => {}
         None => app.overlay = Overlay::Branch(f),
-    }
-}
-
-fn publish_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut remote: String) {
-    let Some(tab) = app.tab() else {
-        return;
-    };
-    let remotes = tab.remotes.clone();
-    let branch = tab.status.branch.clone();
-    let mut result = None;
-    let closed = dialog(ctx, t, "publish", "Publish branch", 420.0, |ui| {
-        ui.label(
-            egui::RichText::new(format!(
-                "{branch} has no upstream yet. Push it and track the remote branch."
-            ))
-            .color(t.text2),
-        );
-        label(ui, t, "Remote");
-        let index = remotes.iter().position(|r| *r == remote).unwrap_or(0);
-        if remotes.len() <= 4 {
-            let names: Vec<&str> = remotes.iter().map(String::as_str).collect();
-            if let Some(i) = widgets::segmented(ui, t, Id::unique("publish-remote"), &names, index) {
-                remote = remotes[i].clone();
-            }
-        } else {
-            egui::ComboBox::from_id_salt("publish-remote")
-                .selected_text(&remote)
-                .show_ui(ui, |ui| {
-                    for r in &remotes {
-                        ui.selectable_value(&mut remote, r.clone(), r);
-                    }
-                });
-        }
-        result = buttons(ui, t, "Cancel", "Publish", !remote.is_empty(), false);
-    });
-    match result {
-        Some(true) => app.publish(remote),
-        Some(false) => {}
-        None if closed => {}
-        None => app.overlay = Overlay::Publish(remote),
     }
 }
 

@@ -3,14 +3,16 @@
 ## Advanced Git operations
 
 - [ ] Tag creation/deletion, lightweight/annotated variants and explicitly selected tag push.
-- [ ] Branch merge with conflict enumeration and continue/abort actions.
-- [ ] Rebase onto a selected branch with sequencer progress and continue/abort.
+- [x] Branch merge with conflict enumeration and continue/abort actions.
+- [x] Rebase onto a selected branch with sequencer progress and continue/skip/abort.
 - [ ] Interactive reorder/reword/squash/fixup with a validated plan, no shell editor interpolation.
-- [ ] Three-way conflict editor: base/ours/theirs/result, explicit save and resolved marking.
-- [ ] Recovery refs before rewriting history and confirmations naming the exact affected refs.
-- [ ] Explicit rewritten-history push using force-with-lease only.
+- [x] Three-way conflict editor with base, ours, theirs, editable result, and explicit resolution.
+- [x] Stash save/list/apply/pop/drop and branch creation from recovery history.
+- [x] Repository initialization, remote management, and explicit push targets.
+- [x] Recovery refs before rebase and before replacing a remote tip.
+- [x] Explicit rewritten-history push with an exact force-with-lease and confirmation.
 
-Acceptance: fixtures cover successful and conflicting operations, preserved dirty work, aborted operations, recovery refs, rejected force-with-lease, and interruption/restart recovery. These are not exposed as nonfunctional buttons in milestone 1.
+The real-Git workflow tests cover paused merge and rebase, workspace reopen, stale edits, restored staged and unstaged work, recovery refs, and rejected stale leases.
 
 ## Release gates
 

@@ -536,6 +536,380 @@ fn conflicts_are_reported_and_do_not_allow_an_ordinary_commit() {
     assert_eq!(err.code, "conflict");
 }
 
+fn divergent_recovery_fixture() -> Fixture {
+    let f = Fixture::new();
+    f.trust();
+    f.write("conflict.txt", "base\n");
+    f.write("notes.txt", "base notes\n");
+    f.commit("Base");
+    f.git().run(&["switch", "-c", "upstream"], true, None).unwrap();
+    f.write("conflict.txt", "from upstream\n");
+    f.commit("Upstream update");
+    f.git().run(&["switch", "main"], true, None).unwrap();
+    f.write("conflict.txt", "from main\n");
+    f.commit("Local update");
+    f
+}
+
+#[test]
+fn dirty_diverged_branch_can_be_stashed_rebased_resumed_and_pushed() {
+    let f = divergent_recovery_fixture();
+    let git = f.git();
+    let repo = f.repo.id.clone();
+    let bare_path = f.dir.path().join("upstream.git");
+    let bare = Git::new("git".into(), bare_path.clone());
+    git.run(&["init", "--bare", bare_path.to_str().unwrap()], true, None)
+        .unwrap();
+    f.run(Request::ConfigureRemote {
+        repo: repo.clone(),
+        name: "origin".into(),
+        change: RemoteChange::Add(bare_path.to_str().unwrap().into()),
+    })
+    .unwrap();
+    git.run(&["push", "origin", "refs/heads/upstream:refs/heads/main"], true, None)
+        .unwrap();
+    git.run(&["branch", "--set-upstream-to=origin/main", "main"], true, None)
+        .unwrap();
+    let original = git.status(false).unwrap();
+    assert_eq!((original.ahead, original.behind), (1, 1));
+    assert_eq!(
+        f.run(Request::Remote {
+            repo: repo.clone(),
+            action: "pull".into(),
+            remote: "origin".into(),
+            branch: String::new(),
+        })
+        .unwrap_err()
+        .code,
+        "diverged"
+    );
+
+    f.write("notes.txt", "staged notes\n");
+    git.run(&["add", "--", "notes.txt"], true, None).unwrap();
+    f.write("notes.txt", "unstaged notes\n");
+    f.write("new.txt", "untracked\n");
+    let rebase = || Request::Integrate {
+        repo: repo.clone(),
+        kind: Integration::Rebase,
+        target: "refs/remotes/origin/main".into(),
+        head: original.head.clone(),
+    };
+    assert_eq!(f.run(rebase()).unwrap_err().code, "dirty");
+    f.run(Request::SaveStash {
+        repo: repo.clone(),
+        message: "Preserve local work".into(),
+        include_untracked: true,
+    })
+    .unwrap();
+    let stashes: Vec<RecoveryEntry> =
+        serde_json::from_value(f.run(Request::Stashes { repo: repo.clone() }).unwrap()).unwrap();
+    assert_eq!(stashes.len(), 1);
+    assert!(stashes[0].subject.contains("Preserve local work"));
+    let after_stash = git.status(false).unwrap();
+    assert!(after_stash.files.is_empty(), "{after_stash:?}");
+    assert_eq!(f.run(rebase()).unwrap_err().code, "conflict");
+
+    // Recreate the workspace and repository session with the same persistent store.
+    let reopened = Workspace::new(&f.dir.path().join("prefs.sqlite")).unwrap();
+    let info = reopened.open(&f.repo.path).unwrap();
+    assert!(info.trusted);
+    let repo = &info.id;
+    let run = |request| reopened.dispatch(request, Arc::new(AtomicBool::new(false)), Arc::new(|_| {}));
+    let status: Status = serde_json::from_value(run(Request::Status { repo: repo.clone() }).unwrap()).unwrap();
+    assert_eq!(status.operation.as_deref(), Some("Rebase in progress"));
+    assert_eq!(status.operation_progress, Some((1, 1)));
+    let step = || Request::IntegrationStep {
+        repo: repo.clone(),
+        kind: Integration::Rebase,
+        step: IntegrationStep::Continue,
+    };
+    assert_eq!(run(step()).unwrap_err().code, "conflict");
+
+    let read_conflict = || -> Conflict {
+        serde_json::from_value(
+            run(Request::Conflict {
+                repo: repo.clone(),
+                path: "conflict.txt".into(),
+            })
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let conflict = read_conflict();
+    assert_eq!(conflict.base.unwrap().text.as_deref(), Some("base\n"));
+    assert_eq!(conflict.ours.unwrap().text.as_deref(), Some("from upstream\n"));
+    assert_eq!(conflict.theirs.unwrap().text.as_deref(), Some("from main\n"));
+    let save = |fingerprint| Request::Resolve {
+        repo: repo.clone(),
+        path: "conflict.txt".into(),
+        fingerprint,
+        resolution: Resolution::Edit("combined result\n".into()),
+    };
+    f.write("conflict.txt", "another editor was here\n");
+    assert_eq!(run(save(conflict.fingerprint)).unwrap_err().code, "stale");
+    run(save(read_conflict().fingerprint)).unwrap();
+    run(step()).unwrap();
+    assert_eq!(git.status(false).unwrap().operation, None);
+    let entries: Vec<RecoveryEntry> =
+        serde_json::from_value(run(Request::Reflog { repo: repo.clone() }).unwrap()).unwrap();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.oid == original.head && entry.selector.starts_with("refs/vijigit/recovery/"))
+    );
+    assert!(entries.iter().any(|entry| entry.selector.starts_with("HEAD@{")));
+    run(Request::Branch {
+        repo: repo.clone(),
+        action: "recover".into(),
+        name: "before-rebase".into(),
+        target: original.head.clone(),
+    })
+    .unwrap();
+    assert_eq!(git.status(false).unwrap().branch, "main");
+
+    let stash = &stashes[0];
+    run(Request::UseStash {
+        repo: repo.clone(),
+        action: StashAction::Pop,
+        selector: stash.selector.clone(),
+        oid: stash.oid.clone(),
+    })
+    .unwrap();
+    assert_eq!(git.text(&["show", ":notes.txt"], false).unwrap(), "staged notes\n");
+    assert_eq!(
+        fs::read_to_string(git.cwd.join("notes.txt")).unwrap(),
+        "unstaged notes\n"
+    );
+    assert_eq!(fs::read_to_string(git.cwd.join("new.txt")).unwrap(), "untracked\n");
+    assert_eq!(
+        run(Request::Stashes { repo: repo.clone() })
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    run(Request::PushBranch {
+        repo: repo.clone(),
+        remote: "origin".into(),
+        source: "main".into(),
+        destination: "main".into(),
+        track: false,
+        expected_remote_tip: None,
+    })
+    .unwrap();
+    assert_eq!(
+        bare.text(&["show", "refs/heads/main:conflict.txt"], false).unwrap(),
+        "combined result\n"
+    );
+}
+
+#[test]
+fn merge_resolution_and_abort_use_git_operation_state() {
+    let f = divergent_recovery_fixture();
+    let git = f.git();
+    let repo = f.repo.id.clone();
+    let before = git.status(false).unwrap().head;
+    let start = || Request::Integrate {
+        repo: repo.clone(),
+        kind: Integration::Merge,
+        target: "refs/heads/upstream".into(),
+        head: before.clone(),
+    };
+    let step = |kind, step| Request::IntegrationStep {
+        repo: repo.clone(),
+        kind,
+        step,
+    };
+    assert_eq!(f.run(start()).unwrap_err().code, "conflict");
+    assert_eq!(
+        f.run(step(Integration::Rebase, IntegrationStep::Abort))
+            .unwrap_err()
+            .code,
+        "operation"
+    );
+    f.run(step(Integration::Merge, IntegrationStep::Abort)).unwrap();
+    assert_eq!(git.status(false).unwrap().head, before);
+    assert!(git.status(false).unwrap().files.is_empty());
+    assert_eq!(f.run(start()).unwrap_err().code, "conflict");
+    let conflict: Conflict = serde_json::from_value(
+        f.run(Request::Conflict {
+            repo: repo.clone(),
+            path: "conflict.txt".into(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    f.run(Request::Resolve {
+        repo: repo.clone(),
+        path: "conflict.txt".into(),
+        fingerprint: conflict.fingerprint,
+        resolution: Resolution::Theirs,
+    })
+    .unwrap();
+    f.run(step(Integration::Merge, IntegrationStep::Continue)).unwrap();
+    assert_eq!(git.history(0, "").unwrap()[0].parents.len(), 2);
+    assert_eq!(
+        git.text(&["show", "HEAD:conflict.txt"], false).unwrap(),
+        "from upstream\n"
+    );
+}
+
+#[test]
+fn push_targets_one_branch_and_rejects_a_stale_explicit_lease() {
+    let f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    f.write("a.txt", "base\n");
+    f.commit("Base");
+    let older = git.status(false).unwrap().head;
+    f.write("a.txt", "second\n");
+    f.commit("Advance");
+    let tip = git.status(false).unwrap().head;
+    let bare_path = f.dir.path().join("push.git");
+    git.run(&["init", "--bare", bare_path.to_str().unwrap()], true, None)
+        .unwrap();
+    git.run(&["remote", "add", "origin", bare_path.to_str().unwrap()], true, None)
+        .unwrap();
+    git.run(&["tag", "-a", "release", "-m", "Release"], true, None).unwrap();
+    git.run(&["config", "push.followTags", "true"], true, None).unwrap();
+    git.run(
+        &["config", "remote.origin.push", "+refs/heads/*:refs/heads/*"],
+        true,
+        None,
+    )
+    .unwrap();
+    git.run(&["config", "remote.origin.mirror", "true"], true, None)
+        .unwrap();
+    let push = |source: &str, expected_remote_tip| Request::PushBranch {
+        repo: f.repo.id.clone(),
+        remote: "origin".into(),
+        source: source.into(),
+        destination: "release-line".into(),
+        track: true,
+        expected_remote_tip,
+    };
+    f.run(push("main", None)).unwrap();
+    let bare = Git::new("git".into(), bare_path);
+    assert_eq!(
+        bare.refs()
+            .unwrap()
+            .iter()
+            .map(|r| r.full_name.as_str())
+            .collect::<Vec<_>>(),
+        ["refs/heads/release-line"]
+    );
+    let main = git.refs().unwrap().into_iter().find(|r| r.current).unwrap();
+    assert_eq!(main.upstream_remote, "origin");
+    assert_eq!(main.upstream_ref, "refs/heads/release-line");
+    git.run(&["branch", "old", &older], true, None).unwrap();
+    assert!(f.run(push("old", None)).is_err());
+    assert!(f.run(push("old", Some(older.clone()))).is_err());
+    assert_eq!(bare.refs().unwrap()[0].oid, tip);
+    f.run(push("old", Some(tip.clone()))).unwrap();
+    assert_eq!(bare.refs().unwrap()[0].oid, older);
+    let recovery: Vec<RecoveryEntry> = serde_json::from_value(
+        f.run(Request::Reflog {
+            repo: f.repo.id.clone(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        recovery
+            .iter()
+            .any(|entry| entry.selector.starts_with("refs/vijigit/recovery/push/") && entry.oid == tip)
+    );
+}
+
+#[test]
+fn initialize_and_manage_remotes_through_workspace() {
+    let f = Fixture::new();
+    let path = f.dir.path().join("new repository");
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("keep.txt"), "keep").unwrap();
+    let init = || Request::Init {
+        path: path.to_str().unwrap().into(),
+    };
+    let info: Repository = serde_json::from_value(f.run(init()).unwrap()).unwrap();
+    assert!(!info.trusted);
+    assert!(path.join(".git").is_dir());
+    assert_eq!(fs::read_to_string(path.join("keep.txt")).unwrap(), "keep");
+    assert_eq!(f.run(init()).unwrap_err().code, "init");
+    let configure = |change| Request::ConfigureRemote {
+        repo: info.id.clone(),
+        name: "origin".into(),
+        change,
+    };
+    assert_eq!(
+        f.run(configure(RemoteChange::Add("https://example.test/repo".into())))
+            .unwrap_err()
+            .code,
+        "trust"
+    );
+    f.run(Request::Trust {
+        repo: info.id.clone(),
+        trusted: true,
+    })
+    .unwrap();
+    assert_eq!(
+        f.run(configure(RemoteChange::Add(
+            "https://user:secret@example.test/repo".into()
+        )))
+        .unwrap_err()
+        .code,
+        "url"
+    );
+    f.run(configure(RemoteChange::Add("https://example.test/repo".into())))
+        .unwrap();
+    f.run(configure(RemoteChange::SetUrl("ssh://git@[::1]/repo".into())))
+        .unwrap();
+    let git = Git::new("git".into(), path);
+    assert_eq!(
+        git.text(&["remote", "get-url", "origin"], false).unwrap().trim(),
+        "ssh://git@[::1]/repo"
+    );
+    f.run(configure(RemoteChange::Remove)).unwrap();
+    assert!(git.text(&["remote"], false).unwrap().is_empty());
+}
+
+#[test]
+fn stale_stash_selection_cannot_drop_a_different_entry() {
+    let f = Fixture::new();
+    f.trust();
+    let repo = f.repo.id.clone();
+    f.write("a.txt", "base\n");
+    f.commit("Base");
+    let save = |message: &str| Request::SaveStash {
+        repo: repo.clone(),
+        message: message.into(),
+        include_untracked: false,
+    };
+    let list = || -> Vec<RecoveryEntry> {
+        serde_json::from_value(f.run(Request::Stashes { repo: repo.clone() }).unwrap()).unwrap()
+    };
+    f.write("a.txt", "first\n");
+    f.run(save("First")).unwrap();
+    let first = list().remove(0);
+    f.write("a.txt", "second\n");
+    f.run(save("Second")).unwrap();
+    let use_entry = |entry: &RecoveryEntry, action| Request::UseStash {
+        repo: repo.clone(),
+        action,
+        selector: entry.selector.clone(),
+        oid: entry.oid.clone(),
+    };
+    assert_eq!(f.run(use_entry(&first, StashAction::Drop)).unwrap_err().code, "stale");
+    let entries = list();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].oid, first.oid);
+    f.run(use_entry(&entries[1], StashAction::Apply)).unwrap();
+    assert_eq!(fs::read_to_string(f.git().cwd.join("a.txt")).unwrap(), "first\n");
+    assert_eq!(list().len(), 2);
+    f.run(use_entry(&entries[1], StashAction::Drop)).unwrap();
+    assert_eq!(list().len(), 1);
+}
+
 #[test]
 fn inspection_does_not_execute_configured_signature_verification() {
     let f = Fixture::new();

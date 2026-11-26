@@ -1,0 +1,496 @@
+use crate::{
+    git::{Git, read_worktree, validate_oid, validate_path},
+    model::*,
+};
+use sha2::{Digest, Sha256};
+use std::{fs, io::Write};
+use uuid::Uuid;
+
+pub fn integrate(git: &Git, kind: Integration, target: &str, head: &str) -> Result<()> {
+    validate_oid(head)?;
+    if !target.starts_with("refs/heads/") && !target.starts_with("refs/remotes/") {
+        return Err(AppError::new("branch", "Select a local or remote-tracking branch."));
+    }
+    git.run(&["check-ref-format", target], false, None)?;
+    let target = git.text(
+        &[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{target}^{{commit}}"),
+        ],
+        false,
+    )?;
+    let target = target.trim();
+    validate_oid(target)?;
+    let status = git.status(false)?;
+    if status.head != head || status.branch == "(detached)" {
+        return Err(AppError::new(
+            "stale",
+            "The current branch changed. Refresh before retrying.",
+        ));
+    }
+    require_clean(&status)?;
+    if kind == Integration::Rebase {
+        save_recovery_ref(git, "rebase", head)?;
+    }
+    let args: &[&str] = match kind {
+        Integration::Merge => &["merge", "--ff", "--no-edit", "--no-autostash", "--", target],
+        Integration::Rebase => &[
+            "rebase",
+            "--merge",
+            "--no-autostash",
+            "--no-update-refs",
+            "--no-rebase-merges",
+            "--",
+            target,
+        ],
+    };
+    run_integration(git, args)
+}
+
+fn require_clean(status: &Status) -> Result<()> {
+    if status.operation.is_some() || status.files.iter().any(|f| f.conflict) {
+        return Err(AppError::new(
+            "operation",
+            "Finish the current operation and resolve conflicts first.",
+        ));
+    }
+    if !status.files.is_empty() {
+        return Err(AppError::new(
+            "dirty",
+            "Commit or stash local changes before continuing.",
+        ));
+    }
+    Ok(())
+}
+
+pub fn integration_step(git: &Git, kind: Integration, step: IntegrationStep) -> Result<()> {
+    let status = git.status(false)?;
+    if Integration::in_progress(status.operation.as_deref()) != Some(kind) {
+        return Err(AppError::new(
+            "operation",
+            "The operation changed. Refresh before retrying.",
+        ));
+    }
+    let flag = match step {
+        IntegrationStep::Continue => {
+            if status.files.iter().any(|f| f.conflict) {
+                return Err(AppError::new(
+                    "conflict",
+                    "Resolve the remaining files before continuing.",
+                ));
+            }
+            "--continue"
+        }
+        IntegrationStep::Skip if kind == Integration::Rebase => "--skip",
+        IntegrationStep::Abort => "--abort",
+        IntegrationStep::Skip => return Err(AppError::new("operation", "A merge cannot skip commits.")),
+    };
+    run_integration(git, &[kind.command(), flag])
+}
+
+fn run_integration(git: &Git, args: &[&str]) -> Result<()> {
+    let mut command = git.command(true);
+    command.env("GIT_EDITOR", ":").args(args);
+    git.run_command(command, None).map_err(|error| {
+        if error.code == "git" && git.status(false).is_ok_and(|s| s.files.iter().any(|f| f.conflict)) {
+            AppError::new(
+                "conflict",
+                "Git paused with conflicts. Open Resolve conflicts to continue.",
+            )
+        } else {
+            error
+        }
+    })?;
+    Ok(())
+}
+
+pub fn push(
+    git: &Git,
+    remote: &str,
+    source: &str,
+    destination: &str,
+    track: bool,
+    expected_remote_tip: Option<&str>,
+) -> Result<()> {
+    if !git.text(&["remote"], false)?.lines().any(|name| name == remote) {
+        return Err(AppError::new("remote", "Select a configured remote."));
+    }
+    let source_name = source;
+    let source = format!("refs/heads/{source_name}");
+    let destination = format!("refs/heads/{destination}");
+    for name in [&source, &destination] {
+        git.run(&["check-ref-format", name], false, None)?;
+    }
+    if git
+        .run(&["show-ref", "--verify", "--quiet", "--", &source], false, None)
+        .is_err()
+    {
+        return Err(AppError::new(
+            "branch",
+            format!("Local branch {source_name} no longer exists."),
+        ));
+    }
+    let config = format!("remote.{remote}.mirror=false");
+    let refspec = format!("{source}:{destination}");
+    let mut args = vec![
+        "-c",
+        &config,
+        "push",
+        "--progress",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+    ];
+    if track {
+        args.push("--set-upstream");
+    }
+    let lease;
+    if let Some(expected) = expected_remote_tip {
+        validate_oid(expected)?;
+        if expected.bytes().all(|b| b == b'0') {
+            return Err(AppError::new(
+                "lease",
+                "Fetch the destination branch before replacing its history.",
+            ));
+        }
+        lease = format!("--force-with-lease={destination}:{expected}");
+        args.push(&lease);
+        save_recovery_ref(git, "push", expected)?;
+    }
+    args.extend(["--", remote, &refspec]);
+    git.run(&args, true, None)?;
+    Ok(())
+}
+
+fn save_recovery_ref(git: &Git, operation: &str, oid: &str) -> Result<()> {
+    git.run(
+        &[
+            "update-ref",
+            "--create-reflog",
+            "-m",
+            &format!("VijiGit: before {operation}"),
+            &format!("refs/vijigit/recovery/{operation}/{oid}"),
+            oid,
+        ],
+        true,
+        None,
+    )?;
+    Ok(())
+}
+
+pub fn entries(git: &Git, stashes: bool) -> Result<Vec<RecoveryEntry>> {
+    let args: &[&str] = if stashes {
+        &["stash", "list", "--format=%gd%x00%H%x00%gs", "-z"]
+    } else {
+        &["reflog", "show", "-100", "--format=%gd%x00%H%x00%gs", "-z"]
+    };
+    let output = git.text(args, false)?;
+    let mut entries = output
+        .split_terminator('\0')
+        .collect::<Vec<_>>()
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|row| RecoveryEntry {
+            selector: row[0].into(),
+            oid: row[1].into(),
+            subject: row[2].into(),
+        })
+        .collect::<Vec<_>>();
+    if !stashes {
+        let saved = git.text(
+            &[
+                "for-each-ref",
+                "--count=100",
+                "--sort=-creatordate",
+                "--format=%(refname)%00%(objectname)%00%(subject)",
+                "refs/vijigit/recovery/",
+            ],
+            false,
+        )?;
+        let refs = saved.lines().filter_map(|line| {
+            let mut fields = line.splitn(3, '\0');
+            Some(RecoveryEntry {
+                selector: fields.next()?.into(),
+                oid: fields.next()?.into(),
+                subject: fields.next()?.into(),
+            })
+        });
+        entries.splice(0..0, refs);
+    }
+    Ok(entries)
+}
+
+pub fn save_stash(git: &Git, message: &str, include_untracked: bool) -> Result<()> {
+    let status = git.status(false)?;
+    if status.operation.is_some() || status.files.iter().any(|f| f.conflict) {
+        return Err(AppError::new(
+            "operation",
+            "Finish the current operation and resolve conflicts before stashing.",
+        ));
+    }
+    if status.head == "(initial)" {
+        return Err(AppError::new(
+            "stash",
+            "Create the first commit before stashing changes.",
+        ));
+    }
+    if !status.files.iter().any(|f| include_untracked || f.index != "?") {
+        return Err(AppError::new("stash", "There are no selected changes to stash."));
+    }
+    // Stash uses its own pathspecs when cleaning the untracked files it just saved.
+    let mut args = vec!["--no-literal-pathspecs", "stash", "push"];
+    if include_untracked {
+        args.push("--include-untracked");
+    }
+    if !message.trim().is_empty() {
+        args.extend(["--message", message.trim()]);
+    }
+    let mut command = git.command(true);
+    command.args(args);
+    git.run_command(command, None)?;
+    Ok(())
+}
+
+pub fn use_stash(git: &Git, action: StashAction, selector: &str, oid: &str) -> Result<()> {
+    validate_oid(oid)?;
+    let check = || {
+        let valid = selector
+            .strip_prefix("stash@{")
+            .and_then(|s| s.strip_suffix('}'))
+            .is_some_and(|index| !index.is_empty() && index.bytes().all(|b| b.is_ascii_digit()));
+        valid
+            && git
+                .text(&["rev-parse", "--verify", "--end-of-options", selector], false)
+                .is_ok_and(|current| current.trim() == oid)
+    };
+    if !matches!(action, StashAction::Drop) {
+        let status = git.status(false)?;
+        if status.operation.is_some() || status.files.iter().any(|f| f.conflict) {
+            return Err(AppError::new(
+                "operation",
+                "Finish the current operation before applying a stash.",
+            ));
+        }
+    }
+    if !check() {
+        return Err(AppError::new(
+            "stale",
+            "The stash list changed. Reopen it and select the entry again.",
+        ));
+    }
+    if !matches!(action, StashAction::Drop) {
+        if let Err(error) = git.run(
+            &["--no-literal-pathspecs", "stash", "apply", "--index", oid],
+            true,
+            None,
+        ) {
+            if error.code == "git" && git.status(false).is_ok_and(|s| s.files.iter().any(|f| f.conflict)) {
+                return Err(AppError::new(
+                    "conflict",
+                    "The stash was kept. Resolve the working tree conflicts before continuing.",
+                ));
+            }
+            return Err(error);
+        }
+        if matches!(action, StashAction::Apply) {
+            return Ok(());
+        }
+        if !check() {
+            return Err(AppError::new(
+                "stale",
+                "The stash was applied. The stash list changed, so no entry was dropped.",
+            ));
+        }
+    }
+    git.run(&["stash", "drop", selector], true, None)?;
+    Ok(())
+}
+
+struct StageVersion {
+    mode: String,
+    oid: String,
+}
+
+struct ConflictState {
+    stages: [Option<StageVersion>; 3],
+    fingerprint: String,
+    result: Option<String>,
+}
+
+fn editable_text(bytes: Vec<u8>) -> Option<String> {
+    if bytes.len() > 1024 * 1024 || bytes.contains(&0) {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+fn conflict_state(git: &Git, path: &str) -> Result<ConflictState> {
+    validate_path(path)?;
+    let index = git.run(&["ls-files", "--unmerged", "-z", "--", path], false, None)?;
+    let mut stages = [None, None, None];
+    for row in index.split(|b| *b == 0).filter(|row| !row.is_empty()) {
+        let row = std::str::from_utf8(row).map_err(|_| AppError::new("encoding", "Cannot read the conflict path."))?;
+        let Some((header, name)) = row.split_once('\t') else {
+            continue;
+        };
+        if name != path {
+            continue;
+        }
+        let mut fields = header.split_whitespace();
+        if let (Some(mode), Some(oid), Some(stage)) = (fields.next(), fields.next(), fields.next())
+            && let Some(slot) = stage
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| i.checked_sub(1))
+                .and_then(|i| stages.get_mut(i))
+        {
+            *slot = Some(StageVersion {
+                mode: mode.into(),
+                oid: oid.into(),
+            });
+        }
+    }
+    if stages.iter().all(Option::is_none) {
+        return Err(AppError::new(
+            "stale",
+            "This file no longer has an unresolved conflict.",
+        ));
+    }
+    let worktree = git.cwd.join(path);
+    let mut hash = Sha256::new();
+    hash.update(&index);
+    let result = match fs::symlink_metadata(&worktree) {
+        Ok(meta) if meta.is_file() && meta.len() <= 1024 * 1024 => {
+            let bytes = read_worktree(&git.cwd, path)?;
+            hash.update(b"file");
+            hash.update(&bytes);
+            editable_text(bytes)
+        }
+        Ok(meta) => {
+            hash.update(format!("{:?} {:?} {}", meta.file_type(), meta.modified(), meta.len()));
+            None
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            hash.update(b"missing");
+            None
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let result = result.filter(|_| stages.iter().flatten().all(|v| v.mode.starts_with("100")));
+    let fingerprint = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok(ConflictState {
+        stages,
+        fingerprint,
+        result,
+    })
+}
+
+pub fn conflict(git: &Git, path: &str) -> Result<Conflict> {
+    let state = conflict_state(git, path)?;
+    let version = |stage: &Option<StageVersion>| -> Result<Option<ConflictVersion>> {
+        stage
+            .as_ref()
+            .map(|v| {
+                let text = if v.mode.starts_with("100") {
+                    let size = git.text(&["cat-file", "-s", &v.oid], false)?;
+                    if size.trim().parse::<u64>().is_ok_and(|n| n <= 1024 * 1024) {
+                        editable_text(git.run(&["cat-file", "blob", &v.oid], false, None)?)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                Ok(ConflictVersion { text })
+            })
+            .transpose()
+    };
+    Ok(Conflict {
+        fingerprint: state.fingerprint,
+        base: version(&state.stages[0])?,
+        ours: version(&state.stages[1])?,
+        theirs: version(&state.stages[2])?,
+        result: state.result,
+    })
+}
+
+pub fn resolve(git: &Git, path: &str, fingerprint: &str, resolution: Resolution) -> Result<()> {
+    let state = conflict_state(git, path)?;
+    if state.fingerprint != fingerprint {
+        return Err(AppError::new(
+            "stale",
+            "The index or file changed. Reopen the conflict before saving.",
+        ));
+    }
+    match resolution {
+        Resolution::Edit(text) => {
+            if state.result.is_none() || text.len() > 1024 * 1024 || text.contains('\0') {
+                return Err(AppError::new("conflict", "The editor supports text files up to 1 MiB."));
+            }
+            let file = git.cwd.join(path);
+            let canonical = file.canonicalize()?;
+            if file != canonical || !fs::symlink_metadata(&file)?.is_file() {
+                return Err(AppError::new(
+                    "invalidPath",
+                    "Choose a regular file inside the working tree.",
+                ));
+            }
+            let temporary = file.with_file_name(format!(".vijigit-{}.tmp", Uuid::new_v4()));
+            let replace = (|| -> std::io::Result<()> {
+                let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+                output.write_all(text.as_bytes())?;
+                output.set_permissions(fs::metadata(&file)?.permissions())?;
+                drop(output);
+                fs::rename(&temporary, &file)
+            })();
+            if replace.is_err() {
+                let _ = fs::remove_file(&temporary);
+            }
+            replace?;
+        }
+        Resolution::Ours | Resolution::Theirs => {
+            let ours = matches!(resolution, Resolution::Ours);
+            let stage = if ours { &state.stages[1] } else { &state.stages[2] };
+            let Some(stage) = stage else {
+                git.run(&["rm", "--", path], true, None)?;
+                return Ok(());
+            };
+            if stage.mode == "160000" {
+                return Err(AppError::new(
+                    "conflict",
+                    "Select the submodule commit in the terminal, then mark it resolved.",
+                ));
+            }
+            let side = if ours { "--ours" } else { "--theirs" };
+            git.run(&["checkout", side, "--", path], true, None)?;
+            let entry = format!("{},{},{path}", stage.mode, stage.oid);
+            git.run(&["update-index", "--cacheinfo", &entry], true, None)
+                .map_err(after_worktree_change)?;
+            return Ok(());
+        }
+        Resolution::MarkResolved => {}
+    }
+    if fs::symlink_metadata(git.cwd.join(path)).is_ok_and(|m| m.is_dir())
+        && !state.stages.iter().flatten().any(|v| v.mode == "160000")
+    {
+        return Err(AppError::new(
+            "conflict",
+            "Resolve the file/directory collision before marking this path resolved.",
+        ));
+    }
+    git.run(&["add", "-A", "--", path], true, None)
+        .map_err(after_worktree_change)?;
+    Ok(())
+}
+
+fn after_worktree_change(error: AppError) -> AppError {
+    AppError::new(
+        &error.code,
+        format!(
+            "Git did not stage the file. Reopen the conflict before retrying. {}",
+            error.message
+        ),
+    )
+}

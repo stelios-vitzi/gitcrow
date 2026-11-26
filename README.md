@@ -2,7 +2,7 @@
 
 A quiet, capable desktop Git client for Windows, macOS and Linux. It is a single native Rust executable: the UI is drawn with [egui](https://github.com/emilk/egui) on OpenGL, Git runs as the system `git` binary, and preferences live in a small SQLite file. There is no webview or JavaScript runtime.
 
-VijiGit is an **unsigned development alpha**. The daily Git workflow is implemented; advanced merge/rebase/conflict tooling is tracked in [the backlog](docs/backlog.md). See [security notes](docs/security.md) and [validation status](docs/status.md) before relying on it.
+VijiGit is an **unsigned development alpha**. It supports daily Git work and in-app merge and rebase recovery. See [the backlog](docs/backlog.md), [security notes](docs/security.md), and [validation status](docs/status.md) before relying on it.
 
 ## Run locally
 
@@ -17,7 +17,7 @@ cargo run --release                 # open the app
 cargo run --release -- path/to/repo # open a repository straight away
 ```
 
-Open a repository or clone into a new directory. New repositories open in inspection mode; **Trust** enables Git commands, hooks and terminals. Existing credential helpers, SSH agents and signing configuration are used, and a temporary credential prompt appears when Git needs one. No Git credentials are stored.
+Open a repository, clone into a new directory, or initialize an existing folder. New repositories open in inspection mode. **Trust** enables Git commands, hooks and terminals. Existing credential helpers, SSH agents and signing configuration are used, and a temporary credential prompt appears when Git needs one. No Git credentials are stored.
 
 ## Commands
 
@@ -37,7 +37,11 @@ Open several repositories in tabs. Browse the commit graph, select a commit, the
 
 **Local changes** separates staged and unstaged files. Stage whole files with the row button or double-click, or stage single hunks from the diff. New, deleted, renamed and binary files are staged whole. Stale hunks are rejected and must be refreshed. Commit subject/body drafts persist per repository.
 
-Pull is fast-forward only; it refuses divergent history and dirty working trees. Branch deletion is limited to merged branches. No automatic stash, destructive reset or force push is performed. In-progress merge/rebase/cherry-pick states are detected and need terminal recovery in this milestone.
+**Pull** tries a fast-forward. If histories diverge, choose **Merge** or **Rebase** in **Integrate branches**. If the working tree is dirty, open **Stashes** to save your work, optionally including untracked files. Apply, pop, and drop are available in the same dialog.
+
+Use **Review** to resume a paused merge or rebase, including after reopening the repository. Select a conflicted file to read Base, Ours, and Theirs and edit the result or choose a side. The **Recovery history** command shows recent HEAD reflog entries and saved tips, and can create a branch at any listed commit. Rebase flattens local merges and saves the original tip before starting.
+
+Use **Manage remotes** in the command palette to add or remove a remote or change its fetch URL. **Push** shows the local branch, remote, and destination branch before sending. Replacing remote history requires explicit confirmation and a lease against the fetched tip. The previous remote tip is saved in Recovery history. Branch deletion is limited to merged branches.
 
 **Preferences** sets theme (system/light/dark), density, interface size, diff layout, and the Git, shell and editor **executable paths** (no arguments). The embedded terminal prefers Git Bash on Windows with a PowerShell fallback, and `$SHELL` elsewhere. External terminals use `x-terminal-emulator` on Linux and Terminal.app on macOS.
 

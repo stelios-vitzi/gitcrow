@@ -8,7 +8,7 @@ use super::{
     time,
     widgets::{self, Button, ChipKind},
 };
-use crate::model::Preferences;
+use crate::model::{Integration, Preferences};
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, ResizeDirection, Sense, Shape, Stroke, Ui,
     UiBuilder, Vec2, pos2, vec2,
@@ -34,6 +34,7 @@ pub enum NoticeAction {
     Trust,
     Settings,
     Terminal,
+    Resolve,
 }
 
 fn child(ui: &mut Ui, rect: Rect) -> Ui {
@@ -452,12 +453,19 @@ fn notices(app: &App, tab: &Tab) -> Vec<Notice> {
             action: Some(("Trust", NoticeAction::Trust)),
         });
     }
-    if let Some(op) = &tab.status.operation {
+    let operation = tab.status.operation.as_deref();
+    let conflicts = tab.status.files.iter().any(|file| file.conflict);
+    if let Some(op) = operation.or(conflicts.then_some("Unresolved conflicts")) {
+        let resolve = conflicts || Integration::in_progress(operation).is_some();
         list.push(Notice {
             key: format!("operation:{op}"),
             icon: Icon::Alert,
-            text: format!("{op}. Resolve, then continue or abort in the terminal. Changes are preserved."),
-            action: tab.can_write().then_some(("Terminal", NoticeAction::Terminal)),
+            text: op.into(),
+            action: tab.can_write().then_some(if resolve {
+                ("Review operation", NoticeAction::Resolve)
+            } else {
+                ("Terminal", NoticeAction::Terminal)
+            }),
         });
     }
     list.retain(|n| !app.prefs.hidden_warnings.contains(&n.key));
@@ -832,6 +840,7 @@ fn paint_notice(ui: &mut Ui, t: &Theme, r: Rect, notice: &Notice, out: &mut Vec<
                 NoticeAction::Trust => Intent::Trust(true),
                 NoticeAction::Settings => Intent::Settings,
                 NoticeAction::Terminal => Intent::ToggleTerminal,
+                NoticeAction::Resolve => Intent::Integrate,
             });
         }
     }
@@ -1033,21 +1042,35 @@ fn history_panel(
     if fetch.show(&mut bui, t).on_hover_text("Fetch from remote").clicked() {
         out.push(Intent::Fetch);
     }
-    let mut pull = if compact {
+    let recovering = Integration::in_progress(tab.status.operation.as_deref()).is_some()
+        || tab.status.files.iter().any(|f| f.conflict);
+    let mut pull = if recovering && compact {
+        Button::icon(Icon::Alert).height(control)
+    } else if recovering {
+        Button::new("Review").with_icon(Icon::Alert)
+    } else if compact {
         Button::icon(Icon::Down).height(control)
     } else {
         Button::new("Pull").with_icon(Icon::Down)
     }
-    .enabled(remote_ok && tab.status.upstream.is_some());
-    if tab.status.behind > 0 && !compact {
+    .enabled(if recovering {
+        can
+    } else {
+        remote_ok && tab.status.upstream.is_some()
+    });
+    if !recovering && tab.status.behind > 0 && !compact {
         pull = pull.count(tab.status.behind);
     }
     if pull
         .show(&mut bui, t)
-        .on_hover_text("Pull (fast-forward only)")
+        .on_hover_text(if recovering {
+            "Review operation"
+        } else {
+            "Pull (fast-forward only)"
+        })
         .clicked()
     {
-        out.push(Intent::Pull);
+        out.push(if recovering { Intent::Integrate } else { Intent::Pull });
     }
     let ahead = tab.status.ahead;
     let mut push = if compact {
@@ -1060,7 +1083,7 @@ fn history_panel(
             && (ahead > 0
                 || tab.status.upstream.is_none() && !tab.status.branch.is_empty() && !tab.status.head.is_empty()),
     )
-    .enabled(remote_ok);
+    .enabled(remote_ok && !recovering);
     if ahead > 0 && !compact {
         push = push.count(ahead);
     }
@@ -2086,7 +2109,11 @@ fn changes_view(
                     if acted || (response.double_clicked() && can && !f.conflict) {
                         out.push(Intent::Stage(paths, staged_group));
                     } else if response.clicked() {
-                        out.push(Intent::LoadFile(f.path.clone(), staged_group));
+                        if can && f.conflict {
+                            out.push(Intent::ResolveConflict(f.path.clone()));
+                        } else {
+                            out.push(Intent::LoadFile(f.path.clone(), staged_group));
+                        }
                     }
                     response.context_menu(|ui| {
                         if ui
@@ -2331,7 +2358,7 @@ fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
     } else {
         40.0 + app.recent.len().min(8) as f32 * 48.0
     };
-    let total_h = 64.0 + 24.0 + 60.0 + 16.0 + 44.0 + 32.0 + 36.0 + recent_h;
+    let total_h = 64.0 + 24.0 + 60.0 + 16.0 + 44.0 + 32.0 + 36.0 + 34.0 + recent_h;
     let top = (shell.center().y - total_h / 2.0).max(shell.top() + 24.0);
     let cx = shell.center().x;
     let painter = ui.painter().clone();
@@ -2387,7 +2414,24 @@ fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
     {
         app.intents.push(Intent::CloneDialog);
     }
-    y += 32.0 + 40.0;
+    y += 40.0;
+    let init = Button::new("Initialize repository")
+        .with_icon(Icon::Plus)
+        .enabled(app.busy.is_none());
+    let iw = init.measure(ui).x;
+    if init
+        .height(30.0)
+        .show_at(
+            ui,
+            t,
+            Rect::from_min_size(pos2(cx - iw / 2.0, y), vec2(iw, 30.0)),
+            Id::unique("welcome-init"),
+        )
+        .clicked()
+    {
+        app.intents.push(Intent::Init);
+    }
+    y += 32.0 + 34.0;
     if !app.recent.is_empty() {
         painter.text(
             pos2(cx - col_w / 2.0 + 12.0, y),

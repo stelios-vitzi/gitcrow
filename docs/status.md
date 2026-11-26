@@ -16,9 +16,18 @@ Features:
 - **Terminals:** embedded and external, plus an operation log, progress and cancellation.
 - **Window:** pane, window and theme state persist between runs.
 
-Status and refs refresh while the window is focused and when it regains focus. External ref changes reload history. A replaced read cancels its Git subprocess, and stale results are dropped. Bare repositories are history-only. Existing conflict/sequencer states show terminal recovery guidance. Advanced merge, rebase, squash, tag mutation and conflict editing are not implemented; see [milestone 2](backlog.md).
+Status and refs refresh while the window is focused and when it regains focus. External ref changes reload history. A replaced read cancels its Git subprocess, and stale results are dropped. Bare repositories are history-only.
 
-## Validation
+The next milestone adds repository initialization, remote management, explicit push targets, stashes, and recovery history. Merge and rebase can pause for conflict resolution and resume after reopening the repository. The conflict editor displays Base, Ours, Theirs, and an editable text result. It also offers whole-side resolution. Rebase and lease-protected pushes save the previous tip as a local recovery ref. Interactive rebase, tag mutation, and dedicated controls for cherry-pick and revert remain in the [backlog](backlog.md).
+
+## November 27 workflow validation
+
+- Windows release-profile suite: 32 tests passed, including packaged askpass and the PTY lifecycle.
+- The divergent-branch fixture verifies stash, conflict, reopen, resolve, continue, restore staged and unstaged changes, and push. Other fixtures cover merge abort, stale stash selection, remote setup, and stale lease rejection.
+- The separate 50,000-commit fixture passed. Deep-page backend latency was about 158 ms.
+- Formatting and Clippy passed. The new dialogs still need live visual checks and native macOS and Linux smoke tests.
+
+## November 26 baseline validation
 
 | Check | Local result |
 | --- | --- |

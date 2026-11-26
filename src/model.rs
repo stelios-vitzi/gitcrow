@@ -54,6 +54,86 @@ pub struct Status {
     pub behind: u32,
     pub files: Vec<FileChange>,
     pub operation: Option<String>,
+    #[serde(default)]
+    pub operation_progress: Option<(u32, u32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Integration {
+    Merge,
+    Rebase,
+}
+
+impl Integration {
+    pub fn command(self) -> &'static str {
+        match self {
+            Self::Merge => "merge",
+            Self::Rebase => "rebase",
+        }
+    }
+
+    pub fn in_progress(operation: Option<&str>) -> Option<Self> {
+        match operation {
+            Some("Merge in progress") => Some(Self::Merge),
+            Some("Rebase in progress") => Some(Self::Rebase),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IntegrationStep {
+    Continue,
+    Skip,
+    Abort,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StashAction {
+    Apply,
+    Pop,
+    Drop,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteChange {
+    Add(String),
+    SetUrl(String),
+    Remove,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecoveryEntry {
+    pub selector: String,
+    pub oid: String,
+    pub subject: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConflictVersion {
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Conflict {
+    pub fingerprint: String,
+    pub base: Option<ConflictVersion>,
+    pub ours: Option<ConflictVersion>,
+    pub theirs: Option<ConflictVersion>,
+    pub result: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Resolution {
+    Edit(String),
+    Ours,
+    Theirs,
+    MarkResolved,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +154,10 @@ pub struct GitRef {
     pub kind: String,
     pub current: bool,
     pub upstream: String,
+    #[serde(default)]
+    pub upstream_remote: String,
+    #[serde(default)]
+    pub upstream_ref: String,
     pub oid: String,
     #[serde(default)]
     pub ahead: u32,
@@ -220,9 +304,64 @@ pub enum Request {
         remote: String,
         branch: String,
     },
+    PushBranch {
+        repo: String,
+        remote: String,
+        source: String,
+        destination: String,
+        track: bool,
+        #[serde(default)]
+        expected_remote_tip: Option<String>,
+    },
+    ConfigureRemote {
+        repo: String,
+        name: String,
+        change: RemoteChange,
+    },
+    Integrate {
+        repo: String,
+        kind: Integration,
+        target: String,
+        head: String,
+    },
+    IntegrationStep {
+        repo: String,
+        kind: Integration,
+        step: IntegrationStep,
+    },
+    Conflict {
+        repo: String,
+        path: String,
+    },
+    Resolve {
+        repo: String,
+        path: String,
+        fingerprint: String,
+        resolution: Resolution,
+    },
+    Stashes {
+        repo: String,
+    },
+    SaveStash {
+        repo: String,
+        message: String,
+        include_untracked: bool,
+    },
+    UseStash {
+        repo: String,
+        action: StashAction,
+        selector: String,
+        oid: String,
+    },
+    Reflog {
+        repo: String,
+    },
     Clone {
         url: String,
         destination: String,
+    },
+    Init {
+        path: String,
     },
     Identity {
         repo: String,
