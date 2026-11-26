@@ -135,6 +135,7 @@ pub fn start(path: &Path, shell: &str, output: Arc<dyn Fn(Vec<u8>) + Send + Sync
     })))
 }
 pub fn external(path: &Path, shell: &str) -> Result<()> {
+    #[cfg(any(windows, target_os = "linux"))]
     let shell = if shell.is_empty() {
         default_shell()
     } else {
@@ -152,6 +153,8 @@ pub fn external(path: &Path, shell: &str) -> Result<()> {
     }
     #[cfg(target_os = "macos")]
     {
+        // Terminal.app chooses the shell from its default profile.
+        let _ = shell;
         Command::new("open").arg("-a").arg("Terminal").arg(path).spawn()?;
     }
     #[cfg(target_os = "linux")]
