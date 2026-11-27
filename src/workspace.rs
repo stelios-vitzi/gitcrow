@@ -293,9 +293,10 @@ impl Workspace {
                     Request::CompareDiff { base, target, path, .. } => {
                         Ok(json!(git.compare_diff(&path, &base, &target)?))
                     }
-                    Request::Refs { .. } => Ok(
-                        json!({"refs":git.refs()?,"remotes":git.text(&["remote"], false)?.lines().collect::<Vec<_>>()}),
-                    ),
+                    Request::Refs { .. } => {
+                        let (remotes, hosts) = crate::git::parse_remotes(&git.text(&["remote", "-v"], false)?);
+                        Ok(json!({"refs":git.refs()?,"remotes":remotes,"hosts":hosts}))
+                    }
                     Request::CommitDetails { oid, .. } => {
                         let message = git.commit_message(&oid)?;
                         let parents = git.text(&["rev-list", "--parents", "-n", "1", &oid], false)?;

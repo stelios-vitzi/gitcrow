@@ -2,6 +2,7 @@
 //! sunken fields with a focus ring, segmented controls, chips and key caps.
 use super::{
     icons::{self, Icon},
+    logos,
     theme::{self, Theme, with_alpha},
 };
 use eframe::egui::{
@@ -10,6 +11,35 @@ use eframe::egui::{
 };
 
 pub const SPLITTER_GAP: f32 = 8.0;
+
+/// egui's menu style with tighter rows: menu items size to their text instead of the
+/// 26px control height. Touch-sized (compact) windows keep the larger targets.
+fn menu_style(touch: bool) -> impl Fn(&mut egui::Style) + Send + Sync + 'static {
+    move |style| {
+        egui::containers::menu::menu_style(style);
+        if !touch {
+            style.spacing.interact_size.y = 20.0;
+            style.spacing.button_padding.y = 2.0;
+            style.spacing.item_spacing.y = 1.0;
+        }
+    }
+}
+
+fn touch(response: &Response) -> bool {
+    response.ctx.content_rect().width() <= super::views::COMPACT_BREAKPOINT
+}
+
+/// Right-click menu on `response`, in the compact menu style.
+pub fn context_menu(response: &Response, add: impl FnOnce(&mut Ui)) {
+    egui::Popup::context_menu(response)
+        .style(menu_style(touch(response)))
+        .show(add);
+}
+
+/// Drop-down menu toggled by clicking `response`, in the compact menu style.
+pub fn popup_menu(response: &Response, add: impl FnOnce(&mut Ui)) {
+    egui::Popup::menu(response).style(menu_style(touch(response))).show(add);
+}
 
 #[derive(Clone, Copy)]
 pub enum SplitSide {
@@ -607,8 +637,8 @@ pub enum ChipKind {
     Head(Color32),
     /// A local branch, in its lane colour.
     Lane(Color32),
-    /// A remote-tracking branch, in its lane colour.
-    Remote(Color32),
+    /// A remote-tracking branch, in its lane colour, with its host's logo when known.
+    Remote(Color32, Option<logos::Host>),
     Tag,
 }
 
@@ -626,7 +656,7 @@ pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kin
     let (bg, fg, outline, font) = match kind {
         ChipKind::Head(c) => (c, t.on_lane, None, theme::semibold(10.0)),
         ChipKind::Lane(c) => (with_alpha(c, 0.26), chip_text(t, c), None, theme::medium(10.0)),
-        ChipKind::Remote(c) => (
+        ChipKind::Remote(c, _) => (
             with_alpha(c, 0.10),
             chip_text(t, c),
             Some(with_alpha(c, 0.75)),
@@ -635,19 +665,22 @@ pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kin
         ChipKind::Tag => (with_alpha(t.tag, 0.24), chip_text(t, t.tag), None, theme::medium(10.0)),
     };
     let g = painter.layout_no_wrap(text.to_owned(), font, fg);
-    let icon_w = if matches!(kind, ChipKind::Tag) { 14.0 } else { 0.0 };
+    let icon_w = if matches!(kind, ChipKind::Tag | ChipKind::Remote(_, Some(_))) {
+        14.0
+    } else {
+        0.0
+    };
     let rect = Rect::from_min_size(pos2(x, cy - 8.0), vec2(g.size().x + 12.0 + icon_w, 16.0));
     painter.rect_filled(rect, 4, bg);
     if let Some(stroke) = outline {
         painter.rect_stroke(rect, 4, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
     }
-    if icon_w > 0.0 {
-        icons::paint(
-            painter,
-            Rect::from_min_size(pos2(rect.left() + 5.0, cy - 5.0), Vec2::splat(10.0)),
-            icons::Icon::Tag,
-            fg,
-        );
+    let icon_rect = Rect::from_min_size(pos2(rect.left() + 5.0, cy - 5.0), Vec2::splat(10.0));
+    match kind {
+        ChipKind::Tag => icons::paint(painter, icon_rect, icons::Icon::Tag, fg),
+        // The mark takes the chip's text colour so it sits inside the lane colour scheme.
+        ChipKind::Remote(_, Some(host)) => logos::paint_host(painter, icon_rect, host, Some(fg), t),
+        _ => {}
     }
     painter.galley(pos2(rect.left() + 6.0 + icon_w, cy - g.size().y / 2.0), g, fg);
     rect.width()

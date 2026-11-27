@@ -599,6 +599,47 @@ pub fn version_warning(version: &str) -> Option<String> {
         ))
     }
 }
+/// Remote names in `git remote -v` order, and the host each fetch URL points at.
+/// Only hostnames leave this function: credentials, ports and paths are dropped.
+pub fn parse_remotes(listing: &str) -> (Vec<String>, std::collections::BTreeMap<String, String>) {
+    let mut names: Vec<String> = Vec::new();
+    let mut hosts = std::collections::BTreeMap::new();
+    for line in listing.lines() {
+        let (name, rest) = line.split_once('\t').unwrap_or((line, ""));
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+        let url = rest.strip_suffix(" (fetch)").or_else(|| rest.strip_suffix(" (push)"));
+        if let Some(host) = url.and_then(remote_host)
+            && !hosts.contains_key(name)
+        {
+            hosts.insert(name.to_owned(), host);
+        }
+    }
+    (names, hosts)
+}
+
+/// The lowercase host a remote URL points at; `None` for local paths and `file://` URLs.
+pub fn remote_host(url: &str) -> Option<String> {
+    let url = url.trim();
+    let host = match url.split_once("://") {
+        Some((scheme, _)) if scheme.eq_ignore_ascii_case("file") => return None,
+        Some((_, rest)) => {
+            let authority = rest.split(['/', '?', '#']).next()?;
+            crate::credentials::host(authority.rsplit('@').next()?).ok()?
+        }
+        None => crate::ssh::ssh_host(url)?,
+    };
+    Some(match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name.to_owned(),
+        _ => host,
+    })
+}
+
 pub fn read_worktree(root: &Path, path: &str) -> Result<Vec<u8>> {
     validate_path(path)?;
     let resolved = root.join(path).canonicalize()?;
@@ -720,5 +761,40 @@ pub fn parse_diff(text: String) -> Diff {
         hunks,
         partial,
         binary,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_hosts_drop_credentials_ports_and_paths() {
+        assert_eq!(
+            remote_host("https://user:token@GitHub.com/a/b.git").as_deref(),
+            Some("github.com")
+        );
+        assert_eq!(
+            remote_host("ssh://git@gitlab.example.com:2222/x/y.git").as_deref(),
+            Some("gitlab.example.com")
+        );
+        assert_eq!(
+            remote_host("git@bitbucket.org:team/repo.git").as_deref(),
+            Some("bitbucket.org")
+        );
+        assert_eq!(remote_host("https://[::1]:8443/repo").as_deref(), Some("[::1]"));
+        assert_eq!(remote_host("file:///srv/repo.git"), None);
+        assert_eq!(remote_host("/srv/repo.git"), None);
+        assert_eq!(remote_host("../sibling"), None);
+    }
+
+    #[test]
+    fn parses_remote_listing_in_order() {
+        let listing = "nourl\t\norigin\thttps://u:t@github.com/a/b.git (fetch)\norigin\thttps://u:t@github.com/a/b.git (push)\nup\tgit@gitlab.com:x/y.git (fetch)\nup\tgit@gitlab.com:x/y.git (push)\n";
+        let (names, hosts) = parse_remotes(listing);
+        assert_eq!(names, ["nourl", "origin", "up"]);
+        assert_eq!(hosts.get("origin").map(String::as_str), Some("github.com"));
+        assert_eq!(hosts.get("up").map(String::as_str), Some("gitlab.com"));
+        assert!(!hosts.contains_key("nourl"));
     }
 }

@@ -4,7 +4,7 @@ use super::{
     App, DetailTab, Intent, PaneSizes, Scope, Tab, View,
     diff::{self, Layout as DiffLayout},
     icons::{self, Icon},
-    power,
+    logos, power,
     theme::{self, Theme, with_alpha},
     time,
     widgets::{self, Button, ChipKind, SplitSide, Splitter},
@@ -205,7 +205,7 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
     let mac = cfg!(target_os = "macos");
     let compact = compact(ui);
     if compact && !mac {
-        drag.context_menu(|ui| {
+        widgets::context_menu(&drag, |ui| {
             let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
             for (label, intent) in [
                 ("Minimize", Intent::Minimize),
@@ -527,6 +527,9 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
     let tab_h = if compact { 36.0 } else { 22.0 };
     let plus = if compact { 36.0 } else { 24.0 };
     let name_width = |available: f32| (available - 36.0).clamp(1.0, 160.0);
+    // Tabs with uncommitted changes carry a dot before the name.
+    const DOT: f32 = 12.0;
+    let dot = |tab: &super::Tab| if tab.dirty { DOT } else { 0.0 };
     let open_width = plus + 4.0;
     // Which tabs fit before `limit`: (index, width, label cap) for each visible tab, plus the hidden ones.
     let layout = |limit: f32| {
@@ -541,6 +544,7 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
             )
             .size()
             .x + 40.0
+                + dot(tab)
         });
         let (mut shown, mut hidden) = (Vec::new(), Vec::new());
         for (i, tab) in app.tabs.iter().enumerate() {
@@ -553,7 +557,7 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
             let available = limit - x - open_width - reserve;
             let max_label = if active { name_width(available) } else { 160.0 };
             let g = widgets::elided(ui.painter(), &tab.info.name, theme::medium(10.5), t.text1, max_label);
-            let w = g.size().x + 10.0 + 6.0 + 20.0;
+            let w = g.size().x + 10.0 + 6.0 + 20.0 + dot(tab);
             if w + 4.0 > available && !active {
                 hidden.push(i);
                 continue;
@@ -574,10 +578,15 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
         let response = Button::icon(Icon::ChevDown)
             .show_at(&mut ui, t, r, Id::unique("tab-overflow"))
             .on_hover_text(format!("{} more repositories", hidden.len()));
-        egui::Popup::menu(&response).show(|ui| {
+        widgets::popup_menu(&response, |ui| {
             for &i in &hidden {
                 let tab = &app.tabs[i];
-                if ui.button(&tab.info.name).on_hover_text(&tab.info.path).clicked() {
+                let label = if tab.dirty {
+                    format!("● {}", tab.info.name)
+                } else {
+                    tab.info.name.clone()
+                };
+                if ui.button(label).on_hover_text(&tab.info.path).clicked() {
                     app.intents.push(Intent::Activate(i));
                 }
             }
@@ -591,7 +600,11 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
         let r = Rect::from_min_size(pos2(x, cy - tab_h / 2.0), vec2(w, tab_h));
         let response = ui
             .interact(r, Id::unique(("tab", &tab.info.id)), Sense::click())
-            .on_hover_text(&tab.info.path);
+            .on_hover_text(if tab.dirty {
+                format!("{}\nUncommitted changes", tab.info.path)
+            } else {
+                tab.info.path.clone()
+            });
         if active {
             t.surface(ui.painter(), r, 6, 1, t.surface1);
         } else if response.hovered() {
@@ -607,9 +620,13 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
         } else {
             t.text2
         };
+        let mut name_x = r.left() + 10.0;
+        if tab.dirty {
+            ui.painter().circle_filled(pos2(name_x + 3.0, cy), 3.0, t.modified);
+            name_x += DOT;
+        }
         let g = widgets::elided(ui.painter(), label, theme::medium(10.5), color, max_label);
-        ui.painter()
-            .galley(pos2(r.left() + 10.0, cy - g.size().y / 2.0), g, color);
+        ui.painter().galley(pos2(name_x, cy - g.size().y / 2.0), g, color);
         let cr = Rect::from_center_size(pos2(r.right() - 6.0 - 8.0, cy), Vec2::splat(16.0));
         let close_response = ui.interact(cr, Id::unique(("tab-close", &tab.info.id)), Sense::click());
         if active || response.hovered() || close_response.hovered() || close_response.has_focus() {
@@ -888,8 +905,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                         vec2(g.size().x + 12.0, 16.0),
                     );
                     ui.painter().rect_filled(pill, 8, t.accent_tint);
-                    ui.painter()
-                        .galley(pill.center() - g.size() / 2.0, g, t.accent_text);
+                    ui.painter().galley(pill.center() - g.size() / 2.0, g, t.accent_text);
                 }
                 if response.clicked() {
                     out.push(Intent::SetView(view));
@@ -912,11 +928,11 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                 } else {
                     sync_label(r.ahead, r.behind)
                 };
-                let response = ref_row(ui, t, &r.name, &sync, width, r.current, 0.0, None);
+                let response = ref_row(ui, t, &r.name, &sync, width, r.current, 0.0, None, None);
                 if response.clicked() && !r.current && can_write {
                     out.push(Intent::Switch(r.name.clone()));
                 }
-                response.context_menu(|ui| {
+                widgets::context_menu(&response, |ui| {
                     comparison_menu(ui, tab, &r.oid, out);
                     if ui
                         .add_enabled(can_write && !r.current, egui::Button::new("Switch to branch"))
@@ -960,7 +976,8 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
             for remote in &remotes {
                 let key = format!("remote:{remote}");
                 let open = tab.open_groups.contains(&key);
-                let response = ref_row(ui, t, remote, "", width, false, 0.0, Some(open));
+                let logo = tab.remote_logo(remote);
+                let response = ref_row(ui, t, remote, "", width, false, 0.0, Some(open), logo);
                 if response.clicked() {
                     toggle(&mut tab.open_groups, key);
                 }
@@ -974,11 +991,11 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                         })
                         .collect();
                     for (r, short) in branches.iter().take(400).copied() {
-                        let response = ref_row(ui, t, short, "", width, false, 18.0, None);
+                        let response = ref_row(ui, t, short, "", width, false, 18.0, None, logo);
                         if response.clicked() && can_write {
                             out.push(tab.tracking_checkout(r, short));
                         }
-                        response.context_menu(|ui| {
+                        widgets::context_menu(&response, |ui| {
                             comparison_menu(ui, tab, &r.oid, out);
                             if ui
                                 .add_enabled(can_write, egui::Button::new("Check out with tracking"))
@@ -1028,6 +1045,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                     false,
                     0.0,
                     Some(open),
+                    None,
                 );
                 if response.clicked() {
                     toggle(&mut tab.open_groups, "tags".into());
@@ -1035,13 +1053,13 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                 if open {
                     for r in tags.iter().rev().take(400) {
                         let target = if r.peeled_oid.is_empty() { &r.oid } else { &r.peeled_oid };
-                        let response = ref_row(ui, t, &r.name, "", width, false, 18.0, None);
+                        let response = ref_row(ui, t, &r.name, "", width, false, 18.0, None, None);
                         if response.clicked()
                             && let Some(i) = tab.commits.iter().position(|c| c.oid == *target)
                         {
                             out.push(Intent::Select(i));
                         }
-                        response.context_menu(|ui| {
+                        widgets::context_menu(&response, |ui| {
                             if ui.add_enabled(can_write, egui::Button::new("Check out tag")).clicked() {
                                 out.push(Intent::Checkout(target.clone()));
                                 ui.close();
@@ -1196,6 +1214,7 @@ fn ref_row(
     current: bool,
     indent: f32,
     expandable: Option<bool>,
+    logo: Option<logos::Host>,
 ) -> egui::Response {
     let (r, response) = ui.allocate_exact_size(vec2(width, 21.0), Sense::click());
     widgets::row_bg(ui, t, r, &response, false, Color32::TRANSPARENT);
@@ -1212,6 +1231,13 @@ fn ref_row(
             t.text3,
         );
         x += 16.0;
+    }
+    if let Some(host) = logo {
+        // Branch rows are quieter: their mark follows the text, the remote row keeps its brand colour.
+        let tint = expandable.is_none().then_some(t.text3);
+        let lr = Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(12.0));
+        logos::paint_host(ui.painter(), lr, host, tint, t);
+        x += 18.0;
     }
     let sync_w = if sync.is_empty() {
         0.0
@@ -1426,7 +1452,7 @@ fn history_panel(
             let msg_clip = Rect::from_min_max(pos2(x, r.top()), pos2(msg_end, r.bottom()));
             let msg_painter = painter.with_clip_rect(msg_clip.intersect(painter.clip_rect()));
             let lane_color = t.lane(tab.graph.rows[i].color as usize);
-            for (text, kind) in chips(&commit.refs, &tab.remotes, lane_color) {
+            for (text, kind) in chips(&commit.refs, tab, lane_color) {
                 if x + 40.0 > msg_end {
                     break;
                 }
@@ -1471,7 +1497,7 @@ fn history_panel(
                 out.push(Intent::SelectInPlace(i));
             }
             let can = tab.info.trusted && !tab.info.bare;
-            response.context_menu(|ui| {
+            widgets::context_menu(&response, |ui| {
                 if ui
                     .add_enabled(can && !busy, egui::Button::new("Check out this commit"))
                     .clicked()
@@ -1607,7 +1633,7 @@ impl Columns {
     }
 }
 
-fn chips(refs: &str, remotes: &[String], lane: Color32) -> Vec<(String, ChipKind)> {
+fn chips(refs: &str, tab: &Tab, lane: Color32) -> Vec<(String, ChipKind)> {
     let mut out = Vec::new();
     for part in refs.split(", ").filter(|p| !p.is_empty()) {
         if let Some(name) = part.strip_prefix("HEAD -> ") {
@@ -1618,8 +1644,13 @@ fn chips(refs: &str, remotes: &[String], lane: Color32) -> Vec<(String, ChipKind
             out.push((tag.to_owned(), ChipKind::Tag));
         } else if part.ends_with("/HEAD") {
             continue;
-        } else if remotes.iter().any(|r| part.starts_with(&format!("{r}/"))) {
-            out.push((part.to_owned(), ChipKind::Remote(lane)));
+        } else if let Some(remote) = tab
+            .remotes
+            .iter()
+            .filter(|r| part.strip_prefix(r.as_str()).is_some_and(|rest| rest.starts_with('/')))
+            .max_by_key(|r| r.len())
+        {
+            out.push((part.to_owned(), ChipKind::Remote(lane, tab.remote_logo(remote))));
         } else {
             out.push((part.to_owned(), ChipKind::Lane(lane)));
         }
@@ -1854,7 +1885,7 @@ fn detail_bar(ui: &mut Ui, bar: Rect, t: &Theme, tab: &Tab, index: usize, busy: 
         out.push(Intent::Checkout(commit.oid.clone()));
     }
     let more_response = Button::icon(Icon::More).show_at(ui, t, more, Id::unique("commit-more"));
-    egui::Popup::menu(&more_response).show(|ui| {
+    widgets::popup_menu(&more_response, |ui| {
         if ui
             .add_enabled(can, egui::Button::new("Check out this commit"))
             .clicked()
@@ -2012,7 +2043,7 @@ fn commit_info(ui: &mut Ui, rect: Rect, t: &Theme, tab: &Tab, index: usize, out:
             let row_h = if compact { 28.0 } else { 22.0 };
             // Refs
             let lane_color = t.lane(tab.graph.rows[index].color as usize);
-            let chips = chips(&commit.refs, &tab.remotes, lane_color);
+            let chips = chips(&commit.refs, tab, lane_color);
             if !chips.is_empty() {
                 let r = meta_row(ui, t, "REFS", row_h, value_x);
                 let mut x = value_x;
@@ -2316,7 +2347,7 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, tree_pref: bo
                         if response.clicked() {
                             toggled = Some(key.clone());
                         }
-                        response.context_menu(|ui| {
+                        widgets::context_menu(&response, |ui| {
                             if ui.button("Copy path").clicked() {
                                 out.push(Intent::Copy(key[prefix.len()..].to_owned(), "Copied path".into()));
                                 ui.close();
@@ -2341,7 +2372,7 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, tree_pref: bo
                         if response.0.clicked() {
                             out.push(Intent::LoadFile(path.to_owned(), false));
                         }
-                        response.0.context_menu(|ui| {
+                        widgets::context_menu(&response.0, |ui| {
                             if let Some(commit) = tab.selected_commit() {
                                 if ui.button("File history…").clicked() {
                                     out.push(power::Load::FileHistory(commit.oid.clone(), path.into(), 0).intent());
@@ -2412,16 +2443,15 @@ fn file_row(
             theme::mono_medium(10.0),
             widgets::status_color(t, status),
         );
-    } else {
-        // Unchanged files in the tree: a document glyph coloured by file type.
-        icons::paint(
-            &painter,
-            Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(13.0)),
-            Icon::Changes,
-            t.file_color(path),
-        );
+        x += 12.0 + 6.0;
     }
-    x += 12.0 + 10.0;
+    logos::paint_file(
+        &painter,
+        Rect::from_center_size(pos2(x + 7.0, cy), Vec2::splat(14.0)),
+        path,
+        t,
+    );
+    x += 14.0 + 8.0;
     let mut right = r.right() - 10.0;
     let mut acted = false;
     if let Some(action) = action {
@@ -2529,7 +2559,7 @@ fn diff_well(
     };
     if let Some((_, _, enabled)) = stage {
         let path_response = ui.interact(head, Id::unique("diff-header"), Sense::click());
-        path_response.context_menu(|ui| {
+        widgets::context_menu(&path_response, |ui| {
             if !staged && let Some(file) = tab.unstaged_files().find(|file| file.path == path) {
                 unstaged_file_menu(ui, file, enabled, out);
             }
@@ -2593,7 +2623,13 @@ fn diff_well(
         }
     }
     let used = hui.min_rect().width();
-    let path_w = head.width() - 12.0 - used - 12.0;
+    let path_w = head.width() - 12.0 - 20.0 - used - 12.0;
+    logos::paint_file(
+        ui.painter(),
+        Rect::from_center_size(pos2(head.left() + 12.0 + 7.0, head.center().y), Vec2::splat(14.0)),
+        &path,
+        t,
+    );
     let (dir, base) = widgets::split_path(&path);
     let mut job = egui::text::LayoutJob::default();
     if !dir.is_empty() {
@@ -2611,8 +2647,11 @@ fn diff_well(
         overflow_character: Some('…'),
     };
     let g = ui.painter().layout_job(job);
-    ui.painter()
-        .galley(pos2(head.left() + 12.0, head.center().y - g.size().y / 2.0), g, t.text1);
+    ui.painter().galley(
+        pos2(head.left() + 12.0 + 20.0, head.center().y - g.size().y / 2.0),
+        g,
+        t.text1,
+    );
     let code = Rect::from_min_max(
         pos2(well.left(), head.bottom()),
         pos2(well.right(), well.bottom() - 8.0),
@@ -3000,7 +3039,7 @@ fn change_group(
                         } else if response.clicked() {
                             toggled = Some(key.clone());
                         }
-                        response.context_menu(|ui| {
+                        widgets::context_menu(&response, |ui| {
                             if ui
                                 .add_enabled(can, egui::Button::new(format!("{stage_label} folder")))
                                 .clicked()
@@ -3053,7 +3092,7 @@ fn change_group(
                                 out.push(Intent::LoadFile(f.path.clone(), staged_group));
                             }
                         }
-                        response.context_menu(|ui| {
+                        widgets::context_menu(&response, |ui| {
                             if !staged_group {
                                 unstaged_file_menu(ui, f, can, out);
                             }

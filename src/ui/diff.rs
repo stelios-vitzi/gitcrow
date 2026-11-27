@@ -3,7 +3,7 @@
 use super::{
     highlight::{self, Tok},
     theme::{self, Theme, with_alpha},
-    widgets::Button,
+    widgets::{self, Button},
 };
 use crate::model::Diff;
 use eframe::egui::{self, Align2, Color32, Id, Rect, Sense, Ui, pos2, text::LayoutJob, vec2};
@@ -633,7 +633,7 @@ impl Doc {
                 {
                     ui.data_mut(|d| d.insert_temp(id.with("menu"), row));
                 }
-                response.context_menu(|ui| {
+                widgets::context_menu(&response, |ui| {
                     let row: Option<usize> = ui.data(|d| d.get_temp(id.with("menu")));
                     let line = row.and_then(|row| {
                         let index = if split {

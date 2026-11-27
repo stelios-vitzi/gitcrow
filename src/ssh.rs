@@ -36,7 +36,7 @@ pub(crate) fn transport_key<'a>(git: &'a Git, args: &[&str]) -> Option<&'a str> 
     keys.all(|other| other == Some(key)).then_some(key)
 }
 
-fn ssh_host(url: &str) -> Option<String> {
+pub(crate) fn ssh_host(url: &str) -> Option<String> {
     if let Some(rest) = url.strip_prefix("ssh://") {
         let authority = rest.split('/').next()?;
         return credentials::host(authority.rsplit('@').next()?).ok();

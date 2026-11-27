@@ -24,6 +24,9 @@ pub struct Bootstrap {
 pub struct RefsData {
     pub refs: Vec<GitRef>,
     pub remotes: Vec<String>,
+    /// Remote name → host of its fetch URL (no credentials), for provider logos.
+    #[serde(default)]
+    pub hosts: std::collections::HashMap<String, String>,
 }
 
 pub struct Refreshed {
@@ -60,6 +63,8 @@ pub enum Payload {
     Draft(Draft),
     Workflow(Box<super::workflows::Workflow>),
     Fetched(bool),
+    /// Whether a background tab has uncommitted changes.
+    Dirty(bool),
     Unit,
 }
 
@@ -86,6 +91,10 @@ pub enum Then {
 #[derive(Clone)]
 pub enum Tag {
     Bootstrap,
+    /// Background status check for an inactive tab.
+    Dirty {
+        repo: String,
+    },
     Open,
     Restore,
     Workflow(uuid::Uuid),

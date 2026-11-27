@@ -6,6 +6,7 @@ mod git_settings;
 mod graph;
 mod highlight;
 mod icons;
+mod logos;
 mod overlays;
 mod power;
 mod terminal;
@@ -20,7 +21,7 @@ use backend::{Msg, Payload, Runner, Tag, Then};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -30,6 +31,8 @@ use std::{
 use theme::Theme;
 
 const POLL: Duration = Duration::from_secs(4);
+/// How often inactive tabs are checked for uncommitted changes.
+const BACKGROUND_POLL: Duration = Duration::from_secs(20);
 const PAGE: usize = 100;
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -99,6 +102,11 @@ pub struct Tab {
     pub refs: Vec<GitRef>,
     pub remote_tips: HashSet<String>,
     pub remotes: Vec<String>,
+    /// Remote name → host, for the provider logo next to its branches.
+    pub remote_hosts: HashMap<String, String>,
+    /// Uncommitted changes, kept current for background tabs too.
+    pub dirty: bool,
+    dirty_pending: bool,
     pub new_remote_commits: bool,
     last_fetch: Instant,
     pub commits: Vec<Commit>,
@@ -156,6 +164,9 @@ impl Tab {
             refs: Vec::new(),
             remote_tips: HashSet::new(),
             remotes: Vec::new(),
+            remote_hosts: HashMap::new(),
+            dirty: false,
+            dirty_pending: false,
             new_remote_commits: false,
             last_fetch: Instant::now(),
             commits: Vec::new(),
@@ -215,6 +226,12 @@ impl Tab {
                 Some((remote.as_str(), branch))
             })
             .max_by_key(|(remote, _)| remote.len())
+    }
+    /// The hosting provider behind a remote, when its URL points at a recognised one.
+    pub fn remote_logo(&self, remote: &str) -> Option<logos::Host> {
+        self.remote_hosts
+            .get(remote)
+            .and_then(|host| logos::Host::from_host(host))
     }
     pub fn tracking_checkout(&self, reference: &GitRef, local: &str) -> Intent {
         let full_local = format!("refs/heads/{local}");
@@ -349,6 +366,7 @@ pub struct App {
     bottom_log: bool,
     sidebar_sheet: bool,
     last_poll: Instant,
+    last_background_poll: Instant,
     focused: bool,
     window: WindowState,
     intents: Vec<Intent>,
@@ -503,6 +521,7 @@ impl App {
             bottom_log: false,
             sidebar_sheet: false,
             last_poll: Instant::now(),
+            last_background_poll: Instant::now(),
             focused: true,
             window,
             intents: Vec::new(),
@@ -657,6 +676,7 @@ impl App {
                 self.restoring = false;
                 if let Ok(Payload::Restore(repos, active)) = result {
                     self.restore_tabs(repos, active);
+                    self.poll_background();
                 }
             }
             Tag::Refresh { repo, ticket } => {
@@ -671,6 +691,19 @@ impl App {
                     Ok(Payload::Refresh(data)) => self.apply_refresh(&repo, *data),
                     Err(e) => self.fail(e),
                     _ => {}
+                }
+            }
+            Tag::Dirty { repo } => {
+                let active = self.tab().map(|tab| tab.info.id.clone());
+                let Some(tab) = self.tab_by_id(&repo) else {
+                    return;
+                };
+                tab.dirty_pending = false;
+                // The active tab's own refresh is fresher; failures leave the last known state.
+                if let Ok(Payload::Dirty(dirty)) = result
+                    && active.as_deref() != Some(repo.as_str())
+                {
+                    tab.dirty = dirty;
                 }
             }
             Tag::More { repo, ticket } => {
@@ -867,6 +900,8 @@ impl App {
             .map(|r| r.oid.clone())
             .collect();
         tab.remotes = data.refs.remotes;
+        tab.remote_hosts = data.refs.hosts;
+        tab.dirty = !tab.status.files.is_empty();
         let mut reselect = None;
         if let Some(history) = data.history {
             let previous = tab.selected_commit().map(|c| c.oid.clone());
@@ -1119,6 +1154,25 @@ impl App {
             }),
         );
         self.last_poll = Instant::now();
+    }
+
+    /// Check inactive tabs for uncommitted changes so their tab can show it.
+    fn poll_background(&mut self) {
+        self.last_background_poll = Instant::now();
+        let active = self.active;
+        for (i, tab) in self.tabs.iter_mut().enumerate() {
+            if Some(i) == active || tab.dirty_pending || tab.info.bare {
+                continue;
+            }
+            tab.dirty_pending = true;
+            let repo = tab.info.id.clone();
+            self.runner.request(
+                Tag::Dirty { repo: repo.clone() },
+                Request::Status { repo },
+                Arc::new(AtomicBool::new(false)),
+                |v| Ok(Payload::Dirty(!backend::decode::<Status>(v)?.files.is_empty())),
+            );
+        }
     }
 
     fn more(&mut self) {
@@ -1916,12 +1970,16 @@ impl App {
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         if focused && !self.focused && self.busy.is_none() {
             self.refresh(true);
+            self.poll_background();
         }
         self.focused = focused;
         if focused && self.active.is_some() {
             let idle = self.busy.is_none() && self.tab().is_some_and(|t| !t.loading);
             if idle && now - self.last_poll >= POLL {
                 self.refresh(false);
+            }
+            if now - self.last_background_poll >= BACKGROUND_POLL {
+                self.poll_background();
             }
             ctx.request_repaint_after(POLL);
         }
