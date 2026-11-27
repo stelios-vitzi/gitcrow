@@ -41,6 +41,12 @@ Open several repositories in tabs. Browse the commit graph, select a commit, the
 
 Use **Review** to resume a paused merge or rebase, including after reopening the repository. Select a conflicted file to read Base, Ours, and Theirs and edit the result or choose a side. The **Recovery history** command shows recent HEAD reflog entries and saved tips, and can create a branch at any listed commit. Rebase flattens local merges and saves the original tip before starting.
 
+In **History**, right-click a commit to cherry-pick, revert, or start an interactive rebase from that commit. The rebase plan supports reorder, reword, squash, and fixup for up to 100 commits in a linear range on the current branch. **Amend latest commit** updates the message and includes any staged changes. Use **Review** for conflicts from these operations.
+
+Right-click a branch or commit to compare it or set it as the comparison base. The comparison shows commits unique to each side and file diffs between the two snapshots. Right-click a file in History for **File history** or **Blame**. Select a result to jump to its commit.
+
+Open **Manage worktrees** from the command palette to create a linked checkout on a new branch, an available branch, or a detached commit. Open any available checkout in its own tab. To remove a linked worktree, close its tab and clear staged, unstaged, untracked, and ignored files first.
+
 Use **Manage remotes** in the command palette to add or remove a remote or change its fetch URL. **Push** shows the local branch, remote, and destination branch before sending. Replacing remote history requires explicit confirmation and a lease against the fetched tip. The previous remote tip is saved in Recovery history. Branch deletion is limited to merged branches.
 
 **Preferences** sets theme (system/light/dark), density, interface size, diff layout, and the Git, shell and editor **executable paths** (no arguments). The embedded terminal prefers Git Bash on Windows with a PowerShell fallback, and `$SHELL` elsewhere. External terminals use `x-terminal-emulator` on Linux and Terminal.app on macOS.

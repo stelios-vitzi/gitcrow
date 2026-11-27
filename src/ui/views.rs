@@ -4,6 +4,7 @@ use super::{
     App, Intent, Scope, Tab, View,
     diff::{self, Layout as DiffLayout},
     icons::{self, Icon},
+    power,
     theme::{self, Theme, with_alpha},
     time,
     widgets::{self, Button, ChipKind},
@@ -660,6 +661,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                     out.push(Intent::Switch(r.name.clone()));
                 }
                 response.context_menu(|ui| {
+                    comparison_menu(ui, tab, &r.oid, out);
                     if ui
                         .add_enabled(can_write && !r.current, egui::Button::new("Switch to branch"))
                         .clicked()
@@ -724,6 +726,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                             out.push(Intent::BranchDialog("track", r.name.clone(), local));
                         }
                         response.context_menu(|ui| {
+                            comparison_menu(ui, tab, &r.oid, out);
                             if ui
                                 .add_enabled(can_write, egui::Button::new("Check out as local branch…"))
                                 .clicked()
@@ -1140,7 +1143,7 @@ fn history_panel(
     {
         out.push(Intent::ToggleTerminal);
     }
-    let sr = if compact {
+    let mut sr = if compact {
         Rect::from_min_size(pos2(bar.left(), bar.bottom() + 6.0), vec2(bar.width(), 36.0))
     } else {
         Rect::from_min_size(
@@ -1148,6 +1151,17 @@ fn history_panel(
             vec2(search_w, 28.0),
         )
     };
+    if let Some(oid) = &tab.history_anchor {
+        let button_rect = Rect::from_min_size(sr.min, vec2(control, sr.height()));
+        if Button::icon(Icon::History)
+            .show_at(ui, t, button_rect, Id::unique("show-all-commits"))
+            .on_hover_text(format!("History from {}. Show all commits", &oid[..8]))
+            .clicked()
+        {
+            out.push(Intent::AllHistory);
+        }
+        sr.min.x += control + 4.0;
+    }
     let before = tab.query.clone();
     let response = widgets::field_at(
         ui,
@@ -1355,6 +1369,53 @@ fn history_panel(
                     out.push(Intent::CreateTag(commit.oid.clone()));
                     ui.close();
                 }
+                let has_head = crate::git::validate_oid(&tab.status.head).is_ok();
+                for (name, kind) in [
+                    ("Cherry-pick…", Integration::CherryPick),
+                    ("Revert…", Integration::Revert),
+                ] {
+                    if ui
+                        .add_enabled(can && !busy && has_head, egui::Button::new(name))
+                        .clicked()
+                    {
+                        out.push(power::Dialog::apply(tab, commit, kind).intent());
+                        ui.close();
+                    }
+                }
+                if ui
+                    .add_enabled(
+                        can && !busy && tab.status.head == commit.oid,
+                        egui::Button::new("Amend latest commit…"),
+                    )
+                    .clicked()
+                {
+                    out.push(
+                        power::Load::Amend {
+                            head: tab.status.head.clone(),
+                            branch: tab.status.branch.clone(),
+                        }
+                        .intent(),
+                    );
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        can && !busy && has_head && tab.status.branch != "(detached)",
+                        egui::Button::new("Interactive rebase from here…"),
+                    )
+                    .clicked()
+                {
+                    out.push(
+                        power::Load::Rebase {
+                            head: tab.status.head.clone(),
+                            start: commit.oid.clone(),
+                        }
+                        .intent(),
+                    );
+                    ui.close();
+                }
+                ui.separator();
+                comparison_menu(ui, tab, &commit.oid, out);
                 ui.separator();
                 if ui.button("Copy hash").clicked() {
                     out.push(Intent::Copy(commit.oid.clone(), format!("Copied {}", &commit.oid[..7])));
@@ -1367,6 +1428,17 @@ fn history_panel(
             });
         }
     });
+}
+
+fn comparison_menu(ui: &mut Ui, tab: &Tab, oid: &str, out: &mut Vec<Intent>) {
+    if ui.button("Compare with…").clicked() {
+        out.push(power::Dialog::compare(tab, Some(oid)).intent());
+        ui.close();
+    }
+    if ui.button("Set as comparison base").clicked() {
+        out.push(Intent::SetCompareBase(oid.into()));
+        ui.close();
+    }
 }
 
 struct Columns {
@@ -1782,6 +1854,22 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, out: &mut Vec
                     out.push(Intent::LoadFile(path.to_owned(), false));
                 }
                 response.0.context_menu(|ui| {
+                    if let Some(commit) = tab.selected_commit() {
+                        if ui.button("File history…").clicked() {
+                            out.push(power::Load::FileHistory(commit.oid.clone(), path.into(), 0).intent());
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(
+                                change.is_none_or(|file| file.status != "D"),
+                                egui::Button::new("Blame…"),
+                            )
+                            .clicked()
+                        {
+                            out.push(power::Load::Blame(commit.oid.clone(), path.into()).intent());
+                            ui.close();
+                        }
+                    }
                     if ui.button("Copy path").clicked() {
                         out.push(Intent::Copy(path.to_owned(), "Copied path".into()));
                         ui.close();
@@ -2537,22 +2625,22 @@ fn footer(app: &App, ui: &mut Ui, full: Rect, t: &Theme) {
     let painter = ui.painter().clone();
     let cy = full.bottom() - FOOTER_H / 2.0;
     let credit = painter.layout_no_wrap("by".into(), theme::sans(11.0), t.text3);
-    let name = painter.layout_no_wrap("VijiMaps".into(), theme::medium(11.0), t.text2);
+    let name = painter.layout_no_wrap("VijiTek".into(), theme::medium(11.0), t.text2);
     let left = full.left() + GAP + 6.0;
     let logo = Rect::from_min_size(pos2(left + credit.size().x + 5.0, cy - 7.0), Vec2::splat(14.0));
     let link = Rect::from_min_max(
         pos2(logo.left(), cy - 10.0),
         pos2(logo.right() + 5.0 + name.size().x, cy + 10.0),
     );
-    let response = ui.interact(link, Id::unique("vijimaps-credit"), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, "VijiMaps"));
+    let response = ui.interact(link, Id::unique("vijitek-credit"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, "VijiTek"));
     if response.has_focus() {
         t.focus_outline(&painter, link.expand(2.0), 4);
     }
     if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-        ui.ctx().open_url(egui::OpenUrl::new_tab("https://vijimaps.com"));
+        ui.ctx().open_url(egui::OpenUrl::new_tab("https://vijitek.com"));
     }
-    if let Some(texture) = &app.vijimaps_logo {
+    if let Some(texture) = &app.vijitek_logo {
         painter.image(
             texture.id(),
             logo,

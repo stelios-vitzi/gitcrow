@@ -2,6 +2,7 @@
 use super::{
     App, Intent, Scope, View,
     icons::{self, Icon},
+    power,
     theme::{self, Theme},
     widgets::{self, Button},
 };
@@ -294,6 +295,97 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
                 None,
                 Intent::BranchDialog("create", String::new(), String::new()),
             );
+            if crate::git::validate_oid(&tab.status.head).is_ok() {
+                push(
+                    "Actions",
+                    Icon::History,
+                    "Amend latest commit…".into(),
+                    None,
+                    power::Load::Amend {
+                        head: tab.status.head.clone(),
+                        branch: tab.status.branch.clone(),
+                    }
+                    .intent(),
+                );
+                if tab.status.branch != "(detached)" {
+                    let start = tab.selected_commit().map_or(&tab.status.head, |c| &c.oid);
+                    push(
+                        "Actions",
+                        Icon::History,
+                        "Interactive rebase from selected commit…".into(),
+                        None,
+                        power::Load::Rebase {
+                            head: tab.status.head.clone(),
+                            start: start.clone(),
+                        }
+                        .intent(),
+                    );
+                }
+            }
+        }
+        push(
+            "Actions",
+            Icon::Branch,
+            "Compare branches or commits…".into(),
+            None,
+            power::Dialog::compare(tab, tab.selected_commit().map(|c| c.oid.as_str())).intent(),
+        );
+        push(
+            "Actions",
+            Icon::Folder,
+            "Manage worktrees…".into(),
+            None,
+            power::Load::Worktrees.intent(),
+        );
+        if tab.history_anchor.is_some() {
+            push(
+                "Actions",
+                Icon::History,
+                "Show all commits".into(),
+                None,
+                Intent::AllHistory,
+            );
+        }
+        if tab.view == View::History
+            && let Some(commit) = tab.selected_commit()
+        {
+            if can && crate::git::validate_oid(&tab.status.head).is_ok() {
+                for (name, kind) in [
+                    ("Cherry-pick selected commit…", crate::model::Integration::CherryPick),
+                    ("Revert selected commit…", crate::model::Integration::Revert),
+                ] {
+                    push(
+                        "Actions",
+                        Icon::History,
+                        name.into(),
+                        None,
+                        power::Dialog::apply(tab, commit, kind).intent(),
+                    );
+                }
+            }
+            if let Some((path, _)) = &tab.file {
+                push(
+                    "Actions",
+                    Icon::History,
+                    "File history…".into(),
+                    None,
+                    power::Load::FileHistory(commit.oid.clone(), path.clone(), 0).intent(),
+                );
+                if !tab.details.as_ref().is_some_and(|details| {
+                    details
+                        .changes
+                        .iter()
+                        .any(|file| file.path == *path && file.status == "D")
+                }) {
+                    push(
+                        "Actions",
+                        Icon::Code,
+                        "Blame file…".into(),
+                        None,
+                        power::Load::Blame(commit.oid.clone(), path.clone()).intent(),
+                    );
+                }
+            }
         }
         if !tab.info.bare {
             push(

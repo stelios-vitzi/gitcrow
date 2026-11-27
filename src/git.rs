@@ -280,11 +280,16 @@ impl Git {
         Ok(status)
     }
     pub fn history(&self, skip: u32, search: &str) -> Result<Vec<Commit>> {
+        self.log(&["--exclude=refs/vijigit/recovery/*", "--all"], skip, search, None)
+    }
+    pub fn commit_message(&self, oid: &str) -> Result<String> {
+        validate_oid(oid)?;
+        self.text(&["show", "-s", "--format=%B", oid, "--"], false)
+    }
+    pub fn log(&self, revisions: &[&str], skip: u32, search: &str, follow: Option<&str>) -> Result<Vec<Commit>> {
         let skip = format!("--skip={skip}");
         let mut args = vec![
             "log",
-            "--exclude=refs/vijigit/recovery/*",
-            "--all",
             "--topo-order",
             "--date=iso-strict",
             "-100",
@@ -295,6 +300,14 @@ impl Git {
         let search_arg = format!("--grep={search}");
         if !search.is_empty() {
             args.extend(["--fixed-strings", "--regexp-ignore-case", &search_arg]);
+        }
+        if follow.is_some() {
+            args.push("--follow");
+        }
+        args.extend(revisions);
+        args.push("--");
+        if let Some(path) = follow {
+            args.push(path);
         }
         let bytes = self.run(&args, false, None)?;
         let fields = bytes.split(|b| *b == 0).collect::<Vec<_>>();
@@ -365,6 +378,14 @@ impl Git {
             .collect())
     }
     pub fn diff(&self, path: &str, staged: bool, oid: Option<&str>) -> Result<Diff> {
+        self.diff_between(path, staged, oid, None)
+    }
+    pub fn compare_diff(&self, path: &str, base: &str, target: &str) -> Result<Diff> {
+        validate_oid(base)?;
+        validate_oid(target)?;
+        self.diff_between(path, false, Some(target), Some(base))
+    }
+    fn diff_between(&self, path: &str, staged: bool, oid: Option<&str>, base: Option<&str>) -> Result<Diff> {
         validate_path(path)?;
         let mut args = vec![
             "diff",
@@ -377,7 +398,9 @@ impl Git {
         ];
         let parent;
         let empty_tree;
-        if let Some(oid) = oid {
+        if let Some(base) = base {
+            args.extend(["--no-renames", base, oid.unwrap()]);
+        } else if let Some(oid) = oid {
             validate_oid(oid)?;
             parent = self.text(&["rev-list", "--parents", "-n", "1", oid], false)?;
             if let Some(p) = parent.split_whitespace().nth(1) {

@@ -6,6 +6,7 @@ mod graph;
 mod highlight;
 mod icons;
 mod overlays;
+mod power;
 mod terminal;
 mod theme;
 mod time;
@@ -60,6 +61,8 @@ pub struct Tab {
     pub doc: Option<diff::Doc>,
     pub source_mode: bool,
     pub query: String,
+    pub history_anchor: Option<String>,
+    pub compare_base: Option<String>,
     search: String,
     query_changed: Option<Instant>,
     pub draft: Draft,
@@ -109,6 +112,8 @@ impl Tab {
             doc: None,
             source_mode: false,
             query: String::new(),
+            history_anchor: None,
+            compare_base: None,
             search: String::new(),
             query_changed: None,
             draft: Draft {
@@ -168,6 +173,11 @@ pub enum Intent {
     CloseTab(usize),
     SetView(View),
     Select(usize),
+    JumpToCommit(String),
+    AllHistory,
+    SetCompareBase(String),
+    Power(Box<power::Dialog>),
+    PowerLoad(Box<power::Load>),
     LoadFile(String, bool),
     ToggleTree,
     SetSource(bool),
@@ -220,7 +230,7 @@ pub struct Toast {
 pub struct App {
     runner: Runner,
     logo: Option<egui::TextureHandle>,
-    vijimaps_logo: Option<egui::TextureHandle>,
+    vijitek_logo: Option<egui::TextureHandle>,
     t: Theme,
     dark: Option<bool>,
     zoom: f32,
@@ -335,14 +345,14 @@ impl App {
             })
         };
         let logo = texture("vijigit-logo", include_bytes!("../../assets/icons/logo.png"));
-        let vijimaps_logo = texture("vijimaps-logo", include_bytes!("../../assets/icons/vijimaps.png"));
+        let vijitek_logo = texture("vijitek-logo", include_bytes!("../../assets/icons/vijitek.png"));
         let runner = Runner::new(workspace.clone(), ctx.clone());
         install_prompt(&workspace, &runner);
         let prefs = workspace.store.lock().unwrap().preferences();
         let mut app = Self {
             runner,
             logo,
-            vijimaps_logo,
+            vijitek_logo,
             t: Theme::light(),
             dark: None,
             zoom: 0.0,
@@ -484,22 +494,12 @@ impl App {
 
     fn done(&mut self, tag: Tag, result: Result<Payload>) {
         match tag {
-            Tag::Workflow { ticket, target } => {
-                if matches!(self.overlay, overlays::Overlay::Workflow(workflows::Workflow::Loading(id)) if id == ticket)
+            Tag::Workflow(ticket) => {
+                if matches!(self.overlay, overlays::Overlay::Workflow(workflows::Workflow::Loading(id, _)) if id == ticket)
                 {
-                    self.overlay = match (target, result) {
-                        (workflows::Load::Conflict(path), Ok(Payload::Conflict(conflict))) => {
-                            overlays::Overlay::Workflow(workflows::Workflow::Conflict(Box::new(
-                                workflows::ConflictForm::new(path, *conflict),
-                            )))
-                        }
-                        (workflows::Load::Stashes, Ok(Payload::Entries(entries))) => {
-                            overlays::Overlay::Workflow(workflows::Workflow::Stashes(entries, String::new(), true))
-                        }
-                        (workflows::Load::Reflog, Ok(Payload::Entries(entries))) => {
-                            overlays::Overlay::Workflow(workflows::Workflow::Reflog(entries))
-                        }
-                        (_, Err(error)) => {
+                    self.overlay = match result {
+                        Ok(Payload::Workflow(workflow)) => overlays::Overlay::Workflow(*workflow),
+                        Err(error) => {
                             self.fail(error);
                             overlays::Overlay::None
                         }
@@ -656,6 +656,10 @@ impl App {
                             }
                             (Then::Stashes, _) => {
                                 self.load_workflow(workflows::Load::Stashes);
+                                self.refresh(true);
+                            }
+                            (Then::Worktrees, _) => {
+                                self.load_workflow(workflows::Load::Power(Box::new(power::Load::Worktrees)));
                                 self.refresh(true);
                             }
                             (Then::Committed { repo, subject }, _) => {
@@ -857,6 +861,7 @@ impl App {
         tab.refresh_ticket += 1;
         tab.loading = true;
         let (repo, search, previous) = (tab.info.id.clone(), tab.search.clone(), tab.fingerprint.clone());
+        let anchor = tab.history_anchor.clone();
         let ticket = tab.refresh_ticket;
         let cancel = tab.refresh_cancel.clone();
         self.runner.spawn(
@@ -867,8 +872,16 @@ impl App {
             cancel,
             false,
             Box::new(move |ws, cancel, _| {
-                backend::refresh(ws, &repo, &search, &previous, include_history, &cancel)
-                    .map(|r| Payload::Refresh(Box::new(r)))
+                backend::refresh(
+                    ws,
+                    &repo,
+                    &search,
+                    anchor.as_deref(),
+                    &previous,
+                    include_history,
+                    &cancel,
+                )
+                .map(|r| Payload::Refresh(Box::new(r)))
             }),
         );
         self.last_poll = Instant::now();
@@ -882,11 +895,12 @@ impl App {
             return;
         }
         tab.loading = true;
-        let request = Request::History {
-            repo: tab.info.id.clone(),
-            skip: tab.commits.len() as u32,
-            search: tab.search.clone(),
-        };
+        let request = backend::history_request(
+            &tab.info.id,
+            tab.commits.len() as u32,
+            &tab.search,
+            tab.history_anchor.as_deref(),
+        );
         let tag = Tag::More {
             repo: tab.info.id.clone(),
             ticket: tab.refresh_ticket,
@@ -912,6 +926,30 @@ impl App {
         }
         tab.scroll_to_selected = true;
         self.details();
+    }
+
+    fn history_from(&mut self, anchor: Option<String>) {
+        let Some(tab) = self.tab_mut() else { return };
+        if let Some(index) = anchor
+            .as_ref()
+            .and_then(|oid| tab.commits.iter().position(|commit| &commit.oid == oid))
+        {
+            self.select(index);
+            return;
+        }
+        tab.cancel_reads();
+        tab.history_anchor = anchor;
+        tab.query.clear();
+        tab.search.clear();
+        tab.query_changed = None;
+        tab.view = View::History;
+        tab.selected = None;
+        tab.commits.clear();
+        tab.details = None;
+        tab.file = None;
+        tab.doc = None;
+        tab.relayout();
+        self.refresh(true);
     }
 
     fn details(&mut self) {
@@ -1086,25 +1124,17 @@ impl App {
     fn load_workflow(&mut self, target: workflows::Load) {
         let Some(repo) = self.repo_id() else { return };
         let ticket = uuid::Uuid::new_v4();
-        let request = match &target {
-            workflows::Load::Conflict(path) => Request::Conflict {
-                repo,
-                path: path.clone(),
-            },
-            workflows::Load::Stashes => Request::Stashes { repo },
-            workflows::Load::Reflog => Request::Reflog { repo },
-        };
-        self.overlay = overlays::Overlay::Workflow(workflows::Workflow::Loading(ticket));
-        let conflict = matches!(target, workflows::Load::Conflict(_));
-        self.runner.request(
-            Tag::Workflow { ticket, target },
-            request,
-            Arc::new(AtomicBool::new(false)),
-            if conflict {
-                |value| Ok(Payload::Conflict(Box::new(backend::decode(value)?)))
-            } else {
-                |value| Ok(Payload::Entries(backend::decode(value)?))
-            },
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.overlay = overlays::Overlay::Workflow(workflows::Workflow::Loading(ticket, cancel.clone()));
+        self.runner.spawn(
+            Tag::Workflow(ticket),
+            cancel,
+            false,
+            Box::new(move |ws, cancel, _| {
+                target
+                    .run(ws, repo, &cancel)
+                    .map(|workflow| Payload::Workflow(Box::new(workflow)))
+            }),
         );
     }
 
@@ -1424,6 +1454,17 @@ impl App {
                 self.set_view(view);
             }
             Intent::Select(i) => self.select(i),
+            Intent::JumpToCommit(oid) => self.history_from(Some(oid)),
+            Intent::AllHistory => self.history_from(None),
+            Intent::SetCompareBase(oid) => {
+                let short = oid[..oid.len().min(8)].to_owned();
+                if let Some(tab) = self.tab_mut() {
+                    tab.compare_base = Some(oid);
+                }
+                self.toast(format!("Comparison base set to {short}"));
+            }
+            Intent::Power(form) => self.overlay = overlays::Overlay::Workflow(workflows::Workflow::Power(form)),
+            Intent::PowerLoad(load) => self.load_workflow(workflows::Load::Power(load)),
             Intent::LoadFile(path, staged) => self.load_file(path, staged, false),
             Intent::ToggleTree => {
                 if let Some(tab) = self.tab_mut() {

@@ -18,7 +18,15 @@ Features:
 
 Status and refs refresh while the window is focused and when it regains focus. External ref changes reload history. A replaced read cancels its Git subprocess, and stale results are dropped. Bare repositories are history-only.
 
-The next milestone adds repository initialization, remote management, explicit push targets, lightweight and annotated tags, stashes, and recovery history. Create tags from History, then use the Tags sidebar to push a selected tag or delete it locally. Merge and rebase can pause for conflict resolution and resume after reopening the repository. The conflict editor displays Base, Ours, Theirs, and an editable text result. It also offers whole-side resolution. Rebase and lease-protected pushes save the previous tip as a local recovery ref. Interactive rebase and dedicated controls for cherry-pick and revert remain in the [backlog](backlog.md).
+The advanced workflows include repository initialization, remote management, explicit push targets, tags, stashes, and recovery history. Merge, rebase, cherry-pick, and revert can pause for conflict resolution and resume after reopening the repository. The conflict editor displays Base, Ours, Theirs, and an editable text result. It also offers whole-side resolution. Interactive rebase supports reorder, reword, squash, and fixup on a linear range of up to 100 commits. Rebase, amend, and lease-protected pushes save the previous tip as a local recovery ref.
+
+History also supports branch and commit comparisons, rename-following file history, and blame with links to the originating commits. The Worktrees dialog lists checkouts and can create, open, or remove linked worktrees.
+
+## History and worktree validation
+
+- All 38 Windows release-profile tests passed. They cover interactive rebase with conflict recovery after reopening, amend with partially staged changes, cherry-pick and revert, snapshot comparison, rename-following history, blame, and worktree removal safeguards.
+- The 50,000-commit test passed separately. Its deep history page loaded in about 158 ms. Formatting and Clippy passed.
+- The new dialogs still need live visual checks and native macOS and Linux smoke tests.
 
 ## November 27 workflow validation
 

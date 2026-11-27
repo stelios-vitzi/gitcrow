@@ -1,22 +1,27 @@
 //! Dialogs for repository setup, sync, and recovering Git operations.
 use super::{
-    App, Intent, Tab, Theme, Then,
+    App, Intent, Tab, Theme, Then, backend,
     overlays::{Overlay, buttons, dialog, label},
+    power,
     widgets::Button,
 };
 use crate::model::*;
 use eframe::egui::{self, ComboBox, RichText, ScrollArea, TextEdit, Ui};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use uuid::Uuid;
 
-#[derive(Clone)]
 pub enum Load {
     Conflict(String),
     Stashes,
     Reflog,
+    Power(Box<power::Load>),
 }
 
 pub enum Workflow {
-    Loading(Uuid),
+    Loading(Uuid, Arc<AtomicBool>),
     Integrate(String),
     Conflict(Box<ConflictForm>),
     ConfirmStep(Integration, IntegrationStep),
@@ -35,6 +40,32 @@ pub enum Workflow {
     },
     DeleteTag(GitRef),
     PushTag(GitRef, String),
+    Power(Box<power::Dialog>),
+}
+
+impl Load {
+    pub fn run(self, ws: &crate::workspace::Workspace, repo: String, cancel: &Arc<AtomicBool>) -> Result<Workflow> {
+        Ok(match self {
+            Self::Conflict(path) => {
+                let conflict = backend::call(
+                    ws,
+                    Request::Conflict {
+                        repo,
+                        path: path.clone(),
+                    },
+                    cancel,
+                )?;
+                Workflow::Conflict(Box::new(ConflictForm::new(path, conflict)))
+            }
+            Self::Stashes => Workflow::Stashes(
+                backend::call(ws, Request::Stashes { repo }, cancel)?,
+                String::new(),
+                true,
+            ),
+            Self::Reflog => Workflow::Reflog(backend::call(ws, Request::Reflog { repo }, cancel)?),
+            Self::Power(load) => Workflow::Power(Box::new(load.run(ws, repo, cancel)?)),
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -106,7 +137,7 @@ impl Workflow {
     }
 }
 
-enum Action {
+pub(super) enum Action {
     Navigate(Workflow),
     Intent(Intent),
     Mutate(&'static str, Request, Then),
@@ -117,7 +148,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
     let Some(tab) = app.tab() else { return };
     let busy = app.busy.is_some();
     let (title, width) = match &workflow {
-        Workflow::Loading(_) => ("Loading repository data", 400.0),
+        Workflow::Loading(..) => ("Loading repository data", 400.0),
         Workflow::Integrate(_) => ("Integrate branches", 520.0),
         Workflow::Conflict(_) => ("Resolve file conflict", 980.0),
         Workflow::ConfirmStep(_, IntegrationStep::Skip) => ("Skip commit", 440.0),
@@ -132,17 +163,19 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
         Workflow::CreateTag { .. } => ("Create tag", 460.0),
         Workflow::DeleteTag(_) => ("Delete local tag", 440.0),
         Workflow::PushTag(..) => ("Push tag", 440.0),
+        Workflow::Power(form) => form.size(),
     };
     let mut action = None;
     let closed = dialog(ctx, t, title, title, width, |ui| {
         let repo = tab.info.id.clone();
         ui.add_enabled_ui(!busy, |ui| {
             action = match &mut workflow {
-                Workflow::Loading(_) => {
+                Workflow::Loading(..) => {
                     ui.spinner();
                     Button::new("Cancel").show(ui, t).clicked().then_some(Action::Close)
                 }
                 Workflow::Integrate(target) => integration(ui, t, tab, target),
+                Workflow::Power(form) => form.show(ui, t, tab, &app.prefs.diff_layout),
                 Workflow::Conflict(form) => conflict(ui, t, tab, form),
                 Workflow::ConfirmStep(kind, step) => {
                     let skipping = *step == IntegrationStep::Skip;
@@ -274,6 +307,11 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
             };
         });
     });
+    if (closed || matches!(action, Some(Action::Close)))
+        && let Workflow::Loading(_, cancel) = &workflow
+    {
+        cancel.store(true, Ordering::Relaxed);
+    }
     match action {
         Some(Action::Navigate(next)) => app.overlay = Overlay::Workflow(next),
         Some(Action::Intent(intent)) => app.apply(ctx, intent),
@@ -357,7 +395,7 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String) -> Option
                             Then::Integration,
                         ))
                     } else if Button::new("Skip commit")
-                        .enabled(tab.can_write() && kind == Integration::Rebase)
+                        .enabled(tab.can_write() && kind.can_skip())
                         .show(ui, t)
                         .clicked()
                     {

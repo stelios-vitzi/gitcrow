@@ -55,8 +55,7 @@ pub enum Payload {
     Diff(Box<Diff>),
     Source(Box<Source>),
     Draft(Draft),
-    Entries(Vec<RecoveryEntry>),
-    Conflict(Box<Conflict>),
+    Workflow(Box<super::workflows::Workflow>),
     Unit,
 }
 
@@ -68,6 +67,7 @@ pub enum Then {
     Integration,
     Resolve(Box<super::workflows::ConflictForm>),
     Stashes,
+    Worktrees,
     /// Clear the composer if it still holds the committed subject.
     Committed {
         repo: String,
@@ -79,10 +79,7 @@ pub enum Then {
 pub enum Tag {
     Bootstrap,
     Open,
-    Workflow {
-        ticket: uuid::Uuid,
-        target: super::workflows::Load,
-    },
+    Workflow(uuid::Uuid),
     Refresh {
         repo: String,
         ticket: u64,
@@ -201,15 +198,12 @@ pub fn refresh(
     ws: &Workspace,
     repo: &str,
     search: &str,
+    anchor: Option<&str>,
     previous: &str,
     include_history: bool,
     cancel: &Arc<AtomicBool>,
 ) -> Result<Refreshed> {
-    let history_request = || Request::History {
-        repo: repo.to_owned(),
-        skip: 0,
-        search: search.to_owned(),
-    };
+    let history_request = || history_request(repo, 0, search, anchor);
     let (status, refs, history) = std::thread::scope(|s| {
         let status = s.spawn(|| call::<Status>(ws, Request::Status { repo: repo.into() }, cancel));
         let refs = s.spawn(|| call::<RefsData>(ws, Request::Refs { repo: repo.into() }, cancel));
@@ -229,6 +223,22 @@ pub fn refresh(
         None => None,
     };
     Ok(Refreshed { status, refs, history })
+}
+
+pub fn history_request(repo: &str, skip: u32, search: &str, anchor: Option<&str>) -> Request {
+    match anchor {
+        Some(oid) => Request::HistoryFrom {
+            repo: repo.into(),
+            oid: oid.into(),
+            skip,
+            search: search.into(),
+        },
+        None => Request::History {
+            repo: repo.into(),
+            skip,
+            search: search.into(),
+        },
+    }
 }
 
 pub fn fingerprint(status: &Status, refs: &[GitRef]) -> String {

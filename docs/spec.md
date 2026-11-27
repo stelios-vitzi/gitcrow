@@ -30,6 +30,8 @@ Resolve latest compatible stable dependencies, lock Cargo, audit the full depend
 
 Tags: create/delete lightweight and annotated tags, explicitly push selected tags. Merge with conflict/continue/abort controls. Rebase and interactive reorder/reword/squash/fixup. Three-way conflict-resolution editor with explicit save and resolved tracking. Recovery refs before history rewrites; destructive confirmations; force-with-lease only when explicitly requested.
 
+History actions include amending HEAD and cherry-picking or reverting selected commits. Comparisons show commits unique to each side and file diffs between snapshots. Files provide rename-following history and blame with commit navigation. Linked worktrees can be created, opened in tabs, and removed after checking for local changes.
+
 Excluded: full source editor, individual-line staging, provider-specific pull requests, bundled Git and automatic updates.
 
 ## Validation and delivery

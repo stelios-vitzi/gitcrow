@@ -52,6 +52,471 @@ impl Fixture {
         self.git().run(&["add", "--all"], true, None).unwrap();
         self.git().run(&["commit", "-m", subject], true, None).unwrap();
     }
+    fn head(&self) -> String {
+        self.git().text(&["rev-parse", "HEAD"], false).unwrap().trim().into()
+    }
+}
+
+#[test]
+fn interactive_rebase_validates_and_applies_a_reordered_plan() {
+    let f = Fixture::new();
+    f.write("root", "root\n");
+    f.commit("Root");
+    let root = f.head();
+    f.write("a", "a\n");
+    f.commit("First");
+    let first = f.head();
+    f.write("b", "b\n");
+    f.commit("Second");
+    let second = f.head();
+    f.write("c", "c\n");
+    f.commit("Third");
+    let third = f.head();
+    f.write("d", "d\n");
+    f.commit("Fourth");
+    let head = f.head();
+    let repo = f.repo.id.clone();
+    let plan: RebasePlan = serde_json::from_value(
+        f.run(Request::RebasePlan {
+            repo: repo.clone(),
+            head: head.clone(),
+            start: first.clone(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        plan.commits.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(),
+        ["First", "Second", "Third", "Fourth"]
+    );
+    assert_eq!(plan.messages, ["First", "Second", "Third", "Fourth"]);
+    let message = "Remapped $(touch pwned) ' \" &\n\nLiteral shell syntax stays in the message.";
+    let edits = vec![
+        RebaseEdit {
+            oid: second,
+            action: RebaseAction::Reword,
+            message: message.into(),
+        },
+        RebaseEdit {
+            oid: first.clone(),
+            action: RebaseAction::Squash,
+            message: String::new(),
+        },
+        RebaseEdit {
+            oid: third,
+            action: RebaseAction::Fixup,
+            message: String::new(),
+        },
+        RebaseEdit {
+            oid: head.clone(),
+            action: RebaseAction::Pick,
+            message: String::new(),
+        },
+    ];
+    let run = |edits| {
+        f.run(Request::InteractiveRebase {
+            repo: repo.clone(),
+            head: head.clone(),
+            branch: plan.branch.clone(),
+            start: first.clone(),
+            edits,
+        })
+    };
+    assert_eq!(run(edits.clone()).unwrap_err().code, "trust");
+    f.trust();
+    let mut invalid = edits.clone();
+    invalid.swap(0, 1);
+    assert_eq!(run(invalid).unwrap_err().code, "rebase");
+    assert_eq!(run(edits[..3].to_vec()).unwrap_err().code, "rebase");
+    run(edits.clone()).unwrap();
+    let git = f.git();
+    assert_eq!(
+        git.text(&["log", "--format=%s", "-3"], false)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        ["Fourth", message.lines().next().unwrap(), "Root"]
+    );
+    let body = git.text(&["show", "-s", "--format=%B", "HEAD^"], false).unwrap();
+    assert!(body.contains(message));
+    assert!(body.contains("First"));
+    assert!(!body.contains("Third"));
+    assert!(!git.cwd.join("pwned").exists());
+    assert_eq!(git.text(&["diff", &head, "HEAD"], false).unwrap(), "");
+    assert!(
+        git.text(
+            &["for-each-ref", "--format=%(objectname)", "refs/vijigit/recovery"],
+            false
+        )
+        .unwrap()
+        .lines()
+        .any(|oid| oid == head)
+    );
+    assert_eq!(run(edits).unwrap_err().code, "stale");
+
+    let head = f.head();
+    let plan: RebasePlan = serde_json::from_value(
+        f.run(Request::RebasePlan {
+            repo: repo.clone(),
+            head: head.clone(),
+            start: root.clone(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let mut edits = plan
+        .commits
+        .iter()
+        .map(|commit| RebaseEdit {
+            oid: commit.oid.clone(),
+            action: RebaseAction::Pick,
+            message: String::new(),
+        })
+        .collect::<Vec<_>>();
+    edits[0].action = RebaseAction::Reword;
+    edits[0].message = "Reworded root".into();
+    f.run(Request::InteractiveRebase {
+        repo,
+        head,
+        branch: plan.branch,
+        start: root,
+        edits,
+    })
+    .unwrap();
+    assert_eq!(
+        git.text(&["show", "-s", "--format=%s", "HEAD~2"], false)
+            .unwrap()
+            .trim(),
+        "Reworded root"
+    );
+}
+
+#[test]
+fn interactive_rebase_reword_survives_a_conflict_and_reopen() {
+    let f = Fixture::new();
+    f.write("file", "base\n");
+    f.commit("Base");
+    f.write("file", "one\n");
+    f.commit("One");
+    let one = f.head();
+    f.write("file", "two\n");
+    f.commit("Two");
+    let head = f.head();
+    f.trust();
+    let repo = f.repo.id.clone();
+    assert_eq!(
+        f.run(Request::InteractiveRebase {
+            repo: repo.clone(),
+            head: head.clone(),
+            branch: "main".into(),
+            start: one.clone(),
+            edits: vec![
+                RebaseEdit {
+                    oid: head,
+                    action: RebaseAction::Reword,
+                    message: "Two first\n\nRestored on continue.".into()
+                },
+                RebaseEdit {
+                    oid: one,
+                    action: RebaseAction::Pick,
+                    message: String::new()
+                },
+            ],
+        })
+        .unwrap_err()
+        .code,
+        "conflict"
+    );
+    f.run(Request::Close { repo }).unwrap();
+    let repo = f.workspace.open(&f.repo.path).unwrap().id;
+    let conflict: Conflict = serde_json::from_value(
+        f.run(Request::Conflict {
+            repo: repo.clone(),
+            path: "file".into(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    f.run(Request::Resolve {
+        repo: repo.clone(),
+        path: "file".into(),
+        fingerprint: conflict.fingerprint,
+        resolution: Resolution::Edit("two\n".into()),
+    })
+    .unwrap();
+    assert_eq!(
+        f.run(Request::IntegrationStep {
+            repo: repo.clone(),
+            kind: Integration::Rebase,
+            step: IntegrationStep::Continue
+        })
+        .unwrap_err()
+        .code,
+        "conflict"
+    );
+    f.run(Request::IntegrationStep {
+        repo,
+        kind: Integration::Rebase,
+        step: IntegrationStep::Skip,
+    })
+    .unwrap();
+    assert_eq!(
+        f.git()
+            .text(&["show", "-s", "--format=%B", "HEAD"], false)
+            .unwrap()
+            .trim(),
+        "Two first\n\nRestored on continue."
+    );
+}
+
+#[test]
+fn history_actions_amend_cherry_pick_and_revert_real_commits() {
+    let f = Fixture::new();
+    f.write("story", "base\n");
+    f.commit("Base");
+    let git = f.git();
+    git.run(&["switch", "-c", "topic"], true, None).unwrap();
+    f.write("topic", "topic\n");
+    f.commit("Topic change");
+    let topic = f.head();
+    git.run(&["switch", "main"], true, None).unwrap();
+    f.trust();
+    let repo = f.repo.id.clone();
+    let apply = |kind, oid: &str| {
+        f.run(Request::ApplyCommit {
+            repo: repo.clone(),
+            kind,
+            oid: oid.into(),
+            head: f.head(),
+            branch: "main".into(),
+            mainline: None,
+        })
+    };
+    apply(Integration::CherryPick, &topic).unwrap();
+    f.write("staged", "new\n");
+    git.run(&["add", "staged"], true, None).unwrap();
+    f.write("staged", "unstaged edit\n");
+    let original = f.head();
+    f.run(Request::Amend {
+        repo: repo.clone(),
+        head: original.clone(),
+        branch: "main".into(),
+        message: "Amended\n\n# Keep this text.\n".into(),
+    })
+    .unwrap();
+    assert_eq!(git.text(&["show", "HEAD:staged"], false).unwrap(), "new\n");
+    assert!(
+        git.text(&["show", "-s", "--format=%B", "HEAD"], false)
+            .unwrap()
+            .contains("# Keep this text.")
+    );
+    assert_ne!(f.head(), original);
+    assert_eq!(fs::read_to_string(git.cwd.join("staged")).unwrap(), "unstaged edit\n");
+    assert_eq!(apply(Integration::Revert, &topic).unwrap_err().code, "dirty");
+    git.run(&["restore", "staged"], true, None).unwrap();
+    apply(Integration::Revert, &topic).unwrap();
+    assert!(!git.cwd.join("topic").exists());
+    f.write("topic", "conflicting content\n");
+    f.commit("Overlapping change");
+    let before_conflict = f.head();
+    assert_eq!(apply(Integration::CherryPick, &topic).unwrap_err().code, "conflict");
+    f.run(Request::IntegrationStep {
+        repo: repo.clone(),
+        kind: Integration::CherryPick,
+        step: IntegrationStep::Abort,
+    })
+    .unwrap();
+    assert_eq!(f.head(), before_conflict);
+    assert_eq!(
+        fs::read_to_string(git.cwd.join("topic")).unwrap(),
+        "conflicting content\n"
+    );
+    git.run(&["switch", "-c", "merge-feature"], true, None).unwrap();
+    f.write("merge file", "feature\n");
+    f.commit("Merge feature");
+    git.run(&["switch", "main"], true, None).unwrap();
+    git.run(&["merge", "--no-ff", "--no-edit", "merge-feature"], true, None)
+        .unwrap();
+    let merge = f.head();
+    assert_eq!(apply(Integration::Revert, &merge).unwrap_err().code, "commit");
+    f.run(Request::ApplyCommit {
+        repo,
+        kind: Integration::Revert,
+        oid: merge.clone(),
+        head: merge,
+        branch: "main".into(),
+        mainline: Some(1),
+    })
+    .unwrap();
+    assert!(!git.cwd.join("merge file").exists());
+    assert!(git.cwd.join("topic").exists());
+}
+
+#[test]
+fn comparison_file_history_and_blame_use_the_selected_snapshots() {
+    let f = Fixture::new();
+    f.write(".gitattributes", "*.txt diff=blame-test\n");
+    f.write("old name.txt", "shared\noriginal\n");
+    f.commit("Original file");
+    let root = f.head();
+    let git = f.git();
+    git.run(&["branch", "base"], true, None).unwrap();
+    git.run(&["mv", "old name.txt", "new name.txt"], true, None).unwrap();
+    f.commit("Rename");
+    f.write("new name.txt", "shared\nedited\n");
+    f.commit("Edit renamed file");
+    let target = f.head();
+    git.run(&["switch", "base"], true, None).unwrap();
+    git.run(
+        &[
+            "config",
+            "diff.blame-test.textconv",
+            r#"sh -c 'echo called > blame-helper-ran; cat "$1"' --"#,
+        ],
+        true,
+        None,
+    )
+    .unwrap();
+    f.write("base file", "only on base\n");
+    f.commit("Separate base change");
+    let base = f.head();
+    let repo = f.repo.id.clone();
+    let result: Comparison = serde_json::from_value(
+        f.run(Request::Compare {
+            repo: repo.clone(),
+            base: base.clone(),
+            target: target.clone(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!((result.base_count, result.target_count), (1, 2));
+    assert_eq!(result.base_only[0].oid, base);
+    assert_eq!(result.target_only[0].oid, target);
+    assert!(
+        result
+            .files
+            .iter()
+            .any(|f| f.path == "new name.txt" && f.additions == Some(2))
+    );
+    let patch: Diff = serde_json::from_value(
+        f.run(Request::CompareDiff {
+            repo: repo.clone(),
+            base,
+            target: target.clone(),
+            path: "new name.txt".into(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(patch.text.contains("+edited"));
+    let history: Vec<Commit> = serde_json::from_value(
+        f.run(Request::FileHistory {
+            repo: repo.clone(),
+            oid: target.clone(),
+            path: "new name.txt".into(),
+            skip: 0,
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        history.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(),
+        ["Edit renamed file", "Rename", "Original file"]
+    );
+    let blame: Vec<BlameLine> = serde_json::from_value(
+        f.run(Request::Blame {
+            repo: repo.clone(),
+            oid: target.clone(),
+            path: "new name.txt".into(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!((&blame[0].oid, blame[0].text.as_str()), (&root, "shared"));
+    assert_eq!((&blame[1].oid, blame[1].text.as_str()), (&target, "edited"));
+    assert_eq!(blame[1].author, "Test Author");
+    assert!(!git.cwd.join("blame-helper-ran").exists());
+    let scoped: Vec<Commit> = serde_json::from_value(
+        f.run(Request::HistoryFrom {
+            repo,
+            oid: root.clone(),
+            skip: 0,
+            search: String::new(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(scoped[0].oid, root);
+    assert_eq!(scoped.len(), 1);
+}
+
+#[test]
+fn worktree_manager_protects_open_dirty_ignored_and_locked_directories() {
+    let f = Fixture::new();
+    f.write(".gitignore", "ignored\n");
+    f.write("file", "tracked\n");
+    f.commit("Initial");
+    let git = f.git();
+    let oid = f.head();
+    let repo = f.repo.id.clone();
+    let path = f.dir.path().join("worktree with spaces");
+    let add = |start| {
+        f.run(Request::AddWorktree {
+            repo: repo.clone(),
+            path: path.to_string_lossy().into(),
+            start,
+        })
+    };
+    assert_eq!(
+        add(WorktreeStart::Detached { oid: oid.clone() }).unwrap_err().code,
+        "trust"
+    );
+    f.trust();
+    add(WorktreeStart::New {
+        branch: "parallel".into(),
+        oid: oid.clone(),
+    })
+    .unwrap();
+    let list =
+        || serde_json::from_value::<Vec<Worktree>>(f.run(Request::Worktrees { repo: repo.clone() }).unwrap()).unwrap();
+    let entries = list();
+    assert!(entries[0].main);
+    let linked = entries[1].clone();
+    assert_eq!(linked.branch.as_deref(), Some("parallel"));
+    assert_eq!(linked.oid, oid);
+    let remove = |worktree| {
+        f.run(Request::RemoveWorktree {
+            repo: repo.clone(),
+            worktree,
+        })
+    };
+    let opened = f.workspace.open(&linked.path).unwrap();
+    assert_eq!(remove(linked.clone()).unwrap_err().code, "worktree");
+    f.run(Request::Close { repo: opened.id }).unwrap();
+    fs::write(path.join("file"), "dirty\n").unwrap();
+    assert_eq!(remove(linked.clone()).unwrap_err().code, "dirty");
+    fs::write(path.join("file"), "tracked\n").unwrap();
+    fs::write(path.join("ignored"), "keep\n").unwrap();
+    assert_eq!(remove(linked.clone()).unwrap_err().code, "dirty");
+    fs::remove_file(path.join("ignored")).unwrap();
+    git.run(&["worktree", "lock", "--", &linked.path], true, None).unwrap();
+    assert!(list()[1].locked);
+    assert_eq!(remove(linked.clone()).unwrap_err().code, "worktree");
+    git.run(&["worktree", "unlock", "--", &linked.path], true, None)
+        .unwrap();
+    remove(linked).unwrap();
+    assert!(!path.exists());
+    add(WorktreeStart::Existing {
+        branch: "parallel".into(),
+        oid: oid.clone(),
+    })
+    .unwrap();
+    assert_eq!(list()[1].branch.as_deref(), Some("parallel"));
+    remove(list().remove(1)).unwrap();
+    add(WorktreeStart::Detached { oid }).unwrap();
+    assert!(list()[1].branch.is_none());
+    remove(list().remove(1)).unwrap();
 }
 
 #[test]

@@ -63,13 +63,21 @@ pub struct Status {
 pub enum Integration {
     Merge,
     Rebase,
+    CherryPick,
+    Revert,
 }
 
 impl Integration {
+    pub fn can_skip(self) -> bool {
+        self != Self::Merge
+    }
+
     pub fn command(self) -> &'static str {
         match self {
             Self::Merge => "merge",
             Self::Rebase => "rebase",
+            Self::CherryPick => "cherry-pick",
+            Self::Revert => "revert",
         }
     }
 
@@ -77,9 +85,71 @@ impl Integration {
         match operation {
             Some("Merge in progress") => Some(Self::Merge),
             Some("Rebase in progress") => Some(Self::Rebase),
+            Some("Cherry-pick in progress") => Some(Self::CherryPick),
+            Some("Revert in progress") => Some(Self::Revert),
             _ => None,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RebaseAction {
+    Pick,
+    Reword,
+    Squash,
+    Fixup,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RebaseEdit {
+    pub oid: String,
+    pub action: RebaseAction,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RebasePlan {
+    pub head: String,
+    pub branch: String,
+    pub start: String,
+    pub commits: Vec<Commit>,
+    pub messages: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Comparison {
+    pub base_count: usize,
+    pub target_count: usize,
+    pub base_only: Vec<Commit>,
+    pub target_only: Vec<Commit>,
+    pub files: Vec<ChangedFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlameLine {
+    pub oid: String,
+    pub author: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Worktree {
+    pub path: String,
+    pub oid: String,
+    pub branch: Option<String>,
+    pub main: bool,
+    pub bare: bool,
+    pub locked: bool,
+    pub prunable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorktreeStart {
+    Existing { branch: String, oid: String },
+    New { branch: String, oid: String },
+    Detached { oid: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,10 +333,42 @@ pub enum Request {
         skip: u32,
         search: String,
     },
+    HistoryFrom {
+        repo: String,
+        oid: String,
+        skip: u32,
+        search: String,
+    },
+    FileHistory {
+        repo: String,
+        oid: String,
+        path: String,
+        skip: u32,
+    },
+    Blame {
+        repo: String,
+        oid: String,
+        path: String,
+    },
+    Compare {
+        repo: String,
+        base: String,
+        target: String,
+    },
+    CompareDiff {
+        repo: String,
+        base: String,
+        target: String,
+        path: String,
+    },
     Refs {
         repo: String,
     },
     CommitDetails {
+        repo: String,
+        oid: String,
+    },
+    CommitMessage {
         repo: String,
         oid: String,
     },
@@ -301,6 +403,44 @@ pub enum Request {
         repo: String,
         subject: String,
         body: String,
+    },
+    Amend {
+        repo: String,
+        head: String,
+        branch: String,
+        message: String,
+    },
+    ApplyCommit {
+        repo: String,
+        kind: Integration,
+        oid: String,
+        head: String,
+        branch: String,
+        mainline: Option<u32>,
+    },
+    RebasePlan {
+        repo: String,
+        head: String,
+        start: String,
+    },
+    InteractiveRebase {
+        repo: String,
+        head: String,
+        branch: String,
+        start: String,
+        edits: Vec<RebaseEdit>,
+    },
+    Worktrees {
+        repo: String,
+    },
+    AddWorktree {
+        repo: String,
+        path: String,
+        start: WorktreeStart,
+    },
+    RemoveWorktree {
+        repo: String,
+        worktree: Worktree,
     },
     Branch {
         repo: String,

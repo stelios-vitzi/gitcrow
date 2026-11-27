@@ -1,4 +1,4 @@
-use crate::{git::*, model::*, operations, store::Store};
+use crate::{git::*, history_tools, model::*, operations, rewrite, store::Store, worktrees};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -177,6 +177,11 @@ impl Workspace {
                     Request::Stage { .. }
                         | Request::StageHunk { .. }
                         | Request::Commit { .. }
+                        | Request::Amend { .. }
+                        | Request::ApplyCommit { .. }
+                        | Request::InteractiveRebase { .. }
+                        | Request::AddWorktree { .. }
+                        | Request::RemoveWorktree { .. }
                         | Request::Branch { .. }
                         | Request::Remote { .. }
                         | Request::PushBranch { .. }
@@ -224,59 +229,37 @@ impl Workspace {
                     }
                     Request::Status { .. } => Ok(json!(git.status(info.bare)?)),
                     Request::History { skip, search, .. } => Ok(json!(git.history(skip, &search)?)),
+                    Request::HistoryFrom { oid, skip, search, .. } => {
+                        validate_oid(&oid)?;
+                        Ok(json!(git.log(&[&oid], skip, &search, None)?))
+                    }
+                    Request::FileHistory { oid, path, skip, .. } => {
+                        validate_oid(&oid)?;
+                        validate_path(&path)?;
+                        Ok(json!(git.log(&[&oid], skip, "", Some(&path))?))
+                    }
+                    Request::Blame { oid, path, .. } => Ok(json!(history_tools::blame(&git, &oid, &path)?)),
+                    Request::Compare { base, target, .. } => Ok(json!(history_tools::compare(&git, &base, &target)?)),
+                    Request::CompareDiff { base, target, path, .. } => {
+                        Ok(json!(git.compare_diff(&path, &base, &target)?))
+                    }
                     Request::Refs { .. } => Ok(
                         json!({"refs":git.refs()?,"remotes":git.text(&["remote"], false)?.lines().collect::<Vec<_>>()}),
                     ),
                     Request::CommitDetails { oid, .. } => {
-                        validate_oid(&oid)?;
-                        let message = git.text(&["show", "-s", "--format=%B", &oid], false)?;
+                        let message = git.commit_message(&oid)?;
                         let parents = git.text(&["rev-list", "--parents", "-n", "1", &oid], false)?;
-                        let tree = |format: &'static str| {
-                            let mut args = vec!["diff-tree", "--root", "--no-commit-id", format, "-r", "-z"];
-                            if let Some(parent) = parents.split_whitespace().nth(1) {
-                                args.push(parent);
-                            }
-                            args.push(&oid);
-                            git.run(&args, false, None)
-                        };
-                        // --name-status -z: "<status>\0<path>\0" per file (no rename detection).
-                        let data = tree("--name-status")?;
-                        let fields = data
-                            .split(|b| *b == 0)
-                            .filter(|b| !b.is_empty())
-                            .map(|b| String::from_utf8_lossy(b).into_owned())
+                        let revisions = parents
+                            .split_whitespace()
+                            .nth(1)
+                            .into_iter()
+                            .chain([oid.as_str()])
                             .collect::<Vec<_>>();
-                        let mut changes = fields
-                            .chunks(2)
-                            .filter(|pair| pair.len() == 2)
-                            .map(|pair| ChangedFile {
-                                status: pair[0].chars().next().unwrap_or('M').to_string(),
-                                path: pair[1].clone(),
-                                additions: None,
-                                deletions: None,
-                            })
-                            .collect::<Vec<_>>();
-                        // --numstat -z: "<added>\t<deleted>\t<path>\0"; binary files report "-".
-                        let stats = tree("--numstat")?;
-                        let index = changes
-                            .iter()
-                            .enumerate()
-                            .map(|(i, c)| (c.path.clone(), i))
-                            .collect::<HashMap<_, _>>();
-                        for row in stats.split(|b| *b == 0).filter(|b| !b.is_empty()) {
-                            let row = String::from_utf8_lossy(row);
-                            let mut parts = row.splitn(3, '\t');
-                            let (Some(add), Some(del), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
-                                continue;
-                            };
-                            if let Some(&i) = index.get(path) {
-                                changes[i].additions = add.parse().ok();
-                                changes[i].deletions = del.parse().ok();
-                            }
-                        }
+                        let changes = history_tools::changed_files(&git, &revisions)?;
                         let files = changes.iter().map(|c| c.path.clone()).collect::<Vec<_>>();
                         Ok(json!({"message":message,"files":files,"changes":changes}))
                     }
+                    Request::CommitMessage { oid, .. } => Ok(json!(git.commit_message(&oid)?)),
                     Request::Tree { oid, .. } => {
                         validate_oid(&oid)?;
                         let data = git.run(&["ls-tree", "-r", "--name-only", "-z", &oid], false, None)?;
@@ -389,6 +372,53 @@ impl Workspace {
                                 body: String::new(),
                             }),
                         )?;
+                        Ok(Value::Null)
+                    }
+                    Request::Amend {
+                        head, branch, message, ..
+                    } => {
+                        rewrite::amend(&git, &head, &branch, &message)?;
+                        Ok(Value::Null)
+                    }
+                    Request::ApplyCommit {
+                        kind,
+                        oid,
+                        head,
+                        branch,
+                        mainline,
+                        ..
+                    } => {
+                        rewrite::apply_commit(&git, kind, &oid, &head, &branch, mainline)?;
+                        Ok(Value::Null)
+                    }
+                    Request::RebasePlan { head, start, .. } => Ok(json!(rewrite::plan(&git, &head, &start)?)),
+                    Request::InteractiveRebase {
+                        head,
+                        branch,
+                        start,
+                        edits,
+                        ..
+                    } => {
+                        rewrite::interactive(&git, &head, &branch, &start, &edits)?;
+                        Ok(Value::Null)
+                    }
+                    Request::Worktrees { .. } => Ok(json!(worktrees::list(&git)?)),
+                    Request::AddWorktree { path, start, .. } => {
+                        worktrees::add(&git, &path, start)?;
+                        Ok(Value::Null)
+                    }
+                    Request::RemoveWorktree { worktree, .. } => {
+                        if let Ok(path) = Path::new(&worktree.path).canonicalize()
+                            && self
+                                .sessions
+                                .lock()
+                                .unwrap()
+                                .values()
+                                .any(|session| session.path == path)
+                        {
+                            return Err(AppError::new("worktree", "Close the worktree tab before removing it."));
+                        }
+                        worktrees::remove(&git, &worktree)?;
                         Ok(Value::Null)
                     }
                     Request::Branch {
@@ -634,8 +664,21 @@ fn request_repo(request: &Request) -> Option<&str> {
         | Request::Trust { repo, .. }
         | Request::Status { repo }
         | Request::History { repo, .. }
+        | Request::HistoryFrom { repo, .. }
+        | Request::FileHistory { repo, .. }
+        | Request::Blame { repo, .. }
+        | Request::Compare { repo, .. }
+        | Request::CompareDiff { repo, .. }
+        | Request::RebasePlan { repo, .. }
+        | Request::InteractiveRebase { repo, .. }
+        | Request::Amend { repo, .. }
+        | Request::ApplyCommit { repo, .. }
+        | Request::Worktrees { repo }
+        | Request::AddWorktree { repo, .. }
+        | Request::RemoveWorktree { repo, .. }
         | Request::Refs { repo }
         | Request::CommitDetails { repo, .. }
+        | Request::CommitMessage { repo, .. }
         | Request::Tree { repo, .. }
         | Request::Source { repo, .. }
         | Request::Diff { repo, .. }

@@ -3,10 +3,13 @@ use crate::{
     model::*,
 };
 use sha2::{Digest, Sha256};
-use std::{fs, io::Write};
+use std::{fs, io::Write, process::Command};
 use uuid::Uuid;
 
 pub fn integrate(git: &Git, kind: Integration, target: &str, head: &str) -> Result<()> {
+    if !matches!(kind, Integration::Merge | Integration::Rebase) {
+        return Err(AppError::new("operation", "Select Merge or Rebase for branches."));
+    }
     validate_oid(head)?;
     if !target.starts_with("refs/heads/") && !target.starts_with("refs/remotes/") {
         return Err(AppError::new("branch", "Select a local or remote-tracking branch."));
@@ -45,11 +48,12 @@ pub fn integrate(git: &Git, kind: Integration, target: &str, head: &str) -> Resu
             "--",
             target,
         ],
+        _ => unreachable!(),
     };
     run_integration(git, args)
 }
 
-fn require_clean(status: &Status) -> Result<()> {
+pub(crate) fn require_clean(status: &Status) -> Result<()> {
     if status.operation.is_some() || status.files.iter().any(|f| f.conflict) {
         return Err(AppError::new(
             "operation",
@@ -83,7 +87,7 @@ pub fn integration_step(git: &Git, kind: Integration, step: IntegrationStep) -> 
             }
             "--continue"
         }
-        IntegrationStep::Skip if kind == Integration::Rebase => "--skip",
+        IntegrationStep::Skip if kind.can_skip() => "--skip",
         IntegrationStep::Abort => "--abort",
         IntegrationStep::Skip => return Err(AppError::new("operation", "A merge cannot skip commits.")),
     };
@@ -93,6 +97,13 @@ pub fn integration_step(git: &Git, kind: Integration, step: IntegrationStep) -> 
 fn run_integration(git: &Git, args: &[&str]) -> Result<()> {
     let mut command = git.command(true);
     command.env("GIT_EDITOR", ":").args(args);
+    if args.first() == Some(&"rebase") && matches!(args.get(1), Some(&"--continue" | &"--skip")) {
+        crate::rewrite::continue_editor(git, &mut command)?;
+    }
+    run_integration_command(git, command)
+}
+
+pub(crate) fn run_integration_command(git: &Git, command: Command) -> Result<()> {
     git.run_command(command, None).map_err(|error| {
         if error.code == "git" && git.status(false).is_ok_and(|s| s.files.iter().any(|f| f.conflict)) {
             AppError::new(
@@ -224,7 +235,7 @@ pub fn tag(git: &Git, name: &str, action: TagAction) -> Result<()> {
     Ok(())
 }
 
-fn save_recovery_ref(git: &Git, operation: &str, oid: &str) -> Result<()> {
+pub(crate) fn save_recovery_ref(git: &Git, operation: &str, oid: &str) -> Result<()> {
     git.run(
         &[
             "update-ref",

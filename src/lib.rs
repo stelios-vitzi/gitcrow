@@ -1,12 +1,15 @@
 pub mod askpass;
 pub mod git;
+mod history_tools;
 pub mod model;
 mod operations;
+mod rewrite;
 pub mod store;
 pub mod terminal;
 #[cfg(feature = "desktop")]
 pub mod ui;
 pub mod workspace;
+mod worktrees;
 #[cfg(feature = "desktop")]
 pub use ui::run;
 

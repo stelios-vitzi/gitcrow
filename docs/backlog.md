@@ -5,7 +5,10 @@
 - [x] Tag creation/deletion, lightweight/annotated variants and explicitly selected tag push.
 - [x] Branch merge with conflict enumeration and continue/abort actions.
 - [x] Rebase onto a selected branch with sequencer progress and continue/skip/abort.
-- [ ] Interactive reorder/reword/squash/fixup with a validated plan, no shell editor interpolation.
+- [x] Interactive reorder/reword/squash/fixup with a validated plan and recovery ref.
+- [x] Amend HEAD, cherry-pick, and revert from History, with mainline selection for merge commits.
+- [x] Compare branches or commits, follow per-file history across renames, and jump from blame to the originating commit.
+- [x] Create, open, and safely remove linked worktrees.
 - [x] Three-way conflict editor with base, ours, theirs, editable result, and explicit resolution.
 - [x] Stash save/list/apply/pop/drop and branch creation from recovery history.
 - [x] Repository initialization, remote management, and explicit push targets.
