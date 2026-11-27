@@ -543,7 +543,7 @@ fn rebase(ui: &mut Ui, t: &Theme, tab: &Tab, plan: &RebasePlan, edits: &mut [Reb
                                     );
                                 }
                             });
-                        ui.label(RichText::new(short(&commit.oid)).monospace().color(t.text2));
+                        ui.label(RichText::new(short(&commit.oid)).monospace().color(t.hash));
                         ui.add(egui::Label::new(&commit.subject).truncate())
                             .on_hover_text(&commit.subject);
                     });
@@ -751,7 +751,7 @@ fn commit_list_with_height(ui: &mut Ui, t: &Theme, commits: &[Commit], height: f
         .show_rows(ui, 24.0, commits.len(), |ui, range| {
             for commit in &commits[range] {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(short(&commit.oid)).monospace().color(t.text2));
+                    ui.label(RichText::new(short(&commit.oid)).monospace().color(t.hash));
                     if ui
                         .add(egui::Button::new(&commit.subject).truncate())
                         .on_hover_text(format!("{}\n{}", commit.subject, commit.author))
@@ -833,7 +833,7 @@ fn worktrees(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut WorktreeForm) -> Opti
                     });
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(checkout).font(theme::medium(11.5)).color(t.text1));
-                        ui.label(RichText::new(short(&worktree.oid)).monospace().color(t.text3));
+                        ui.label(RichText::new(short(&worktree.oid)).monospace().color(t.hash));
                         for (flag, text) in [
                             (current, "Current"),
                             (worktree.main, "Main"),

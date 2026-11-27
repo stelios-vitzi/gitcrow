@@ -600,7 +600,13 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
         if response.has_focus() {
             t.focus_outline(ui.painter(), r, 6);
         }
-        let color = if active || response.hovered() { t.text1 } else { t.text2 };
+        let color = if active {
+            t.accent_text
+        } else if response.hovered() {
+            t.text1
+        } else {
+            t.text2
+        };
         let g = widgets::elided(ui.painter(), label, theme::medium(10.5), color, max_label);
         ui.painter()
             .galley(pos2(r.left() + 10.0, cy - g.size().y / 2.0), g, color);
@@ -851,8 +857,10 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                 }
                 let (r, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
                 let current = tab.view == view;
-                widgets::row_bg(ui, t, r, &response, current, t.press);
-                let fg = if current || response.hovered() {
+                widgets::row_bg(ui, t, r, &response, current, t.accent_tint);
+                let fg = if current {
+                    t.accent_text
+                } else if response.hovered() {
                     t.text1
                 } else {
                     t.text2
@@ -861,7 +869,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                     ui.painter(),
                     Rect::from_min_size(pos2(r.left() + 10.0, r.center().y - 7.0), Vec2::splat(14.0)),
                     icon,
-                    fg,
+                    if current { t.accent } else { fg },
                 );
                 ui.painter().text(
                     pos2(r.left() + 34.0, r.center().y),
@@ -871,13 +879,17 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                     fg,
                 );
                 if let Some(count) = count {
-                    ui.painter().text(
-                        pos2(r.right() - 10.0, r.center().y),
-                        Align2::RIGHT_CENTER,
-                        count.to_string(),
-                        theme::sans(11.5),
-                        t.text3,
+                    // Pending changes are worth a touch of colour: a soft accent pill.
+                    let g = ui
+                        .painter()
+                        .layout_no_wrap(count.to_string(), theme::medium(10.0), t.accent_text);
+                    let pill = Rect::from_min_size(
+                        pos2(r.right() - 6.0 - g.size().x - 12.0, r.center().y - 8.0),
+                        vec2(g.size().x + 12.0, 16.0),
                     );
+                    ui.painter().rect_filled(pill, 8, t.accent_tint);
+                    ui.painter()
+                        .galley(pill.center() - g.size() / 2.0, g, t.accent_text);
                 }
                 if response.clicked() {
                     out.push(Intent::SetView(view));
@@ -1212,7 +1224,7 @@ fn ref_row(
     };
     let max = r.right() - 10.0 - sync_w - x;
     let (font, color) = if current {
-        (theme::semibold(11.5), t.text1)
+        (theme::semibold(11.5), t.accent_text)
     } else {
         (theme::sans(11.5), if response.hovered() { t.text1 } else { t.text2 })
     };
@@ -1447,9 +1459,9 @@ fn history_panel(
                 &commit.oid[..7.min(commit.oid.len())],
                 theme::mono(10.0),
                 if selected || response.hovered() {
-                    t.text2
+                    t.accent_text
                 } else {
-                    t.text3
+                    t.hash
                 },
             );
             let date = time::relative(tab.times[i], &now);
@@ -1742,7 +1754,7 @@ fn avatar(painter: &egui::Painter, t: &Theme, center: Pos2, radius: f32, name: &
         Align2::CENTER_CENTER,
         if initials.is_empty() { "?".to_owned() } else { initials },
         theme::semibold((radius * 0.8).max(6.0)),
-        t.on_accent,
+        t.on_lane,
     );
 }
 
@@ -1800,7 +1812,13 @@ fn detail_bar(ui: &mut Ui, bar: Rect, t: &Theme, tab: &Tab, index: usize, busy: 
                 t.accent,
             );
         }
-        let color = if active || response.hovered() { t.text1 } else { t.text2 };
+        let color = if active {
+            t.accent_text
+        } else if response.hovered() {
+            t.text1
+        } else {
+            t.text2
+        };
         painter.galley(r.center() - g.size() / 2.0, g, color);
         if response.clicked() && !active {
             out.push(Intent::SetDetailTab(detail));
@@ -2382,7 +2400,7 @@ fn file_row(
     height: f32,
 ) -> (egui::Response, bool) {
     let (r, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    widgets::row_bg(ui, t, r, &response, selected, t.press);
+    widgets::row_bg(ui, t, r, &response, selected, t.accent_tint);
     let painter = ui.painter().clone();
     let cy = r.center().y;
     let mut x = r.left() + 12.0 + indent.unwrap_or(0.0);
@@ -2393,6 +2411,14 @@ fn file_row(
             status,
             theme::mono_medium(10.0),
             widgets::status_color(t, status),
+        );
+    } else {
+        // Unchanged files in the tree: a document glyph coloured by file type.
+        icons::paint(
+            &painter,
+            Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(13.0)),
+            Icon::Changes,
+            t.file_color(path),
         );
     }
     x += 12.0 + 10.0;
@@ -3087,7 +3113,7 @@ fn dir_row(
         &painter,
         Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(13.0)),
         Icon::Folder,
-        t.text3,
+        t.folder,
     );
     x += 18.0;
     let (acted, right) = match action {

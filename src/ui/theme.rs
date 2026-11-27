@@ -1,4 +1,4 @@
-//! Design tokens from docs/mockups/vijigit-sleek.html, expressed in OKLCH exactly as the
+//! Design tokens (after docs/mockups/vijigit-sleek.html), expressed in OKLCH as the
 //! mockup does and converted to sRGB once when the theme is built.
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Painter, Rect, Shadow, Stroke,
@@ -7,7 +7,7 @@ use eframe::egui::{
 use std::sync::Arc;
 
 /// Neutral and accent hue (the mockup's `--H`).
-const H: f32 = 262.0;
+const H: f32 = 256.0;
 
 /// OKLCH to linear sRGB (unclamped).
 fn oklch_linear(l: f32, c: f32, h: f32) -> [f32; 3] {
@@ -107,90 +107,124 @@ pub struct Theme {
     pub syn_var: Color32,
     pub scrim: Color32,
     pub danger: Color32,
+    /// Tag chips: a warm amber counterpoint to the indigo accent, same chroma family.
+    pub tag: Color32,
+    /// Commit hashes: the accent hue at low chroma, so ids read as data, not as links.
+    pub hash: Color32,
+    /// Folder glyphs in file trees: a warm, sunny yellow.
+    pub folder: Color32,
+    /// Text and glyphs drawn on a solid lane colour (head chip, avatars).
+    pub on_lane: Color32,
     shadow_color: (f32, f32),
 }
 
+// Palette rule: neutrals stay almost colourless (chroma <= 0.01) so the colour that is
+// there reads clean and bright; everything that means something (accent, lanes, status,
+// syntax, folders, tags) is saturated (chroma ~0.15-0.20) at one shared lightness per theme.
 impl Theme {
     pub fn light() -> Self {
         Self {
             dark: false,
-            canvas: n(0.954, 0.009, 1.0),
-            canvas_glow: n(0.989, 0.009, 1.0),
+            canvas: n(0.952, 0.008, 1.0),
+            canvas_glow: n(0.992, 0.014, 1.0),
             surface1: n(0.991, 0.004, 1.0),
             surface2: n(0.997, 0.002, 1.0),
-            sunken: n(0.956, 0.008, 1.0),
+            sunken: n(0.952, 0.008, 1.0),
             hover: n(0.50, 0.02, 0.06),
             press: n(0.50, 0.02, 0.10),
             hairline: n(0.50, 0.01, 0.09),
-            text1: n(0.22, 0.014, 1.0),
-            text2: n(0.42, 0.014, 1.0),
+            text1: n(0.22, 0.010, 1.0),
+            text2: n(0.42, 0.012, 1.0),
             text3: n(0.53, 0.012, 1.0),
-            accent: n(0.55, 0.19, 1.0),
-            accent_hover: n(0.58, 0.19, 1.0),
-            accent_text: n(0.48, 0.19, 1.0),
+            accent: n(0.57, 0.20, 1.0),
+            accent_hover: n(0.61, 0.20, 1.0),
+            accent_text: n(0.50, 0.20, 1.0),
             on_accent: n(0.99, 0.004, 1.0),
-            accent_tint: n(0.55, 0.19, 0.10),
-            accent_glow: n(0.60, 0.19, 0.22),
-            focus_ring: n(0.55, 0.19, 0.55),
-            add: oklch(0.52, 0.13, 152.0, 1.0),
-            del: oklch(0.53, 0.18, 22.0, 1.0),
-            modified: oklch(0.56, 0.12, 70.0, 1.0),
-            renamed: oklch(0.52, 0.17, 305.0, 1.0),
-            add_bg: oklch(0.70, 0.14, 152.0, 0.12),
-            del_bg: oklch(0.68, 0.16, 22.0, 0.11),
-            add_mark: oklch(0.52, 0.13, 152.0, 0.22),
-            del_mark: oklch(0.53, 0.18, 22.0, 0.22),
-            lanes: lane_palette(0.60, 0.15),
-            syn_kw: oklch(0.50, 0.17, 305.0, 1.0),
-            syn_str: oklch(0.50, 0.10, 190.0, 1.0),
-            syn_num: oklch(0.55, 0.13, 55.0, 1.0),
-            syn_var: n(0.48, 0.15, 1.0),
+            accent_tint: n(0.57, 0.20, 0.15),
+            accent_glow: n(0.62, 0.20, 0.24),
+            focus_ring: n(0.57, 0.20, 0.55),
+            add: oklch(0.56, 0.16, 150.0, 1.0),
+            del: oklch(0.56, 0.20, 25.0, 1.0),
+            modified: oklch(0.64, 0.15, 65.0, 1.0),
+            renamed: oklch(0.55, 0.20, 300.0, 1.0),
+            add_bg: oklch(0.72, 0.16, 150.0, 0.16),
+            del_bg: oklch(0.68, 0.18, 25.0, 0.14),
+            add_mark: oklch(0.56, 0.16, 150.0, 0.26),
+            del_mark: oklch(0.56, 0.20, 25.0, 0.26),
+            lanes: lane_palette(0.63, 0.19),
+            syn_kw: oklch(0.52, 0.20, 305.0, 1.0),
+            syn_str: oklch(0.54, 0.14, 150.0, 1.0),
+            syn_num: oklch(0.60, 0.16, 50.0, 1.0),
+            syn_var: n(0.50, 0.18, 1.0),
             scrim: n(0.30, 0.03, 0.22),
-            danger: oklch(0.58, 0.20, 25.0, 1.0),
+            danger: oklch(0.58, 0.21, 25.0, 1.0),
+            tag: oklch(0.64, 0.17, 50.0, 1.0),
+            hash: n(0.50, 0.12, 1.0),
+            folder: oklch(0.78, 0.15, 82.0, 1.0),
+            on_lane: n(0.99, 0.004, 1.0),
             shadow_color: (0.30, 0.04),
         }
     }
+    /// Soft graphite, not black: base lightness ~30% with only a hint of hue, so the
+    /// saturated accents, lanes and status colours sit on it bright and clean.
     pub fn dark() -> Self {
         Self {
             dark: true,
-            canvas: n(0.255, 0.014, 1.0),
-            canvas_glow: n(0.28, 0.015, 1.0),
-            surface1: n(0.295, 0.016, 1.0),
-            surface2: n(0.34, 0.017, 1.0),
-            sunken: n(0.265, 0.014, 1.0),
-            hover: n(0.90, 0.01, 0.06),
-            press: n(0.90, 0.01, 0.10),
-            hairline: Color32::from_rgba_unmultiplied(255, 255, 255, 15),
-            text1: n(0.95, 0.006, 1.0),
-            text2: n(0.79, 0.012, 1.0),
-            text3: n(0.72, 0.012, 1.0),
-            accent: n(0.75, 0.11, 1.0),
-            accent_hover: n(0.78, 0.11, 1.0),
-            accent_text: n(0.82, 0.09, 1.0),
-            on_accent: n(0.18, 0.03, 1.0),
-            accent_tint: n(0.75, 0.11, 0.14),
-            accent_glow: n(0.75, 0.11, 0.24),
-            focus_ring: n(0.75, 0.11, 0.55),
-            add: oklch(0.78, 0.13, 152.0, 1.0),
-            del: oklch(0.75, 0.13, 22.0, 1.0),
-            modified: oklch(0.82, 0.12, 80.0, 1.0),
-            renamed: oklch(0.77, 0.12, 305.0, 1.0),
-            add_bg: oklch(0.72, 0.14, 152.0, 0.11),
-            del_bg: oklch(0.70, 0.14, 22.0, 0.11),
-            add_mark: oklch(0.78, 0.13, 152.0, 0.22),
-            del_mark: oklch(0.75, 0.13, 22.0, 0.22),
-            lanes: lane_palette(0.76, 0.12),
-            syn_kw: oklch(0.78, 0.12, 305.0, 1.0),
-            syn_str: oklch(0.80, 0.09, 190.0, 1.0),
-            syn_num: oklch(0.82, 0.10, 60.0, 1.0),
-            syn_var: n(0.80, 0.10, 1.0),
-            scrim: n(0.18, 0.02, 0.40),
-            danger: oklch(0.58, 0.20, 25.0, 1.0),
-            shadow_color: (0.15, 0.015),
+            canvas: n(0.300, 0.008, 1.0),
+            canvas_glow: n(0.335, 0.016, 1.0),
+            surface1: n(0.338, 0.009, 1.0),
+            surface2: n(0.382, 0.010, 1.0),
+            sunken: n(0.310, 0.008, 1.0),
+            hover: n(0.92, 0.01, 0.07),
+            press: n(0.92, 0.01, 0.11),
+            hairline: Color32::from_rgba_unmultiplied(255, 255, 255, 17),
+            text1: n(0.97, 0.003, 1.0),
+            text2: n(0.86, 0.008, 1.0),
+            text3: n(0.76, 0.010, 1.0),
+            accent: n(0.64, 0.19, 1.0),
+            accent_hover: n(0.68, 0.19, 1.0),
+            accent_text: n(0.80, 0.14, 1.0),
+            on_accent: n(0.99, 0.004, 1.0),
+            accent_tint: n(0.64, 0.19, 0.34),
+            accent_glow: n(0.70, 0.19, 0.30),
+            focus_ring: n(0.72, 0.17, 0.70),
+            add: oklch(0.79, 0.18, 148.0, 1.0),
+            del: oklch(0.72, 0.19, 25.0, 1.0),
+            modified: oklch(0.83, 0.16, 75.0, 1.0),
+            renamed: oklch(0.75, 0.17, 300.0, 1.0),
+            add_bg: oklch(0.70, 0.17, 148.0, 0.17),
+            del_bg: oklch(0.66, 0.19, 25.0, 0.17),
+            add_mark: oklch(0.79, 0.18, 148.0, 0.30),
+            del_mark: oklch(0.72, 0.19, 25.0, 0.30),
+            lanes: lane_palette(0.75, 0.18),
+            syn_kw: oklch(0.76, 0.17, 305.0, 1.0),
+            syn_str: oklch(0.80, 0.15, 150.0, 1.0),
+            syn_num: oklch(0.82, 0.15, 60.0, 1.0),
+            syn_var: n(0.78, 0.15, 1.0),
+            scrim: n(0.14, 0.01, 0.45),
+            danger: oklch(0.64, 0.21, 25.0, 1.0),
+            tag: oklch(0.78, 0.16, 55.0, 1.0),
+            hash: n(0.76, 0.10, 1.0),
+            folder: oklch(0.84, 0.16, 88.0, 1.0),
+            on_lane: n(0.20, 0.02, 1.0),
+            shadow_color: (0.12, 0.01),
         }
     }
     pub fn lane(&self, i: usize) -> Color32 {
         self.lanes[i % self.lanes.len()]
+    }
+    /// A file glyph colour picked from the lane palette by extension, so each file type
+    /// keeps one recognisable colour everywhere.
+    pub fn file_color(&self, path: &str) -> Color32 {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let ext = match name.rsplit_once('.') {
+            Some((stem, ext)) if !stem.is_empty() => ext.to_ascii_lowercase(),
+            _ => return self.text3,
+        };
+        let hash = ext
+            .bytes()
+            .fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
+        self.lane(hash % LANE_COLORS)
     }
     fn shadow(&self, y: i8, blur: u8, alpha: f32) -> Shadow {
         Shadow {

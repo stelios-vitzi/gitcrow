@@ -616,7 +616,7 @@ pub enum ChipKind {
 fn chip_text(t: &Theme, c: Color32) -> Color32 {
     let [r, g, b, _] = c.to_array();
     let [tr, tg, tb, _] = t.text1.to_array();
-    let k = if t.dark { 0.25 } else { 0.3 };
+    let k = if t.dark { 0.15 } else { 0.3 };
     let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * k).round() as u8;
     Color32::from_rgb(mix(r, tr), mix(g, tg), mix(b, tb))
 }
@@ -624,15 +624,15 @@ fn chip_text(t: &Theme, c: Color32) -> Color32 {
 /// Paint a ref chip with its left edge at `x`; returns its width.
 pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kind: ChipKind) -> f32 {
     let (bg, fg, outline, font) = match kind {
-        ChipKind::Head(c) => (c, t.on_accent, None, theme::semibold(10.0)),
-        ChipKind::Lane(c) => (with_alpha(c, 0.17), chip_text(t, c), None, theme::medium(10.0)),
+        ChipKind::Head(c) => (c, t.on_lane, None, theme::semibold(10.0)),
+        ChipKind::Lane(c) => (with_alpha(c, 0.26), chip_text(t, c), None, theme::medium(10.0)),
         ChipKind::Remote(c) => (
-            with_alpha(c, 0.05),
+            with_alpha(c, 0.10),
             chip_text(t, c),
-            Some(with_alpha(c, 0.55)),
+            Some(with_alpha(c, 0.75)),
             theme::medium(10.0),
         ),
-        ChipKind::Tag => (t.hover, t.text2, None, theme::medium(10.0)),
+        ChipKind::Tag => (with_alpha(t.tag, 0.24), chip_text(t, t.tag), None, theme::medium(10.0)),
     };
     let g = painter.layout_no_wrap(text.to_owned(), font, fg);
     let icon_w = if matches!(kind, ChipKind::Tag) { 14.0 } else { 0.0 };
