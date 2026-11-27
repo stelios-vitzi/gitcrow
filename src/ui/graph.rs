@@ -2,6 +2,7 @@
 //! Each lane carries a stable colour from the moment it opens, and whether it belongs to
 //! the selected commit's lineage (selected commit plus every loaded ancestor), so the
 //! renderer can fade everything else, as in the mockup.
+use super::theme::LANE_COLORS;
 use crate::model::Commit;
 use std::collections::HashMap;
 
@@ -40,7 +41,7 @@ pub struct Graph {
 pub fn layout(commits: &[Commit], selected: Option<usize>) -> Graph {
     let lineage = lineage(commits, selected);
     let mut lanes: Vec<Lane> = Vec::new();
-    let mut next_color: u16 = 0;
+    let mut palette = Palette::default();
     let mut max_lanes = 1;
     let mut rows = Vec::with_capacity(commits.len());
     for (i, commit) in commits.iter().enumerate() {
@@ -48,12 +49,12 @@ pub fn layout(commits: &[Commit], selected: Option<usize>) -> Graph {
         let (lane, incoming) = match lanes.iter().position(|l| l.oid == commit.oid) {
             Some(p) => (p, Some((lanes[p].lit || lineage.is_none(), lanes[p].color))),
             None => {
+                let color = palette.take(&lanes);
                 lanes.push(Lane {
                     oid: &commit.oid,
-                    color: next_color,
+                    color,
                     lit: false,
                 });
-                next_color += 1;
                 (lanes.len() - 1, None)
             }
         };
@@ -65,12 +66,7 @@ pub fn layout(commits: &[Commit], selected: Option<usize>) -> Graph {
             if let Some(existing) = next.iter_mut().find(|l| l.oid == parent) {
                 existing.lit |= lit;
             } else {
-                let lane_color = if k == 0 {
-                    color
-                } else {
-                    next_color += 1;
-                    next_color - 1
-                };
+                let lane_color = if k == 0 { color } else { palette.take(&next) };
                 let at = (lane + k).min(next.len());
                 next.insert(
                     at,
@@ -119,6 +115,27 @@ pub fn layout(commits: &[Commit], selected: Option<usize>) -> Graph {
     Graph { rows, lanes: max_lanes }
 }
 
+/// Hands out branch colours: never one an open lane is already using (while any are
+/// free), and otherwise the one unused for longest, so colours spread evenly.
+#[derive(Default)]
+struct Palette {
+    last_used: [usize; LANE_COLORS],
+    clock: usize,
+}
+
+impl Palette {
+    fn take(&mut self, open: &[Lane]) -> u16 {
+        let busy = |c: usize| open.iter().any(|l| l.color as usize == c);
+        let pick = (0..LANE_COLORS)
+            .filter(|&c| !busy(c))
+            .min_by_key(|&c| self.last_used[c])
+            .unwrap_or_else(|| (0..LANE_COLORS).min_by_key(|&c| self.last_used[c]).unwrap_or(0));
+        self.clock += 1;
+        self.last_used[pick] = self.clock;
+        pick as u16
+    }
+}
+
 /// Selected commit and all of its loaded ancestors.
 fn lineage(commits: &[Commit], selected: Option<usize>) -> Option<Vec<bool>> {
     let selected = selected.filter(|&s| s < commits.len())?;
@@ -164,6 +181,23 @@ mod tests {
         assert_ne!(g.rows[1].color, g.rows[0].color);
         assert_eq!(g.rows[3].lane, 0);
         assert!(g.rows[3].incoming.is_some());
+    }
+    #[test]
+    fn open_lanes_never_share_a_colour() {
+        // Octopus merge: four lanes open at once, plus a later unrelated tip.
+        let commits = [
+            commit("m", &["a", "b", "c", "d"]),
+            commit("a", &["r"]),
+            commit("b", &["r"]),
+            commit("c", &["r"]),
+            commit("d", &["r"]),
+            commit("r", &[]),
+        ];
+        let g = layout(&commits, None);
+        let mut colours: Vec<u16> = g.rows[1..5].iter().map(|r| r.color).collect();
+        colours.sort_unstable();
+        colours.dedup();
+        assert_eq!(colours.len(), 4);
     }
     #[test]
     fn lineage_fades_unrelated_branches() {

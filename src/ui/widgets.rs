@@ -603,27 +603,43 @@ pub fn segmented(ui: &mut Ui, t: &Theme, id: Id, options: &[&str], selected: usi
 
 #[derive(Clone, Copy)]
 pub enum ChipKind {
-    Head,
+    /// The checked-out branch, in its lane colour.
+    Head(Color32),
+    /// A local branch, in its lane colour.
     Lane(Color32),
-    Remote,
+    /// A remote-tracking branch, in its lane colour.
+    Remote(Color32),
     Tag,
+}
+
+/// Push a lane colour towards the text colour so chip labels stay readable at 10px.
+fn chip_text(t: &Theme, c: Color32) -> Color32 {
+    let [r, g, b, _] = c.to_array();
+    let [tr, tg, tb, _] = t.text1.to_array();
+    let k = if t.dark { 0.25 } else { 0.3 };
+    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * k).round() as u8;
+    Color32::from_rgb(mix(r, tr), mix(g, tg), mix(b, tb))
 }
 
 /// Paint a ref chip with its left edge at `x`; returns its width.
 pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kind: ChipKind) -> f32 {
-    let font = theme::medium(10.0);
-    let (bg, fg, outline) = match kind {
-        ChipKind::Head => (t.accent_tint, t.accent_text, false),
-        ChipKind::Lane(c) => (with_alpha(c, 0.15), c, false),
-        ChipKind::Remote => (Color32::TRANSPARENT, t.text3, true),
-        ChipKind::Tag => (t.hover, t.text2, false),
+    let (bg, fg, outline, font) = match kind {
+        ChipKind::Head(c) => (c, t.on_accent, None, theme::semibold(10.0)),
+        ChipKind::Lane(c) => (with_alpha(c, 0.17), chip_text(t, c), None, theme::medium(10.0)),
+        ChipKind::Remote(c) => (
+            with_alpha(c, 0.05),
+            chip_text(t, c),
+            Some(with_alpha(c, 0.55)),
+            theme::medium(10.0),
+        ),
+        ChipKind::Tag => (t.hover, t.text2, None, theme::medium(10.0)),
     };
     let g = painter.layout_no_wrap(text.to_owned(), font, fg);
     let icon_w = if matches!(kind, ChipKind::Tag) { 14.0 } else { 0.0 };
     let rect = Rect::from_min_size(pos2(x, cy - 8.0), vec2(g.size().x + 12.0 + icon_w, 16.0));
     painter.rect_filled(rect, 4, bg);
-    if outline {
-        painter.rect_stroke(rect, 4, Stroke::new(1.0_f32, t.hairline), StrokeKind::Inside);
+    if let Some(stroke) = outline {
+        painter.rect_stroke(rect, 4, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
     }
     if icon_w > 0.0 {
         icons::paint(

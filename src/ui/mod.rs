@@ -259,7 +259,10 @@ pub enum Intent {
     Activate(usize),
     CloseTab(usize),
     SetView(View),
+    /// Select a commit and scroll it into view (keyboard, jumps).
     Select(usize),
+    /// Select a commit clicked in the history list, leaving the scroll position alone.
+    SelectInPlace(usize),
     JumpToCommit(String),
     AllHistory,
     SetCompareBase(String),
@@ -903,7 +906,7 @@ impl App {
             reload = Some((first.path.clone(), first.worktree == "."));
         }
         if let Some(index) = reselect {
-            self.select(index);
+            self.select(index, true);
         } else if let Some((path, staged)) = reload {
             self.load_file(path, staged, true);
         }
@@ -1141,7 +1144,7 @@ impl App {
             .request(tag, request, cancel, |v| Ok(Payload::History(backend::decode(v)?)));
     }
 
-    fn select(&mut self, index: usize) {
+    fn select(&mut self, index: usize, reveal: bool) {
         let Some(tab) = self.tab_mut() else {
             return;
         };
@@ -1154,7 +1157,7 @@ impl App {
             tab.relayout();
             tab.source_mode = false;
         }
-        tab.scroll_to_selected = true;
+        tab.scroll_to_selected = reveal;
         self.details();
     }
 
@@ -1164,7 +1167,7 @@ impl App {
             .as_ref()
             .and_then(|oid| tab.commits.iter().position(|commit| &commit.oid == oid))
         {
-            self.select(index);
+            self.select(index, true);
             return;
         }
         tab.cancel_reads();
@@ -1308,7 +1311,7 @@ impl App {
             View::History => {
                 let index = tab.selected.or((!tab.commits.is_empty()).then_some(0));
                 if let Some(index) = index {
-                    self.select(index);
+                    self.select(index, true);
                 }
             }
         }
@@ -1708,7 +1711,8 @@ impl App {
                 self.sidebar_sheet = false;
                 self.set_view(view);
             }
-            Intent::Select(i) => self.select(i),
+            Intent::Select(i) => self.select(i, true),
+            Intent::SelectInPlace(i) => self.select(i, false),
             Intent::JumpToCommit(oid) => self.history_from(Some(oid)),
             Intent::AllHistory => self.history_from(None),
             Intent::SetCompareBase(oid) => {

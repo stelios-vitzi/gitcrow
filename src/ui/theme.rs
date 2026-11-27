@@ -9,16 +9,23 @@ use std::sync::Arc;
 /// Neutral and accent hue (the mockup's `--H`).
 const H: f32 = 262.0;
 
-pub fn oklch(l: f32, c: f32, h: f32, alpha: f32) -> Color32 {
+/// OKLCH to linear sRGB (unclamped).
+fn oklch_linear(l: f32, c: f32, h: f32) -> [f32; 3] {
     let (sin, cos) = h.to_radians().sin_cos();
     let (a, b) = (c * cos, c * sin);
     let l_ = l + 0.396_337_78 * a + 0.215_803_76 * b;
     let m_ = l - 0.105_561_346 * a - 0.063_854_17 * b;
     let s_ = l - 0.089_484_18 * a - 1.291_485_5 * b;
     let (l3, m3, s3) = (l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_);
-    let r = 4.076_741_7 * l3 - 3.307_711_6 * m3 + 0.230_969_94 * s3;
-    let g = -1.268_438 * l3 + 2.609_757_4 * m3 - 0.341_319_38 * s3;
-    let bl = -0.004_196_086_3 * l3 - 0.703_418_6 * m3 + 1.707_614_7 * s3;
+    [
+        4.076_741_7 * l3 - 3.307_711_6 * m3 + 0.230_969_94 * s3,
+        -1.268_438 * l3 + 2.609_757_4 * m3 - 0.341_319_38 * s3,
+        -0.004_196_086_3 * l3 - 0.703_418_6 * m3 + 1.707_614_7 * s3,
+    ]
+}
+
+pub fn oklch(l: f32, c: f32, h: f32, alpha: f32) -> Color32 {
+    let [r, g, bl] = oklch_linear(l, c, h);
     let encode = |x: f32| {
         let x = x.clamp(0.0, 1.0);
         let v = if x <= 0.003_130_8 {
@@ -38,6 +45,25 @@ pub fn oklch(l: f32, c: f32, h: f32, alpha: f32) -> Color32 {
 /// Neutral tinted with the shared hue.
 fn n(l: f32, c: f32, a: f32) -> Color32 {
     oklch(l, c, H, a)
+}
+
+/// Number of distinct branch colours in the history graph.
+pub const LANE_COLORS: usize = 12;
+
+/// Branch colours: every hue at the same OKLCH lightness and chroma, so no branch reads
+/// brighter or louder than another. Hues are 30° apart and visited in 150° steps, so
+/// neighbouring indices land far apart on the wheel. Index 0 is the accent hue, so the
+/// first (usually main) lane matches the accent.
+/// Hues sRGB cannot show at full chroma (yellows, cyans) give up chroma, never lightness.
+fn lane_palette(l: f32, c: f32) -> [Color32; LANE_COLORS] {
+    std::array::from_fn(|i| {
+        let h = H + ((i * 5) % LANE_COLORS) as f32 * 30.0;
+        let mut c = c;
+        while c > 0.02 && oklch_linear(l, c, h).iter().any(|v| !(-0.001..=1.001).contains(v)) {
+            c -= 0.005;
+        }
+        oklch(l, c, h, 1.0)
+    })
 }
 
 pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
@@ -74,7 +100,7 @@ pub struct Theme {
     pub del_bg: Color32,
     pub add_mark: Color32,
     pub del_mark: Color32,
-    pub lanes: [Color32; 6],
+    pub lanes: [Color32; LANE_COLORS],
     pub syn_kw: Color32,
     pub syn_str: Color32,
     pub syn_num: Color32,
@@ -114,14 +140,7 @@ impl Theme {
             del_bg: oklch(0.68, 0.16, 22.0, 0.11),
             add_mark: oklch(0.52, 0.13, 152.0, 0.22),
             del_mark: oklch(0.53, 0.18, 22.0, 0.22),
-            lanes: [
-                n(0.55, 0.19, 1.0),
-                oklch(0.58, 0.17, 305.0, 1.0),
-                oklch(0.68, 0.14, 70.0, 1.0),
-                oklch(0.56, 0.12, 165.0, 1.0),
-                oklch(0.60, 0.16, 15.0, 1.0),
-                oklch(0.58, 0.10, 215.0, 1.0),
-            ],
+            lanes: lane_palette(0.60, 0.15),
             syn_kw: oklch(0.50, 0.17, 305.0, 1.0),
             syn_str: oklch(0.50, 0.10, 190.0, 1.0),
             syn_num: oklch(0.55, 0.13, 55.0, 1.0),
@@ -160,14 +179,7 @@ impl Theme {
             del_bg: oklch(0.70, 0.14, 22.0, 0.11),
             add_mark: oklch(0.78, 0.13, 152.0, 0.22),
             del_mark: oklch(0.75, 0.13, 22.0, 0.22),
-            lanes: [
-                n(0.75, 0.11, 1.0),
-                oklch(0.72, 0.14, 305.0, 1.0),
-                oklch(0.80, 0.12, 75.0, 1.0),
-                oklch(0.76, 0.11, 165.0, 1.0),
-                oklch(0.74, 0.13, 15.0, 1.0),
-                oklch(0.76, 0.09, 215.0, 1.0),
-            ],
+            lanes: lane_palette(0.76, 0.12),
             syn_kw: oklch(0.78, 0.12, 305.0, 1.0),
             syn_str: oklch(0.80, 0.09, 190.0, 1.0),
             syn_num: oklch(0.82, 0.10, 60.0, 1.0),

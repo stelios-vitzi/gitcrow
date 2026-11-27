@@ -23,7 +23,7 @@ const FOOTER_H: f32 = 24.0;
 const SIDEBAR_BREAKPOINT: f32 = 1040.0;
 pub(super) const COMPACT_BREAKPOINT: f32 = 760.0;
 const FILES_BREAKPOINT: f32 = 1280.0;
-const LANE: f32 = 12.0;
+const LANE: f32 = 14.0;
 const LANE_PAD: f32 = 10.0;
 const TERMINAL_DEFAULT: f32 = 260.0;
 const TERMINAL_MIN: f32 = 140.0;
@@ -1288,6 +1288,9 @@ fn history_panel(
     };
     let mut scroll_style = ui.spacing().scroll;
     scroll_style.floating = false;
+    scroll_style.bar_width = 4.0;
+    scroll_style.bar_inner_margin = 1.0;
+    scroll_style.bar_outer_margin = 1.0;
     let row_w = list.width() - scroll_style.allocated_width();
     let lanes = tab.graph.lanes.clamp(1, 24);
     let graph_w = LANE_PAD * 2.0 + (lanes - 1) as f32 * LANE;
@@ -1426,8 +1429,18 @@ fn history_panel(
                 msg_end - x,
             );
             msg_painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text1);
-            let g = widgets::elided(painter, &commit.author, theme::sans(10.5), t.text2, cols.author_w);
-            painter.galley(pos2(r.left() + cols.author, cy - g.size().y / 2.0), g, t.text2);
+            let radius = (row_h * 0.34).min(9.0);
+            let ax = r.left() + cols.author;
+            avatar(painter, t, pos2(ax + radius, cy), radius, &commit.author, &commit.email);
+            let name_x = ax + radius * 2.0 + 6.0;
+            let g = widgets::elided(
+                painter,
+                &commit.author,
+                theme::sans(10.5),
+                t.text2,
+                (cols.author_w - (name_x - ax)).max(0.0),
+            );
+            painter.galley(pos2(name_x, cy - g.size().y / 2.0), g, t.text2);
             painter.text(
                 pos2(r.left() + cols.hash_right, cy),
                 Align2::RIGHT_CENTER,
@@ -1443,7 +1456,7 @@ fn history_panel(
             let g = widgets::elided(painter, &date, theme::sans(10.5), t.text3, cols.date_w);
             painter.galley(pos2(r.left() + cols.date, cy - g.size().y / 2.0), g, t.text3);
             if response.clicked() {
-                out.push(Intent::Select(i));
+                out.push(Intent::SelectInPlace(i));
             }
             let can = tab.info.trusted && !tab.info.bare;
             response.context_menu(|ui| {
@@ -1560,7 +1573,7 @@ struct Columns {
 }
 impl Columns {
     fn new(width: f32, graph_w: f32) -> Self {
-        let author_w = (width * 0.16).clamp(64.0, 120.0);
+        let author_w = (width * 0.17).clamp(84.0, 140.0);
         let date_w = (width * 0.14).clamp(72.0, 100.0);
         let date = width - INSET - date_w;
         let hash_right = date - 12.0;
@@ -1586,15 +1599,15 @@ fn chips(refs: &str, remotes: &[String], lane: Color32) -> Vec<(String, ChipKind
     let mut out = Vec::new();
     for part in refs.split(", ").filter(|p| !p.is_empty()) {
         if let Some(name) = part.strip_prefix("HEAD -> ") {
-            out.insert(0, (name.to_owned(), ChipKind::Head));
+            out.insert(0, (name.to_owned(), ChipKind::Head(lane)));
         } else if part == "HEAD" {
-            out.insert(0, ("HEAD".into(), ChipKind::Head));
+            out.insert(0, ("HEAD".into(), ChipKind::Head(lane)));
         } else if let Some(tag) = part.strip_prefix("tag: ") {
             out.push((tag.to_owned(), ChipKind::Tag));
         } else if part.ends_with("/HEAD") {
             continue;
         } else if remotes.iter().any(|r| part.starts_with(&format!("{r}/"))) {
-            out.push((part.to_owned(), ChipKind::Remote));
+            out.push((part.to_owned(), ChipKind::Remote(lane)));
         } else {
             out.push((part.to_owned(), ChipKind::Lane(lane)));
         }
@@ -1621,7 +1634,7 @@ fn paint_graph_row(
     let bottom = top + h;
     let rail = |color: u16, lit: bool| {
         let c = t.lane(color as usize);
-        Stroke::new(1.5_f32, with_alpha(c, if lit { 0.9 } else { 0.28 }))
+        Stroke::new(2.0_f32, with_alpha(c, if lit { 1.0 } else { 0.25 }))
     };
     let curve = |a: Pos2, b: Pos2, stroke: Stroke| {
         if (a.x - b.x).abs() < 0.5 {
@@ -1667,13 +1680,15 @@ fn paint_graph_row(
         let fill = if commit.parents.len() > 1 { t.surface1 } else { col };
         painter.add(Shape::convex_polygon(points, fill, Stroke::new(1.5, col)));
     } else if commit.parents.len() > 1 {
-        painter.circle_filled(c, 3.25, t.surface1);
-        painter.circle_stroke(c, 3.25, Stroke::new(1.5_f32, col));
+        painter.circle_filled(c, 4.0, t.surface1);
+        painter.circle_stroke(c, 3.5, Stroke::new(2.0_f32, col));
     } else if !commit.refs.is_empty() {
-        painter.circle_filled(c, if head { 4.5 } else { 4.0 } + 0.75, t.surface1);
-        painter.circle_filled(c, if head { 4.5 } else { 4.0 }, col);
+        let r = if head { 5.0 } else { 4.5 };
+        painter.circle_filled(c, r + 1.25, t.surface1);
+        painter.circle_filled(c, r, col);
     } else {
-        painter.circle_filled(c, 3.0, col);
+        painter.circle_filled(c, 4.25, t.surface1);
+        painter.circle_filled(c, 3.5, col);
     }
     if selected {
         painter.circle_stroke(c, 7.0, Stroke::new(1.5_f32, t.accent));
@@ -1714,7 +1729,7 @@ fn avatar(painter: &egui::Painter, t: &Theme, center: Pos2, radius: f32, name: &
         .to_lowercase()
         .bytes()
         .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
-    let color = t.lane(hash % 8);
+    let color = t.lane(hash % theme::LANE_COLORS);
     painter.circle_filled(center, radius, color);
     let initials: String = name
         .split_whitespace()
@@ -1726,8 +1741,8 @@ fn avatar(painter: &egui::Painter, t: &Theme, center: Pos2, radius: f32, name: &
         center,
         Align2::CENTER_CENTER,
         if initials.is_empty() { "?".to_owned() } else { initials },
-        theme::semibold(radius * 0.8),
-        Color32::WHITE,
+        theme::semibold((radius * 0.8).max(6.0)),
+        t.on_accent,
     );
 }
 
