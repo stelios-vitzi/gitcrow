@@ -81,6 +81,8 @@ pub struct Tab {
     pub refs: Vec<GitRef>,
     pub remote_tips: HashSet<String>,
     pub remotes: Vec<String>,
+    pub new_remote_commits: bool,
+    last_fetch: Instant,
     pub commits: Vec<Commit>,
     pub times: Vec<i64>,
     pub graph: graph::Graph,
@@ -132,6 +134,8 @@ impl Tab {
             refs: Vec::new(),
             remote_tips: HashSet::new(),
             remotes: Vec::new(),
+            new_remote_commits: false,
+            last_fetch: Instant::now(),
             commits: Vec::new(),
             times: Vec::new(),
             graph: graph::layout(&[], None),
@@ -178,6 +182,28 @@ impl Tab {
     pub fn unstaged_files(&self) -> impl Iterator<Item = &FileChange> {
         self.status.files.iter().filter(|f| f.worktree != "." || f.index == "?")
     }
+    pub fn remote_branch<'a, 'b>(&'a self, reference: &'b GitRef) -> Option<(&'a str, &'b str)> {
+        let name = reference.full_name.strip_prefix("refs/remotes/")?;
+        self.remotes
+            .iter()
+            .filter_map(|remote| {
+                let branch = name.strip_prefix(remote.as_str())?.strip_prefix('/')?;
+                Some((remote.as_str(), branch))
+            })
+            .max_by_key(|(remote, _)| remote.len())
+    }
+    pub fn tracking_checkout(&self, reference: &GitRef, local: &str) -> Intent {
+        let full_local = format!("refs/heads/{local}");
+        if self
+            .refs
+            .iter()
+            .any(|r| r.full_name == full_local && r.upstream_full != reference.full_name)
+        {
+            Intent::BranchDialog("track", reference.full_name.clone(), String::new())
+        } else {
+            Intent::TrackBranch(reference.full_name.clone(), local.to_owned())
+        }
+    }
     pub fn selected_commit(&self) -> Option<&Commit> {
         self.selected.and_then(|i| self.commits.get(i))
     }
@@ -217,12 +243,16 @@ pub enum Intent {
     SetLayout(diff::Layout),
     Stage(Vec<String>, bool),
     StageHunk(u32),
+    DiscardFile(String, DiscardTarget),
+    DiscardHunk(u32),
+    Ignore(String, IgnoreTarget),
     Commit,
     BranchDialog(&'static str, String, String),
     CreateTag(String),
     DeleteTag(GitRef),
     PushTag(GitRef),
     Switch(String),
+    TrackBranch(String, String),
     Checkout(String),
     Fetch,
     Pull,
@@ -714,6 +744,15 @@ impl App {
                             self.toast(text);
                         }
                         match (then, payload) {
+                            (Then::Fetch { repo, automatic }, Payload::Fetched(new_commits)) => {
+                                if new_commits {
+                                    if let Some(tab) = self.tab_by_id(&repo) {
+                                        tab.new_remote_commits = true;
+                                    }
+                                    self.toast("New remote commits fetched");
+                                }
+                                self.refresh(!automatic);
+                            }
                             (Then::Activate, Payload::Repo(repo)) => self.add_tab(repo),
                             (Then::Resolve(_), _) => {
                                 self.overlay = overlays::Overlay::Workflow(workflows::Workflow::integration());
@@ -745,6 +784,7 @@ impl App {
                     Err(e) => {
                         self.log.push(format!("{label} failed: {}", e.message));
                         match then {
+                            Then::Fetch { automatic: true, .. } => {}
                             Then::Integration | Then::Stashes if e.code == "conflict" => {
                                 self.toast(e.message);
                                 self.overlay = overlays::Overlay::Workflow(workflows::Workflow::integration());
@@ -1163,6 +1203,7 @@ impl App {
         self.error = None;
         self.log.push(format!("{label}…"));
         let activate = matches!(then, Then::Activate);
+        let fetch = matches!(then, Then::Fetch { .. });
         self.runner.spawn(
             Tag::Mutation {
                 label: label.to_owned(),
@@ -1175,6 +1216,8 @@ impl App {
                 let value = ws.dispatch(request, cancel, progress)?;
                 if activate {
                     Ok(Payload::Repo(backend::decode(value)?))
+                } else if fetch {
+                    Ok(Payload::Fetched(backend::decode(value)?))
                 } else {
                     Ok(Payload::Unit)
                 }
@@ -1318,16 +1361,14 @@ impl App {
             "switch" => format!("Switch to {name}"),
             "rename" => format!("Rename {name}"),
             "delete" => format!("Delete {name}"),
-            "track" => format!("Track {name}"),
+            "track" => format!("Check out {}", name.strip_prefix("refs/remotes/").unwrap_or(&name)),
             "checkout" => format!("Check out {}", &name[..7.min(name.len())]),
             _ => "Update branch".into(),
         };
         let toast = match action {
             "recover" => Some(format!("Created branch {name}")),
-            "create" | "track" => Some(format!(
-                "Switched to new branch {}",
-                if action == "track" { &target } else { &name }
-            )),
+            "create" => Some(format!("Switched to new branch {name}")),
+            "track" => Some(format!("Switched to {target}")),
             "switch" => Some(format!("Switched to {name}")),
             "delete" => Some(format!("Deleted {name}")),
             "rename" => Some(format!("Renamed to {target}")),
@@ -1367,7 +1408,6 @@ impl App {
         };
         let repo = tab.info.id.clone();
         let (label, toast) = match action {
-            "fetch" => ("Fetch".to_owned(), format!("Fetched {remote}")),
             "pull" => ("Pull".to_owned(), "Pulled with fast-forward".to_owned()),
             _ => ("Set upstream".to_owned(), format!("Tracking {remote}/{branch}")),
         };
@@ -1381,6 +1421,31 @@ impl App {
             },
             Some(toast),
             if action == "pull" { Then::Pull } else { Then::Refresh },
+        );
+    }
+
+    fn fetch(&mut self, remote: String, automatic: bool) {
+        if self.busy.is_some() {
+            return;
+        }
+        let Some(tab) = self.tab_mut().filter(|tab| tab.can_write()) else {
+            return;
+        };
+        tab.last_fetch = Instant::now();
+        if !automatic {
+            tab.new_remote_commits = false;
+        }
+        let repo = tab.info.id.clone();
+        let toast = (!automatic).then(|| format!("Fetched {remote}"));
+        self.mutate(
+            if automatic { "Auto-fetch" } else { "Fetch" },
+            Request::Fetch {
+                repo: repo.clone(),
+                remote,
+                automatic,
+            },
+            toast,
+            Then::Fetch { repo, automatic },
         );
     }
 
@@ -1566,6 +1631,32 @@ impl App {
             }
             Intent::Stage(paths, unstage) => self.stage(paths, unstage),
             Intent::StageHunk(i) => self.stage_hunk(i),
+            Intent::DiscardFile(path, target) => {
+                self.load_workflow(workflows::Load::Discard(path, target, None));
+            }
+            Intent::DiscardHunk(index) => {
+                if let Some(tab) = self.tab()
+                    && let Some((path, false)) = &tab.file
+                    && let Some(doc) = &tab.doc
+                    && doc.partial
+                {
+                    self.load_workflow(workflows::Load::Discard(
+                        path.clone(),
+                        DiscardTarget::Hunk(index),
+                        Some(doc.fingerprint.clone()),
+                    ));
+                }
+            }
+            Intent::Ignore(path, target) => {
+                if let Some(repo) = self.repo_id() {
+                    self.mutate(
+                        "Add .gitignore rule",
+                        Request::Ignore { repo, path, target },
+                        Some("Added rule to .gitignore".into()),
+                        Then::Refresh,
+                    );
+                }
+            }
             Intent::Commit => self.commit(),
             Intent::BranchDialog(action, name, target) => {
                 self.overlay = overlays::Overlay::branch(action, name, target)
@@ -1585,10 +1676,11 @@ impl App {
                     self.branch("switch", name, String::new());
                 }
             }
+            Intent::TrackBranch(reference, local) => self.branch("track", reference, local),
             Intent::Checkout(oid) => self.branch("checkout", oid, String::new()),
             Intent::Fetch => {
                 if let Some(remote) = self.default_remote() {
-                    self.remote("fetch", remote, String::new());
+                    self.fetch(remote, false);
                 } else {
                     self.fail(AppError::new("remote", "This repository has no remotes."));
                 }
@@ -1691,6 +1783,24 @@ impl App {
                 self.refresh(false);
             }
             ctx.request_repaint_after(POLL);
+        }
+        if self.prefs.auto_fetch_minutes > 0
+            && let Some(tab) = self.tab().filter(|tab| tab.can_write())
+            && let Some(remote) = self.default_remote()
+        {
+            let interval = Duration::from_secs(u64::from(self.prefs.auto_fetch_minutes) * 60);
+            let remaining = interval.saturating_sub(now.saturating_duration_since(tab.last_fetch));
+            if !remaining.is_zero() {
+                ctx.request_repaint_after(remaining);
+            } else if !tab.loading
+                && self.busy.is_none()
+                && self.prompt.is_none()
+                && matches!(self.overlay, overlays::Overlay::None)
+            {
+                self.fetch(remote, true);
+            } else {
+                ctx.request_repaint_after(POLL);
+            }
         }
         if let Some(toast) = &self.toast {
             let age = now - toast.at;

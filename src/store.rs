@@ -146,10 +146,11 @@ impl Store {
             || !["unified", "split"].contains(&p.diff_layout.as_str())
             || !["system", "light", "dark"].contains(&p.theme.as_str())
             || p.git_path.trim().is_empty()
+            || p.auto_fetch_minutes > 1440
         {
             return Err(AppError::new(
                 "preferences",
-                "Check font size (10–20), density, theme, diff layout and Git executable.",
+                "Check font size (10–20), density, theme, diff layout, Git executable, and auto-fetch interval (0–1440 minutes).",
             ));
         }
         self.conn.execute(

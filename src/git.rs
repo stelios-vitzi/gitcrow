@@ -99,6 +99,32 @@ impl Git {
         c
     }
     pub fn run(&self, args: &[&str], trusted: bool, input: Option<&[u8]>) -> Result<Vec<u8>> {
+        self.run_with_prompt(args, trusted, input, true)
+    }
+    pub(crate) fn fetch(&self, remote: &str, automatic: bool) -> Result<()> {
+        self.run_with_prompt(
+            &[
+                "fetch",
+                "--progress",
+                "--prune",
+                "--no-prune-tags",
+                "--no-recurse-submodules",
+                "--",
+                remote,
+            ],
+            true,
+            None,
+            !automatic,
+        )?;
+        Ok(())
+    }
+    fn run_with_prompt(
+        &self,
+        args: &[&str],
+        trusted: bool,
+        input: Option<&[u8]>,
+        interactive: bool,
+    ) -> Result<Vec<u8>> {
         let mut command = self.command(trusted);
         let mut invocation = args;
         while invocation.first() == Some(&"-c") && invocation.len() > 2 {
@@ -107,14 +133,34 @@ impl Git {
         let network = trusted && matches!(invocation.first(), Some(&("fetch" | "pull" | "push" | "clone")));
         if network {
             self.configure_credentials(&mut command)?;
+            if !interactive {
+                command
+                    .args(["-c", "credential.interactive=false", "-c", "core.askPass="])
+                    .env("GCM_INTERACTIVE", "Never")
+                    .env_remove("GIT_ASKPASS")
+                    .env_remove("SSH_ASKPASS")
+                    .env("SSH_ASKPASS_REQUIRE", "never");
+            }
             if let Some(key) = crate::ssh::transport_key(self, invocation) {
                 let key = crate::credentials::shell_quote(key);
-                command.env("GIT_SSH_COMMAND", format!("ssh -i {key} -o IdentitiesOnly=yes"));
+                let batch = if interactive { "" } else { " -o BatchMode=yes" };
+                command.env("GIT_SSH_COMMAND", format!("ssh -i {key} -o IdentitiesOnly=yes{batch}"));
                 command.env("GIT_SSH_VARIANT", "ssh");
+            } else if !interactive
+                && ["GIT_SSH_COMMAND", "GIT_SSH", "GIT_SSH_VARIANT"]
+                    .iter()
+                    .all(|name| std::env::var_os(name).is_none())
+                && self.text(&["config", "--get", "core.sshCommand"], false).is_err()
+                && self.text(&["config", "--get", "ssh.variant"], false).is_err()
+            {
+                command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
             }
         }
         command.args(args);
-        let _bridge = if network && let Some(prompt) = &self.prompt {
+        let _bridge = if network
+            && interactive
+            && let Some(prompt) = &self.prompt
+        {
             let bridge = crate::askpass::Bridge::start(prompt.clone(), self.cancelled.clone())?;
             bridge.configure(&mut command)?;
             Some(bridge)
@@ -360,7 +406,7 @@ impl Git {
         let text = self.text(
             &[
                 "for-each-ref",
-                "--format=%(refname)%00%(refname:short)%00%(HEAD)%00%(upstream:short)%00%(objectname)%00%(symref)%00%(upstream:track,nobracket)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(*objectname)",
+                "--format=%(refname)%00%(refname:short)%00%(HEAD)%00%(upstream:short)%00%(objectname)%00%(symref)%00%(upstream:track,nobracket)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(*objectname)%00%(upstream)",
                 "refs/heads",
                 "refs/remotes",
                 "refs/tags",
@@ -371,7 +417,7 @@ impl Git {
             .lines()
             .filter_map(|l| {
                 let fields = l.split('\0').collect::<Vec<_>>();
-                if fields.len() != 10 || !fields[5].is_empty() {
+                if fields.len() != 11 || !fields[5].is_empty() {
                     return None;
                 }
                 let track = |word: &str| {
@@ -386,6 +432,7 @@ impl Git {
                     name: fields[1].into(),
                     current: fields[2] == "*",
                     upstream: fields[3].into(),
+                    upstream_full: fields[10].into(),
                     upstream_remote: fields[7].into(),
                     upstream_ref: fields[8].into(),
                     oid: fields[4].into(),
@@ -441,7 +488,9 @@ impl Git {
             args.push("--cached");
         }
         args.extend(["--", path]);
-        let mut text = self.text(&args, false)?;
+        let bytes = self.run(&args, false, None)?;
+        let valid_text = std::str::from_utf8(&bytes).is_ok();
+        let mut text = String::from_utf8_lossy(&bytes).into_owned();
         if text.is_empty() && oid.is_none() && !staged {
             let untracked = self.run(
                 &["ls-files", "--others", "--exclude-standard", "-z", "--", path],
@@ -462,7 +511,9 @@ impl Git {
                 };
             }
         }
-        Ok(parse_diff(text))
+        let mut diff = parse_diff(text);
+        diff.partial &= valid_text;
+        Ok(diff)
     }
 }
 fn read_bounded(mut r: impl Read, limit: usize) -> Result<Vec<u8>> {
@@ -603,6 +654,7 @@ pub fn parse_status(data: &[u8]) -> Result<Status> {
                 index: "?".into(),
                 worktree: "?".into(),
                 conflict: false,
+                submodule: false,
             });
         } else if matches!(line.as_bytes().first(), Some(b'1' | b'2' | b'u')) {
             let kind = line.as_bytes()[0];
@@ -633,6 +685,7 @@ pub fn parse_status(data: &[u8]) -> Result<Status> {
                 index: (xy[0] as char).to_string(),
                 worktree: (xy[1] as char).to_string(),
                 conflict: kind == b'u',
+                submodule: fields[2].starts_with('S'),
             });
         }
     }

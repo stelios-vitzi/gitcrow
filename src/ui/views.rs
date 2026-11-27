@@ -9,7 +9,7 @@ use super::{
     time,
     widgets::{self, Button, ChipKind, SplitSide, Splitter},
 };
-use crate::model::{Integration, Preferences};
+use crate::model::{DiscardTarget, FileChange, IgnoreTarget, Integration, Preferences};
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, ResizeDirection, Sense, Shape, Stroke, Ui,
     UiBuilder, Vec2, pos2, vec2,
@@ -758,29 +758,33 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                     toggle(&mut tab.open_groups, key);
                 }
                 if open {
-                    let prefix = format!("{remote}/");
                     let branches: Vec<_> = tab
                         .refs
                         .iter()
-                        .filter(|r| {
-                            r.kind == "remote" && r.name.starts_with(&prefix) && r.name != format!("{remote}/HEAD")
+                        .filter_map(|r| {
+                            let (owner, local) = tab.remote_branch(r)?;
+                            (owner == remote).then_some((r, local))
                         })
-                        .cloned()
                         .collect();
-                    for r in branches.iter().take(400) {
-                        let short = &r.name[prefix.len()..];
+                    for (r, short) in branches.iter().take(400).copied() {
                         let response = ref_row(ui, t, short, "", width, false, 18.0, None);
                         if response.clicked() && can_write {
-                            let local = short.to_owned();
-                            out.push(Intent::BranchDialog("track", r.name.clone(), local));
+                            out.push(tab.tracking_checkout(r, short));
                         }
                         response.context_menu(|ui| {
                             comparison_menu(ui, tab, &r.oid, out);
                             if ui
-                                .add_enabled(can_write, egui::Button::new("Check out as local branch…"))
+                                .add_enabled(can_write, egui::Button::new("Check out with tracking"))
                                 .clicked()
                             {
-                                out.push(Intent::BranchDialog("track", r.name.clone(), short.to_owned()));
+                                out.push(tab.tracking_checkout(r, short));
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(can_write, egui::Button::new("Check out under another name…"))
+                                .clicked()
+                            {
+                                out.push(Intent::BranchDialog("track", r.full_name.clone(), short.to_owned()));
                                 ui.close();
                             }
                             if ui.button("Copy name").clicked() {
@@ -1117,7 +1121,17 @@ fn history_panel(
     } else {
         fetch = fetch.height(control);
     }
-    if fetch.show(&mut bui, t).on_hover_text("Fetch from remote").clicked() {
+    let fetch_tip = if tab.new_remote_commits {
+        "New remote commits fetched"
+    } else {
+        "Fetch from remote"
+    };
+    if fetch
+        .primary(tab.new_remote_commits)
+        .show(&mut bui, t)
+        .on_hover_text(fetch_tip)
+        .clicked()
+    {
         out.push(Intent::Fetch);
     }
     let recovering = Integration::in_progress(tab.status.operation.as_deref()).is_some()
@@ -1418,6 +1432,13 @@ fn history_panel(
                     ui.close();
                 }
                 let has_head = crate::git::validate_oid(&tab.status.head).is_ok();
+                if ui
+                    .add_enabled(can && !busy && has_head, egui::Button::new("Reset to this commit…"))
+                    .clicked()
+                {
+                    out.push(power::Dialog::reset(tab, commit).intent());
+                    ui.close();
+                }
                 for (name, kind) in [
                     ("Cherry-pick…", Integration::CherryPick),
                     ("Revert…", Integration::Revert),
@@ -1803,6 +1824,15 @@ fn detail_panel(
             out.push(Intent::BranchDialog("create", String::new(), commit.oid.clone()));
         }
         if ui
+            .add_enabled(
+                can && !tab.status.head.is_empty(),
+                egui::Button::new("Reset to this commit…"),
+            )
+            .clicked()
+        {
+            out.push(power::Dialog::reset(tab, commit).intent());
+        }
+        if ui
             .button(if tab.tree_mode {
                 "Show changed files"
             } else {
@@ -2064,6 +2094,32 @@ fn file_row(
     (response.on_hover_text(path), acted)
 }
 
+fn unstaged_file_menu(ui: &mut Ui, file: &FileChange, enabled: bool, out: &mut Vec<Intent>) {
+    let (label, target) = match file.worktree.as_str() {
+        "?" => ("Remove untracked file…", DiscardTarget::Untracked),
+        "M" | "D" | "T" if !file.conflict && !file.submodule => ("Discard file changes…", DiscardTarget::File),
+        _ => return,
+    };
+    if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+        out.push(Intent::DiscardFile(file.path.clone(), target));
+        ui.close();
+    }
+    if file.worktree == "?" {
+        if ui.add_enabled(enabled, egui::Button::new("Ignore this path")).clicked() {
+            out.push(Intent::Ignore(file.path.clone(), IgnoreTarget::Path));
+            ui.close();
+        }
+        if let Some(extension) = IgnoreTarget::extension(&file.path)
+            && ui
+                .add_enabled(enabled, egui::Button::new(format!("Ignore .{extension} files")))
+                .clicked()
+        {
+            out.push(Intent::Ignore(file.path.clone(), IgnoreTarget::Extension));
+            ui.close();
+        }
+    }
+}
+
 /// Sunken diff well with path header, layout switch and the code view.
 fn diff_well(
     ui: &mut Ui,
@@ -2089,9 +2145,12 @@ fn diff_well(
         );
         return;
     };
-    if stage.is_some() {
+    if let Some((_, _, enabled)) = stage {
         let path_response = ui.interact(head, Id::unique("diff-header"), Sense::click());
         path_response.context_menu(|ui| {
+            if !staged && let Some(file) = tab.unstaged_files().find(|file| file.path == path) {
+                unstaged_file_menu(ui, file, enabled, out);
+            }
             for (label, intent) in [
                 ("Unified diff", Intent::SetLayout(DiffLayout::Unified)),
                 ("Split diff", Intent::SetLayout(DiffLayout::Split)),
@@ -2179,17 +2238,23 @@ fn diff_well(
     let mut c = child(ui, code);
     match &tab.doc {
         Some(doc) => {
-            let hunk_label = stage.map(|(_, hunk, _)| hunk).filter(|_| doc.partial);
-            let enabled = stage.is_some_and(|s| s.2);
-            if let Some(diff::Action::StageHunk(i)) = doc.show(
+            let actions = stage
+                .filter(|_| doc.partial)
+                .map(|(_, stage_label, enabled)| diff::HunkActions {
+                    stage_label,
+                    enabled: enabled && !tab.file_loading,
+                    discard: !staged && tab.unstaged_files().any(|file| file.path == path && !file.submodule),
+                });
+            match doc.show(
                 &mut c,
                 t,
                 Id::unique(("code", &tab.info.id, &path, staged)),
                 layout,
-                hunk_label,
-                enabled,
+                actions,
             ) {
-                out.push(Intent::StageHunk(i));
+                Some(diff::Action::StageHunk(i)) => out.push(Intent::StageHunk(i)),
+                Some(diff::Action::DiscardHunk(i)) => out.push(Intent::DiscardHunk(i)),
+                None => {}
             }
         }
         None => {
@@ -2346,6 +2411,9 @@ fn changes_view(
                         }
                     }
                     response.context_menu(|ui| {
+                        if !staged_group {
+                            unstaged_file_menu(ui, f, can, out);
+                        }
                         if ui
                             .add_enabled(
                                 can && !f.conflict,

@@ -3,8 +3,299 @@ use crate::{
     model::*,
 };
 use sha2::{Digest, Sha256};
-use std::{fs, io::Write, process::Command};
+use std::{
+    collections::HashSet,
+    fs,
+    io::{Read, Write},
+    process::Command,
+};
 use uuid::Uuid;
+
+pub fn reset(git: &Git, oid: &str, head: &str, branch: &str, mode: ResetMode) -> Result<()> {
+    validate_oid(oid)?;
+    validate_oid(head)?;
+    if git.text(&["cat-file", "-t", oid], false)?.trim() != "commit" {
+        return Err(AppError::new("invalidOid", "Select a commit to reset to."));
+    }
+    let status = git.status(false)?;
+    if status.head != head || status.branch != branch {
+        return Err(AppError::new(
+            "stale",
+            "The current checkout changed. Select the target commit again.",
+        ));
+    }
+    if status.operation.is_some() || status.files.iter().any(|file| file.conflict) {
+        return Err(AppError::new(
+            "operation",
+            "Finish or abort the current operation before resetting.",
+        ));
+    }
+    save_recovery_ref(git, "reset", head)?;
+    let mode = match mode {
+        ResetMode::Soft => "--soft",
+        ResetMode::Mixed => "--mixed",
+        ResetMode::Hard => "--hard",
+    };
+    git.run(&["reset", mode, "--no-recurse-submodules", oid, "--"], true, None)?;
+    Ok(())
+}
+
+pub fn add_ignore(git: &Git, path: &str, target: IgnoreTarget) -> Result<()> {
+    validate_path(path)?;
+    if path.contains(['\r', '\n']) {
+        return Err(AppError::new(
+            "ignore",
+            "A .gitignore rule cannot contain a line break.",
+        ));
+    }
+    let (prefix, value) = match target {
+        IgnoreTarget::Path => ("/", path),
+        IgnoreTarget::Extension => {
+            let extension =
+                IgnoreTarget::extension(path).ok_or_else(|| AppError::new("ignore", "This file has no extension."))?;
+            ("*.", extension)
+        }
+    };
+    let mut rule = prefix.to_owned();
+    for ch in value.chars() {
+        if matches!(ch, '*' | '?' | '[' | ']' | ' ') {
+            rule.push('\\');
+        }
+        rule.push(ch);
+    }
+
+    let ignore = git.cwd.join(".gitignore");
+    match ignore.symlink_metadata() {
+        Ok(meta) if meta.is_file() => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+        Ok(_) => return Err(AppError::new("ignore", "The root .gitignore must be a regular file.")),
+    }
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(ignore)?;
+    let mut contents = Vec::new();
+    file.read_to_end(&mut contents)?;
+    if contents.contains(&0) {
+        return Err(AppError::new(
+            "ignore",
+            "The root .gitignore contains NUL bytes. Open it in an editor.",
+        ));
+    }
+    let rules = contents.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&contents);
+    // A later negation can override an identical rule earlier in the file.
+    let last_rule = rules
+        .rsplit(|b| *b == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .find(|line| !line.is_empty() && !line.starts_with(b"#"));
+    if last_rule == Some(rule.as_bytes()) {
+        return Ok(());
+    }
+    let newline = if contents
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .is_some_and(|i| i > 0 && contents[i - 1] == b'\r')
+    {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let separator = if rules.is_empty() || contents.ends_with(b"\n") {
+        ""
+    } else {
+        newline
+    };
+    file.write_all(format!("{separator}{rule}{newline}").as_bytes())?;
+    Ok(())
+}
+
+pub fn fetch(git: &Git, remote: &str, automatic: bool) -> Result<bool> {
+    if !git.text(&["remote"], false)?.lines().any(|name| name == remote) {
+        return Err(AppError::new("remote", "Select a configured remote."));
+    }
+    let remote_tips = || -> Result<HashSet<String>> {
+        Ok(git
+            .text(
+                &["for-each-ref", "--format=%(objectname) %(symref)", "refs/remotes"],
+                false,
+            )?
+            .lines()
+            .filter_map(|line| line.strip_suffix(' ').map(str::to_owned))
+            .collect())
+    };
+    let before = remote_tips()?;
+    git.fetch(remote, automatic)?;
+    let after = remote_tips()?;
+    let mut input = String::new();
+    for oid in after.difference(&before) {
+        input.push_str(oid);
+        input.push('\n');
+    }
+    if input.is_empty() {
+        return Ok(false);
+    }
+    for oid in &before {
+        input.push('^');
+        input.push_str(oid);
+        input.push('\n');
+    }
+    let new_commits = git.run(&["rev-list", "--max-count=1", "--stdin"], false, Some(input.as_bytes()))?;
+    Ok(!new_commits.is_empty())
+}
+
+pub fn checkout_tracking(git: &Git, remote_ref: &str, local: &str) -> Result<()> {
+    let full = if remote_ref.starts_with("refs/remotes/") {
+        remote_ref.to_owned()
+    } else {
+        format!("refs/remotes/{remote_ref}")
+    };
+    let refs = git.refs()?;
+    if !refs.iter().any(|r| r.full_name == full && r.kind == "remote") {
+        return Err(AppError::new(
+            "branch",
+            "Select an existing remote branch. Fetch to refresh remote branches.",
+        ));
+    }
+    let local_ref = format!("refs/heads/{local}");
+    if let Some(branch) = refs.iter().find(|r| r.full_name == local_ref) {
+        if branch.upstream_full != full {
+            return Err(AppError::new(
+                "branch",
+                "A local branch with this name already exists. Choose another name.",
+            ));
+        }
+        git.run(&["switch", "--no-guess", "--", local], true, None)?;
+    } else {
+        git.run(&["switch", "-c", local, "--track=direct", "--", &full], true, None)?;
+    }
+    Ok(())
+}
+
+pub fn discard_snapshot(
+    git: &Git,
+    path: &str,
+    target: DiscardTarget,
+    diff_fingerprint: Option<&str>,
+) -> Result<(String, Option<String>)> {
+    validate_path(path)?;
+    let stale = || AppError::new("stale", "This file changed. Review the current changes and try again.");
+    let status = git.run(
+        &[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+            "--",
+            path,
+        ],
+        false,
+        None,
+    )?;
+    let parsed = crate::git::parse_status(&status)?;
+    let [file] = parsed.files.as_slice() else {
+        return Err(stale());
+    };
+    let untracked = matches!(target, DiscardTarget::Untracked);
+    let eligible = if untracked {
+        file.index == "?" && file.worktree == "?"
+    } else {
+        !file.conflict && !file.submodule && matches!(file.worktree.as_str(), "M" | "D" | "T")
+    };
+    if file.path != path || !eligible {
+        return Err(stale());
+    }
+
+    let absolute = git.cwd.join(path);
+    for parent in absolute.ancestors().skip(1).take_while(|p| *p != git.cwd) {
+        match fs::symlink_metadata(parent) {
+            Ok(meta) if meta.is_dir() => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err(stale()),
+        }
+    }
+    let mut hash = Sha256::new();
+    hash.update(&status);
+    match fs::symlink_metadata(&absolute) {
+        Ok(meta) if meta.is_file() => {
+            hash.update(b"file");
+            hash.update(git.run(&["hash-object", "--no-filters", "--", path], false, None)?);
+        }
+        Ok(meta) if meta.is_symlink() => {
+            hash.update(b"symlink");
+            hash.update(fs::read_link(absolute)?.as_os_str().as_encoded_bytes());
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && file.worktree == "D" => hash.update(b"missing"),
+        _ => return Err(stale()),
+    }
+
+    let patch = if let DiscardTarget::Hunk(index) = target {
+        let diff = git.diff(path, false, None)?;
+        if diff_fingerprint.is_some_and(|expected| expected != diff.fingerprint) {
+            return Err(stale());
+        }
+        let hunk = diff
+            .hunks
+            .get(index as usize)
+            .filter(|_| diff.partial)
+            .ok_or_else(stale)?;
+        hash.update(index.to_le_bytes());
+        hash.update(diff.fingerprint);
+        let (header, _) = diff.text.split_once("\n@@ ").ok_or_else(stale)?;
+        let mut patch = String::new();
+        for line in header.lines() {
+            // Keep an unstaged mode change when reversing a content hunk.
+            if !line.starts_with("old mode ") && !line.starts_with("new mode ") {
+                patch.push_str(line);
+                patch.push('\n');
+            }
+        }
+        patch.push_str(&hunk.text);
+        Some(patch)
+    } else {
+        None
+    };
+    let fingerprint = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok((fingerprint, patch))
+}
+
+pub fn discard(git: &Git, path: &str, target: DiscardTarget, fingerprint: &str) -> Result<()> {
+    let (current, patch) = discard_snapshot(git, path, target, None)?;
+    if current != fingerprint {
+        return Err(AppError::new(
+            "stale",
+            "This file changed after confirmation opened. Review it and try again.",
+        ));
+    }
+    match target {
+        DiscardTarget::File => git.run(
+            &["restore", "--worktree", "--no-recurse-submodules", "--", path],
+            true,
+            None,
+        )?,
+        DiscardTarget::Untracked => git.run(
+            &[
+                "--no-literal-pathspecs",
+                "clean",
+                "-f",
+                "--",
+                &format!(":(top,literal){path}"),
+                // A pathspec can match a directory recursively even without -d.
+                &format!(":(top,exclude,literal){path}/"),
+            ],
+            true,
+            None,
+        )?,
+        DiscardTarget::Hunk(_) => git.run(
+            &["apply", "--reverse", "--whitespace=nowarn"],
+            true,
+            patch.as_deref().map(str::as_bytes),
+        )?,
+    };
+    Ok(())
+}
 
 pub fn integrate(git: &Git, kind: Integration, target: &str, head: &str) -> Result<()> {
     if !matches!(kind, Integration::Merge | Integration::Rebase) {

@@ -371,6 +371,13 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
             && let Some(commit) = tab.selected_commit()
         {
             if can && crate::git::validate_oid(&tab.status.head).is_ok() {
+                push(
+                    "Actions",
+                    Icon::History,
+                    "Reset to selected commit…".into(),
+                    None,
+                    power::Dialog::reset(tab, commit).intent(),
+                );
                 for (name, kind) in [
                     ("Cherry-pick selected commit…", crate::model::Integration::CherryPick),
                     ("Revert selected commit…", crate::model::Integration::Revert),
@@ -531,28 +538,18 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
             );
         }
         if scope == Scope::Branches || !q.is_empty() {
-            let locals: Vec<&str> = tab
-                .refs
-                .iter()
-                .filter(|r| r.kind == "local")
-                .map(|r| r.name.as_str())
-                .collect();
-            for r in tab
-                .refs
-                .iter()
-                .filter(|r| r.kind == "remote" && !r.name.ends_with("/HEAD"))
-            {
-                let local = r.name.split_once('/').map_or(r.name.as_str(), |(_, b)| b);
-                if locals.contains(&local) || !can {
-                    continue;
+            if can {
+                for r in &tab.refs {
+                    if let Some((_, local)) = tab.remote_branch(r) {
+                        push(
+                            "Remote branches",
+                            Icon::Clone,
+                            format!("Check out {}", r.name),
+                            None,
+                            tab.tracking_checkout(r, local),
+                        );
+                    }
                 }
-                push(
-                    "Remote branches",
-                    Icon::Clone,
-                    format!("Check out {}", r.name),
-                    None,
-                    Intent::BranchDialog("track", r.name.clone(), local.to_owned()),
-                );
             }
         }
     }
@@ -989,6 +986,17 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Pre
             ui.add_space(10.0);
             ui.label(egui::RichText::new(format!("{} px", p.font_size)).color(t.text2));
         });
+        row(ui, "Auto-fetch active repository", &mut |ui| {
+            ui.add(
+                egui::DragValue::new(&mut p.auto_fetch_minutes)
+                    .range(0..=1440)
+                    .suffix(" min"),
+            )
+            .on_hover_text("Set to 0 to turn off auto-fetch.");
+            if p.auto_fetch_minutes == 0 {
+                ui.label("Off");
+            }
+        });
         ui.add_space(8.0);
         label(ui, t, "Git executable");
         widgets::field(
@@ -1141,14 +1149,15 @@ fn branch_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: BranchFor
                 result = buttons(ui, t, "Cancel", "Delete", f.confirmed, true);
             }
             _ => {
-                ui.label(egui::RichText::new(format!("Create a local branch that tracks {}.", f.name)).color(t.text2));
+                let remote = f.name.strip_prefix("refs/remotes/").unwrap_or(&f.name);
+                ui.label(egui::RichText::new(format!("Check out a local branch that tracks {remote}.")).color(t.text2));
                 label(ui, t, "Local branch name");
                 let r = widgets::field(
                     ui,
                     t,
                     Id::unique("branch-target"),
                     &mut f.target,
-                    "",
+                    "local-branch-name",
                     None,
                     w,
                     30.0,
@@ -1160,7 +1169,11 @@ fn branch_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: BranchFor
                 result = buttons(ui, t, "Cancel", "Check out", !f.target.trim().is_empty(), false);
             }
         }
-        if ui.input(|i| i.key_pressed(Key::Enter)) && result.is_none() && f.action != "delete" {
+        if ui.input(|i| i.key_pressed(Key::Enter))
+            && result.is_none()
+            && f.action != "delete"
+            && (f.action != "track" || !f.target.trim().is_empty())
+        {
             result = Some(true);
         }
     });

@@ -57,6 +57,7 @@ pub enum Payload {
     Source(Box<Source>),
     Draft(Draft),
     Workflow(Box<super::workflows::Workflow>),
+    Fetched(bool),
     Unit,
 }
 
@@ -65,6 +66,10 @@ pub enum Then {
     Refresh,
     Activate,
     Pull,
+    Fetch {
+        repo: String,
+        automatic: bool,
+    },
     Integration,
     Resolve(Box<super::workflows::ConflictForm>),
     Stashes,

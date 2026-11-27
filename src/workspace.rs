@@ -221,6 +221,11 @@ impl Workspace {
                     request,
                     Request::Stage { .. }
                         | Request::StageHunk { .. }
+                        | Request::PreviewDiscard { .. }
+                        | Request::Discard { .. }
+                        | Request::Ignore { .. }
+                        | Request::Reset { .. }
+                        | Request::Fetch { .. }
                         | Request::Commit { .. }
                         | Request::Amend { .. }
                         | Request::ApplyCommit { .. }
@@ -334,6 +339,39 @@ impl Workspace {
                         )
                     }
                     Request::Diff { path, staged, oid, .. } => Ok(json!(git.diff(&path, staged, oid.as_deref())?)),
+                    Request::PreviewDiscard {
+                        path,
+                        target,
+                        diff_fingerprint,
+                        ..
+                    } => {
+                        let (fingerprint, _) =
+                            operations::discard_snapshot(&git, &path, target, diff_fingerprint.as_deref())?;
+                        Ok(json!(fingerprint))
+                    }
+                    Request::Discard {
+                        path,
+                        target,
+                        fingerprint,
+                        ..
+                    } => {
+                        operations::discard(&git, &path, target, &fingerprint)?;
+                        Ok(Value::Null)
+                    }
+                    Request::Ignore { path, target, .. } => {
+                        operations::add_ignore(&git, &path, target)?;
+                        Ok(Value::Null)
+                    }
+                    Request::Reset {
+                        oid,
+                        head,
+                        branch,
+                        mode,
+                        ..
+                    } => {
+                        operations::reset(&git, &oid, &head, &branch, mode)?;
+                        Ok(Value::Null)
+                    }
                     Request::Stage { paths, unstage, .. } => {
                         for path in &paths {
                             validate_path(path)?;
@@ -473,7 +511,7 @@ impl Workspace {
                     } => {
                         if action == "checkout" {
                             validate_oid(&name)?;
-                        } else {
+                        } else if action != "track" {
                             validate_ref(&git, &name)?;
                         }
                         match action.as_str() {
@@ -501,7 +539,7 @@ impl Workspace {
                             }
                             "track" => {
                                 validate_ref(&git, &target)?;
-                                git.run(&["switch", "-c", &target, "--track", "--", &name], true, None)?;
+                                operations::checkout_tracking(&git, &name, &target)?;
                             }
                             "delete" => {
                                 git.run(&["branch", "-d", "--", &name], true, None)?;
@@ -522,11 +560,7 @@ impl Workspace {
                         }
                         match action.as_str() {
                             "fetch" => {
-                                git.run(
-                                    &["fetch", "--progress", "--no-recurse-submodules", "--", &remote],
-                                    true,
-                                    None,
-                                )?;
+                                git.fetch(&remote, false)?;
                             }
                             "pull" => {
                                 let status = git.status(false)?;
@@ -564,6 +598,7 @@ impl Workspace {
                         }
                         Ok(Value::Null)
                     }
+                    Request::Fetch { remote, automatic, .. } => Ok(json!(operations::fetch(&git, &remote, automatic)?)),
                     Request::PushBranch {
                         remote,
                         source,
@@ -723,6 +758,11 @@ fn request_repo(request: &Request) -> Option<&str> {
         | Request::Diff { repo, .. }
         | Request::Stage { repo, .. }
         | Request::StageHunk { repo, .. }
+        | Request::PreviewDiscard { repo, .. }
+        | Request::Discard { repo, .. }
+        | Request::Ignore { repo, .. }
+        | Request::Reset { repo, .. }
+        | Request::Fetch { repo, .. }
         | Request::Commit { repo, .. }
         | Request::Branch { repo, .. }
         | Request::Remote { repo, .. }

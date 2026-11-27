@@ -55,6 +55,23 @@ impl Fixture {
     fn head(&self) -> String {
         self.git().text(&["rev-parse", "HEAD"], false).unwrap().trim().into()
     }
+    fn preview_discard(&self, path: &str, target: DiscardTarget, diff_fingerprint: Option<String>) -> Result<String> {
+        self.run(Request::PreviewDiscard {
+            repo: self.repo.id.clone(),
+            path: path.into(),
+            target,
+            diff_fingerprint,
+        })
+        .map(|value| serde_json::from_value(value).unwrap())
+    }
+    fn discard(&self, path: &str, target: DiscardTarget, fingerprint: String) -> Result<serde_json::Value> {
+        self.run(Request::Discard {
+            repo: self.repo.id.clone(),
+            path: path.into(),
+            target,
+            fingerprint,
+        })
+    }
 }
 
 #[test]
@@ -766,6 +783,100 @@ fn hunk_staging_rejects_stale_content_and_preserves_other_changes() {
 }
 
 #[test]
+fn discard_file_restores_the_index_version_and_checks_for_stale_edits() {
+    let f = Fixture::new();
+    let path = "source.txt";
+    let target = DiscardTarget::File;
+    let git = f.git();
+    f.write(path, "original");
+    f.commit("Initial");
+    f.write(path, "staged");
+    git.run(&["add", "--", path], true, None).unwrap();
+    f.write(path, "unstaged");
+    assert_eq!(f.preview_discard(path, target, None).unwrap_err().code, "trust");
+    f.trust();
+    let fingerprint = f.preview_discard(path, target, None).unwrap();
+    f.write(path, "new edit");
+    assert_eq!(f.discard(path, target, fingerprint).unwrap_err().code, "stale");
+    assert_eq!(fs::read_to_string(git.cwd.join(path)).unwrap(), "new edit");
+
+    fs::remove_file(git.cwd.join(path)).unwrap();
+    let fingerprint = f.preview_discard(path, target, None).unwrap();
+    f.discard(path, target, fingerprint).unwrap();
+    assert_eq!(fs::read_to_string(git.cwd.join(path)).unwrap(), "staged");
+    assert_eq!(git.text(&["show", ":source.txt"], false).unwrap(), "staged");
+    assert_eq!(git.text(&["show", "HEAD:source.txt"], false).unwrap(), "original");
+}
+
+#[test]
+fn discard_hunk_preserves_staged_changes_and_other_hunks() {
+    let f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    let path = "source @@ name.txt";
+    let original = (1..=35).map(|i| format!("line {i}\n")).collect::<String>();
+    f.write(".gitattributes", "*.txt text eol=crlf\n");
+    f.write(path, original.replace('\n', "\r\n"));
+    f.commit("Initial");
+    let staged = original.replace("line 16\n", "staged 16\n");
+    f.write(path, staged.replace('\n', "\r\n"));
+    git.run(&["add", "--", path], true, None).unwrap();
+    let remaining = staged.replace("line 32\n", "changed 32\n");
+    f.write(path, remaining.replace("line 2\n", "changed 2\n").replace('\n', "\r\n"));
+    let diff = git.diff(path, false, None).unwrap();
+    assert_eq!(diff.hunks.len(), 2);
+    let first = DiscardTarget::Hunk(0);
+    let fingerprint = f.preview_discard(path, first, Some(diff.fingerprint.clone())).unwrap();
+    assert_eq!(
+        f.discard(path, DiscardTarget::Hunk(1), fingerprint.clone())
+            .unwrap_err()
+            .code,
+        "stale"
+    );
+    f.discard(path, first, fingerprint).unwrap();
+    assert_eq!(
+        fs::read_to_string(git.cwd.join(path)).unwrap(),
+        remaining.replace('\n', "\r\n")
+    );
+    assert_eq!(git.text(&["show", ":source @@ name.txt"], false).unwrap(), staged);
+    assert_eq!(
+        f.preview_discard(path, first, Some(diff.fingerprint)).unwrap_err().code,
+        "stale"
+    );
+}
+
+#[test]
+fn remove_untracked_file_uses_a_literal_path_and_rejects_replacements() {
+    let f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    let path = "[file].txt";
+    let target = DiscardTarget::Untracked;
+    f.write(".gitignore", "*.ignored\n");
+    f.write("keep.ignored", "ignored");
+    f.write("f.txt", "other untracked");
+    f.write(path, [0, 1, 2]);
+    let fingerprint = f.preview_discard(path, target, None).unwrap();
+    f.write(path, [0, 1, 3]);
+    assert_eq!(f.discard(path, target, fingerprint).unwrap_err().code, "stale");
+
+    let fingerprint = f.preview_discard(path, target, None).unwrap();
+    f.discard(path, target, fingerprint).unwrap();
+    assert!(!git.cwd.join(path).exists());
+    assert!(git.cwd.join("f.txt").exists());
+    assert!(git.cwd.join("keep.ignored").exists());
+
+    f.write(path, [0, 1, 2]);
+    let fingerprint = f.preview_discard(path, target, None).unwrap();
+    fs::remove_file(git.cwd.join(path)).unwrap();
+    fs::create_dir(git.cwd.join(path)).unwrap();
+    f.write("[file].txt/child", "keep");
+    assert_eq!(f.discard(path, target, fingerprint).unwrap_err().code, "stale");
+    assert!(git.cwd.join("[file].txt/child").exists());
+    assert!(f.preview_discard("keep.ignored", target, None).is_err());
+}
+
+#[test]
 fn commit_subject_body_history_search_and_drafts_round_trip() {
     let f = Fixture::new();
     f.trust();
@@ -961,6 +1072,144 @@ fn clone_push_fetch_and_fast_forward_pull_with_local_remote() {
     );
     let info = f.workspace.open(bare.to_str().unwrap()).unwrap();
     assert!(info.bare);
+}
+
+#[test]
+fn everyday_reset_modes_save_recovery_and_preserve_the_expected_versions() {
+    for (mode, index, worktree) in [
+        (ResetMode::Soft, "staged", "working"),
+        (ResetMode::Mixed, "base", "working"),
+        (ResetMode::Hard, "base", "base"),
+    ] {
+        let f = Fixture::new();
+        f.write("file.txt", "base");
+        f.commit("Base");
+        let target = f.head();
+        f.write("file.txt", "committed");
+        f.commit("Tip");
+        let old_head = f.head();
+        let git = f.git();
+        f.write("file.txt", "staged");
+        git.run(&["add", "--", "file.txt"], true, None).unwrap();
+        f.write("file.txt", "working");
+        let reset = |head: &str| Request::Reset {
+            repo: f.repo.id.clone(),
+            oid: target.clone(),
+            head: head.into(),
+            branch: "main".into(),
+            mode,
+        };
+        assert_eq!(f.run(reset(&old_head)).unwrap_err().code, "trust");
+        f.trust();
+        assert_eq!(f.run(reset(&target)).unwrap_err().code, "stale");
+        assert_eq!(f.head(), old_head);
+        f.run(reset(&old_head)).unwrap();
+        assert_eq!(f.head(), target);
+        assert_eq!(
+            git.text(
+                &["rev-parse", &format!("refs/vijigit/recovery/reset/{old_head}")],
+                false
+            )
+            .unwrap()
+            .trim(),
+            old_head
+        );
+        assert_eq!(git.text(&["show", ":file.txt"], false).unwrap(), index);
+        assert_eq!(fs::read_to_string(git.cwd.join("file.txt")).unwrap(), worktree);
+    }
+}
+
+#[test]
+fn everyday_ignore_appends_literal_rules_and_preserves_the_index() {
+    let f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    f.write(".gitignore", "# preserve this\r\n*.bak");
+    f.commit("Initial");
+    fs::create_dir(git.cwd.join("temp")).unwrap();
+    let literal = "temp/[draft] copy.txt";
+    f.write(literal, "ignore me");
+    f.write("temp/d copy.txt", "keep me");
+    f.write("one.log", "ignore me");
+    f.write("temp/two.log", "ignore me");
+    let ignore = |path: &str, target| Request::Ignore {
+        repo: f.repo.id.clone(),
+        path: path.into(),
+        target,
+    };
+    f.run(ignore(literal, IgnoreTarget::Path)).unwrap();
+    f.run(ignore("one.log", IgnoreTarget::Extension)).unwrap();
+    f.run(ignore("one.log", IgnoreTarget::Extension)).unwrap();
+    let rules = "# preserve this\r\n*.bak\r\n/temp/\\[draft\\]\\ copy.txt\r\n*.log\r\n";
+    assert_eq!(fs::read_to_string(git.cwd.join(".gitignore")).unwrap(), rules);
+    assert_eq!(
+        git.text(&["show", ":.gitignore"], false).unwrap(),
+        "# preserve this\r\n*.bak"
+    );
+    let check_ignored = |path| git.run(&["--no-literal-pathspecs", "check-ignore", "--", path], false, None);
+    for path in [literal, "one.log", "temp/two.log"] {
+        check_ignored(path).unwrap();
+    }
+    assert!(check_ignored("temp/d copy.txt").is_err());
+    f.write(".gitignore", format!("{rules}!/one.log\r\n"));
+    f.run(ignore("one.log", IgnoreTarget::Extension)).unwrap();
+    check_ignored("one.log").unwrap();
+    assert_eq!(
+        f.run(ignore("line\nbreak", IgnoreTarget::Path)).unwrap_err().code,
+        "ignore"
+    );
+}
+
+#[test]
+fn everyday_fetch_detects_incoming_commits_prunes_branches_and_tracks_exact_refs() {
+    let remote = Fixture::new();
+    remote.write("base.txt", "base");
+    remote.commit("Remote base");
+    let remote_git = remote.git();
+    remote_git.run(&["branch", "deleted"], true, None).unwrap();
+    remote_git.run(&["switch", "-c", "topic"], true, None).unwrap();
+
+    let f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    f.write("local.txt", "local");
+    f.commit("Local base");
+    git.run(&["tag", "local-only"], true, None).unwrap();
+    git.run(&["config", "fetch.pruneTags", "true"], true, None).unwrap();
+    let remote_path = remote.dir.path().join("repository with spaces");
+    git.run(&["remote", "add", "origin", remote_path.to_str().unwrap()], true, None)
+        .unwrap();
+    let fetch = |automatic| Request::Fetch {
+        repo: f.repo.id.clone(),
+        remote: "origin".into(),
+        automatic,
+    };
+    assert_eq!(f.run(fetch(true)).unwrap(), true);
+    assert_eq!(f.run(fetch(true)).unwrap(), false);
+    remote.write("base.txt", "incoming");
+    remote.commit("Advance topic");
+    assert_eq!(f.run(fetch(true)).unwrap(), true);
+
+    let track = |name: &str| Request::Branch {
+        repo: f.repo.id.clone(),
+        action: "track".into(),
+        name: "refs/remotes/origin/topic".into(),
+        target: name.into(),
+    };
+    assert_eq!(f.run(track("main")).unwrap_err().code, "branch");
+    assert_eq!(git.status(false).unwrap().branch, "main");
+    f.run(track("topic")).unwrap();
+    assert_eq!(f.head(), remote.head());
+    assert_eq!(git.status(false).unwrap().upstream.as_deref(), Some("origin/topic"));
+    git.run(&["switch", "main"], true, None).unwrap();
+    f.run(track("topic")).unwrap();
+    assert_eq!(git.status(false).unwrap().branch, "topic");
+
+    remote_git.run(&["branch", "-D", "deleted"], true, None).unwrap();
+    assert_eq!(f.run(fetch(false)).unwrap(), false);
+    let refs = git.refs().unwrap();
+    assert!(!refs.iter().any(|r| r.full_name == "refs/remotes/origin/deleted"));
+    assert!(refs.iter().any(|r| r.full_name == "refs/tags/local-only"));
 }
 
 #[test]
@@ -1668,12 +1917,13 @@ fn branches_start_at_selected_commits_and_checkout_preserves_dirty_work() {
 }
 
 #[test]
-fn warning_preferences_survive_restart_and_default_for_existing_users() {
+fn warning_and_auto_fetch_preferences_survive_restart_and_default_for_existing_users() {
     use vijigit_lib::store::Store;
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("preferences.sqlite");
     let legacy: Preferences = serde_json::from_str(r#"{"fontSize":12}"#).unwrap();
     assert!(legacy.hidden_warnings.is_empty());
+    assert_eq!(legacy.auto_fetch_minutes, 0);
     {
         let store = Store::open(&path).unwrap();
         let mut prefs = legacy;
@@ -1682,12 +1932,14 @@ fn warning_preferences_survive_restart_and_default_for_existing_users() {
             "inspection-mode".into(),
             "operation:Merge in progress".into(),
         ];
+        prefs.auto_fetch_minutes = 15;
         store.save_preferences(&prefs).unwrap();
     }
     let store = Store::open(&path).unwrap();
     let mut prefs = store.preferences();
     assert_eq!(prefs.hidden_warnings.len(), 3);
     assert_eq!(prefs.font_size, 12);
+    assert_eq!(prefs.auto_fetch_minutes, 15);
     prefs.hidden_warnings.clear();
     store.save_preferences(&prefs).unwrap();
     drop(store);

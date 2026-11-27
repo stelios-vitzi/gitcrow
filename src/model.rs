@@ -43,6 +43,8 @@ pub struct FileChange {
     pub index: String,
     pub worktree: String,
     pub conflict: bool,
+    #[serde(default)]
+    pub submodule: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -233,6 +235,8 @@ pub struct GitRef {
     pub current: bool,
     pub upstream: String,
     #[serde(default)]
+    pub upstream_full: String,
+    #[serde(default)]
     pub upstream_remote: String,
     #[serde(default)]
     pub upstream_ref: String,
@@ -268,6 +272,38 @@ pub struct Diff {
     pub partial: bool,
     pub binary: bool,
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DiscardTarget {
+    File,
+    Untracked,
+    Hunk(u32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ResetMode {
+    Soft,
+    Mixed,
+    Hard,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IgnoreTarget {
+    Path,
+    Extension,
+}
+
+impl IgnoreTarget {
+    pub fn extension(path: &str) -> Option<&str> {
+        std::path::Path::new(path)
+            .extension()?
+            .to_str()
+            .filter(|ext| !ext.is_empty())
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
@@ -278,6 +314,7 @@ pub struct Preferences {
     pub git_path: String,
     pub shell: String,
     pub editor: String,
+    pub auto_fetch_minutes: u32,
     pub hidden_warnings: Vec<String>,
     pub https_hosts: Vec<String>,
     pub ssh_keys: std::collections::BTreeMap<String, String>,
@@ -301,6 +338,7 @@ impl Default for Preferences {
             git_path: "git".into(),
             shell: String::new(),
             editor: String::new(),
+            auto_fetch_minutes: 0,
             hidden_warnings: Vec::new(),
             https_hosts: Vec::new(),
             ssh_keys: Default::default(),
@@ -403,6 +441,30 @@ pub enum Request {
         index: u32,
         fingerprint: String,
     },
+    PreviewDiscard {
+        repo: String,
+        path: String,
+        target: DiscardTarget,
+        diff_fingerprint: Option<String>,
+    },
+    Discard {
+        repo: String,
+        path: String,
+        target: DiscardTarget,
+        fingerprint: String,
+    },
+    Ignore {
+        repo: String,
+        path: String,
+        target: IgnoreTarget,
+    },
+    Reset {
+        repo: String,
+        oid: String,
+        head: String,
+        branch: String,
+        mode: ResetMode,
+    },
     Commit {
         repo: String,
         subject: String,
@@ -457,6 +519,11 @@ pub enum Request {
         action: String,
         remote: String,
         branch: String,
+    },
+    Fetch {
+        repo: String,
+        remote: String,
+        automatic: bool,
     },
     PushBranch {
         repo: String,

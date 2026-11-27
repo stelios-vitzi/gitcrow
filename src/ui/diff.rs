@@ -69,6 +69,13 @@ pub enum Layout {
 
 pub enum Action {
     StageHunk(u32),
+    DiscardHunk(u32),
+}
+
+pub struct HunkActions<'a> {
+    pub stage_label: &'a str,
+    pub enabled: bool,
+    pub discard: bool,
 }
 
 impl Doc {
@@ -413,15 +420,14 @@ impl Doc {
         job
     }
 
-    /// Render the document; returns a staging action when a hunk button is pressed.
+    /// Render the document and return the selected hunk action.
     pub fn show(
         &self,
         ui: &mut Ui,
         t: &Theme,
         id: Id,
         layout: Layout,
-        stage_label: Option<&str>,
-        enabled: bool,
+        actions: Option<HunkActions<'_>>,
     ) -> Option<Action> {
         if self.binary {
             centered_note(ui, t, "Binary file — not shown");
@@ -516,13 +522,23 @@ impl Doc {
                             theme::mono(11.0),
                             t.text3,
                         );
-                        if let Some(label) = stage_label {
-                            let btn = Button::new(label).small().enabled(enabled);
-                            let size = btn.measure(ui);
-                            let x = origin.x + viewport.max.x - size.x - 8.0;
-                            let r = Rect::from_min_size(pos2(x, y + (h - size.y) / 2.0), size);
-                            if btn.show_at(ui, t, r, id.with(("hunk", line.hunk))).clicked() {
-                                action = Some(Action::StageHunk(line.hunk));
+                        if let Some(actions) = &actions {
+                            let mut right = origin.x + viewport.max.x - 8.0;
+                            for (label, discard) in [(actions.stage_label, false), ("Discard hunk", true)] {
+                                if discard && !actions.discard {
+                                    continue;
+                                }
+                                let btn = Button::new(label).small().enabled(actions.enabled);
+                                let size = btn.measure(ui);
+                                let r = Rect::from_min_size(pos2(right - size.x, y + (h - size.y) / 2.0), size);
+                                right = r.left() - 6.0;
+                                if btn.show_at(ui, t, r, id.with(("hunk", line.hunk, discard))).clicked() {
+                                    action = Some(if discard {
+                                        Action::DiscardHunk(line.hunk)
+                                    } else {
+                                        Action::StageHunk(line.hunk)
+                                    });
+                                }
                             }
                         }
                         continue;

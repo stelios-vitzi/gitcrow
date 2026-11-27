@@ -44,11 +44,11 @@ Items are listed in the suggested build order. Earlier sections provide storage 
 
 ## 3. Everyday operations
 
-- [ ] Discard working-tree changes per file and per hunk, and remove untracked files (`git clean`), with confirmation.
-- [ ] Reset to a commit (soft, mixed, hard), saving a recovery ref first.
-- [ ] Auto-fetch on a configurable interval, with an indicator when new remote commits arrive.
-- [ ] Add a path or extension to `.gitignore`.
-- [ ] Check out a remote branch with tracking in one action; prune deleted remote branches on fetch.
+- [x] Discard working-tree changes per file and per hunk, and remove untracked files (`git clean`), with confirmation.
+- [x] Reset to a commit (soft, mixed, hard), saving a recovery ref first.
+- [x] Auto-fetch the active repository on a configurable interval, with an indicator when new remote commits arrive.
+- [x] Add a path or extension to `.gitignore`.
+- [x] Check out a remote branch with tracking in one action; prune deleted remote branches on fetch.
 
 ## 4. Stash
 

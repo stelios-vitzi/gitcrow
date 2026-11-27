@@ -36,6 +36,13 @@ pub enum Dialog {
         branch: String,
         mainline: Option<u32>,
     },
+    Reset {
+        commit: Commit,
+        head: String,
+        branch: String,
+        mode: ResetMode,
+        confirmed: bool,
+    },
     Compare(CompareForm),
     CompareDiff(CompareForm, String, Box<diff::Doc>),
     FileHistory {
@@ -223,6 +230,16 @@ impl Dialog {
         }
     }
 
+    pub fn reset(tab: &Tab, commit: &Commit) -> Self {
+        Self::Reset {
+            commit: commit.clone(),
+            head: tab.status.head.clone(),
+            branch: tab.status.branch.clone(),
+            mode: ResetMode::Soft,
+            confirmed: false,
+        }
+    }
+
     pub fn size(&self) -> (&'static str, f32) {
         match self {
             Self::Rebase(..) => ("Interactive rebase", 720.0),
@@ -232,6 +249,7 @@ impl Dialog {
                 ..
             } => ("Cherry-pick commit", 520.0),
             Self::Apply { .. } => ("Revert commit", 520.0),
+            Self::Reset { .. } => ("Reset to commit", 520.0),
             Self::Compare(_) => ("Compare branches or commits", 740.0),
             Self::CompareDiff(..) => ("Comparison diff", 880.0),
             Self::FileHistory { .. } => ("File history", 670.0),
@@ -320,6 +338,54 @@ impl Dialog {
                     Then::Integration,
                 )
             }
+            Self::Reset {
+                commit,
+                head,
+                branch,
+                mode,
+                confirmed,
+            } => {
+                ui.label(format!("{}  {}", short(&commit.oid), commit.subject));
+                ui.label(format!("Current checkout  {branch}"));
+                ui.label("A recovery ref keeps the current commit.");
+                let previous = *mode;
+                ui.horizontal(|ui| {
+                    ui.selectable_value(mode, ResetMode::Soft, "Soft");
+                    ui.selectable_value(mode, ResetMode::Mixed, "Mixed");
+                    ui.selectable_value(mode, ResetMode::Hard, "Hard");
+                });
+                if previous != *mode {
+                    *confirmed = false;
+                }
+                match mode {
+                    ResetMode::Soft => ui.label("Move HEAD and preserve the index and working files."),
+                    ResetMode::Mixed => ui.label("Move HEAD, reset the index, and preserve working files."),
+                    ResetMode::Hard => {
+                        ui.label("Reset the index and working files. Untracked paths in the way may be removed.");
+                        ui.checkbox(confirmed, "Discard staged and unstaged changes")
+                    }
+                };
+                let enabled = tab.can_write()
+                    && tab.status.head == *head
+                    && tab.status.branch == *branch
+                    && tab.status.operation.is_none()
+                    && !tab.status.files.iter().any(|file| file.conflict)
+                    && (*mode != ResetMode::Hard || *confirmed);
+                confirm(
+                    ui,
+                    t,
+                    "Reset to commit",
+                    enabled,
+                    || Request::Reset {
+                        repo,
+                        oid: commit.oid.clone(),
+                        head: head.clone(),
+                        branch: branch.clone(),
+                        mode: *mode,
+                    },
+                    Then::Refresh,
+                )
+            }
             Self::Compare(form) => compare(ui, t, tab, form),
             Self::CompareDiff(form, path, doc) => {
                 ui.label(RichText::new(path.as_str()).color(t.text2));
@@ -329,7 +395,7 @@ impl Dialog {
                     } else {
                         diff::Layout::Unified
                     };
-                    doc.show(ui, t, egui::Id::unique("comparison-diff"), layout, None, false);
+                    doc.show(ui, t, egui::Id::unique("comparison-diff"), layout, None);
                 });
                 Button::new("Back to comparison")
                     .show(ui, t)

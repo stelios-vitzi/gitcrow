@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 pub enum Load {
     Conflict(String),
+    Discard(String, DiscardTarget, Option<String>),
     Stashes,
     Reflog,
     Power(Box<power::Load>),
@@ -25,6 +26,7 @@ pub enum Workflow {
     Integrate(String),
     Conflict(Box<ConflictForm>),
     ConfirmStep(Integration, IntegrationStep),
+    ConfirmDiscard(String, String, DiscardTarget, String),
     Stashes(Vec<RecoveryEntry>, String, bool),
     DropStash(RecoveryEntry),
     Reflog(Vec<RecoveryEntry>),
@@ -56,6 +58,19 @@ impl Load {
                     cancel,
                 )?;
                 Workflow::Conflict(Box::new(ConflictForm::new(path, conflict)))
+            }
+            Self::Discard(path, target, diff_fingerprint) => {
+                let fingerprint = backend::call(
+                    ws,
+                    Request::PreviewDiscard {
+                        repo: repo.clone(),
+                        path: path.clone(),
+                        target,
+                        diff_fingerprint,
+                    },
+                    cancel,
+                )?;
+                Workflow::ConfirmDiscard(repo, path, target, fingerprint)
             }
             Self::Stashes => Workflow::Stashes(
                 backend::call(ws, Request::Stashes { repo }, cancel)?,
@@ -153,6 +168,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
         Workflow::Conflict(_) => ("Resolve file conflict", 980.0),
         Workflow::ConfirmStep(_, IntegrationStep::Skip) => ("Skip commit", 440.0),
         Workflow::ConfirmStep(_, _) => ("Abort operation", 440.0),
+        Workflow::ConfirmDiscard(..) => ("Discard changes", 460.0),
         Workflow::Stashes(..) => ("Stashes", 640.0),
         Workflow::DropStash(_) => ("Drop stash", 440.0),
         Workflow::Reflog(_) => ("Recovery history", 660.0),
@@ -196,6 +212,40 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                             step: *step,
                         },
                         Then::Integration,
+                    )
+                }
+                Workflow::ConfirmDiscard(preview_repo, path, target, fingerprint) => {
+                    let (title, message) = match *target {
+                        DiscardTarget::File => (
+                            "Discard file",
+                            "Discard all unstaged changes to this file? Staged changes are preserved.".into(),
+                        ),
+                        DiscardTarget::Hunk(index) => (
+                            "Discard hunk",
+                            format!(
+                                "Discard unstaged hunk {}? Other hunks and staged changes are preserved.",
+                                index + 1
+                            ),
+                        ),
+                        DiscardTarget::Untracked => (
+                            "Remove untracked file",
+                            "Permanently remove this untracked file?".into(),
+                        ),
+                    };
+                    ui.label(message);
+                    ui.label(RichText::new(path.as_str()).strong());
+                    confirm(
+                        ui,
+                        t,
+                        title,
+                        title,
+                        Request::Discard {
+                            repo: preview_repo.clone(),
+                            path: path.clone(),
+                            target: *target,
+                            fingerprint: fingerprint.clone(),
+                        },
+                        Then::Refresh,
                     )
                 }
                 Workflow::Stashes(entries, message, untracked) => stashes(ui, t, tab, entries, message, untracked),
