@@ -79,6 +79,14 @@ pub enum View {
     Changes,
 }
 
+/// Tabs of the commit detail pane under the history graph.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DetailTab {
+    Commit,
+    Changes,
+    Tree,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     All,
@@ -101,7 +109,7 @@ pub struct Tab {
     pub selected: Option<usize>,
     pub view: View,
     pub details: Option<backend::Details>,
-    pub tree_mode: bool,
+    pub detail_tab: DetailTab,
     pub file: Option<(String, bool)>,
     pub doc: Option<diff::Doc>,
     pub source_mode: bool,
@@ -125,8 +133,10 @@ pub struct Tab {
     pub terminal: Option<terminal::TermView>,
     pub scroll_to_selected: bool,
     pub open_groups: HashSet<String>,
-    /// Collapsed folders in the changes tree, keyed `u:`/`s:` + path.
+    /// Collapsed folders in the changes trees, keyed `u:`/`s:`/`c:` + path.
     pub collapsed_dirs: HashSet<String>,
+    /// Expanded folders in the commit's full file tree (collapsed by default).
+    pub expanded_dirs: HashSet<String>,
 }
 
 impl Tab {
@@ -156,7 +166,7 @@ impl Tab {
             selected: None,
             view: View::History,
             details: None,
-            tree_mode: false,
+            detail_tab: DetailTab::Changes,
             file: None,
             doc: None,
             source_mode: false,
@@ -184,6 +194,7 @@ impl Tab {
             scroll_to_selected: false,
             open_groups: HashSet::from(["remote:origin".to_owned()]),
             collapsed_dirs: HashSet::new(),
+            expanded_dirs: HashSet::new(),
         }
     }
     pub fn can_write(&self) -> bool {
@@ -216,6 +227,10 @@ impl Tab {
         } else {
             Intent::TrackBranch(reference.full_name.clone(), local.to_owned())
         }
+    }
+    /// The File Tree tab lists every file at the commit instead of the changed ones.
+    pub fn tree_mode(&self) -> bool {
+        self.detail_tab == DetailTab::Tree
     }
     pub fn selected_commit(&self) -> Option<&Commit> {
         self.selected.and_then(|i| self.commits.get(i))
@@ -251,7 +266,7 @@ pub enum Intent {
     Power(Box<power::Dialog>),
     PowerLoad(Box<power::Load>),
     LoadFile(String, bool),
-    ToggleTree,
+    SetDetailTab(DetailTab),
     SetSource(bool),
     SetLayout(diff::Layout),
     SetChangesTree(bool),
@@ -1137,7 +1152,6 @@ impl App {
         if tab.selected != Some(index) {
             tab.selected = Some(index);
             tab.relayout();
-            tab.tree_mode = false;
             tab.source_mode = false;
         }
         tab.scroll_to_selected = true;
@@ -1183,7 +1197,7 @@ impl App {
         tab.detail_ticket += 1;
         tab.detail_loading = true;
         tab.doc = None;
-        let (repo, ticket, tree) = (tab.info.id.clone(), tab.detail_ticket, tab.tree_mode);
+        let (repo, ticket, tree) = (tab.info.id.clone(), tab.detail_ticket, tab.tree_mode());
         let cancel = tab.detail_cancel.clone();
         self.runner.spawn(
             Tag::Details {
@@ -1233,7 +1247,7 @@ impl App {
         };
         // In snapshot mode, unchanged files have no diff: show their source.
         let source = tab.source_mode
-            || (tab.tree_mode
+            || (tab.tree_mode()
                 && tab
                     .details
                     .as_ref()
@@ -1707,11 +1721,18 @@ impl App {
             Intent::Power(form) => self.overlay = overlays::Overlay::Workflow(workflows::Workflow::Power(form)),
             Intent::PowerLoad(load) => self.load_workflow(workflows::Load::Power(load)),
             Intent::LoadFile(path, staged) => self.load_file(path, staged, false),
-            Intent::ToggleTree => {
+            Intent::SetDetailTab(detail) => {
                 if let Some(tab) = self.tab_mut() {
-                    tab.tree_mode = !tab.tree_mode;
+                    let reload = (detail == DetailTab::Tree) != tab.tree_mode();
+                    tab.detail_tab = detail;
+                    if reload {
+                        // The other file list belongs to another listing: drop its selection.
+                        tab.file = None;
+                        tab.doc = None;
+                        tab.source_mode = false;
+                        self.details();
+                    }
                 }
-                self.details();
             }
             Intent::SetSource(source) => {
                 if let Some(tab) = self.tab_mut() {

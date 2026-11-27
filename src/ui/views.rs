@@ -1,7 +1,7 @@
 //! Layout and views, following docs/mockups/vijigit-sleek.html: a 40px title bar with
 //! repository tabs, then a gutter-separated shell of elevated panels.
 use super::{
-    App, Intent, PaneSizes, Scope, Tab, View,
+    App, DetailTab, Intent, PaneSizes, Scope, Tab, View,
     diff::{self, Layout as DiffLayout},
     icons::{self, Icon},
     power,
@@ -102,7 +102,7 @@ pub fn frame(app: &mut App, root: &mut Ui) {
                                 View::History => {
                                     compact_history_height(viewport_h, tab.commits.len())
                                         + GAP
-                                        + compact_detail_height(ui, width, tab, &t)
+                                        + compact_detail_height(ui, tab)
                                 }
                                 View::Changes => (viewport_h * 0.75).max(320.0) + GAP + 372.0 + GAP + COMPOSER_DEFAULT,
                             };
@@ -595,7 +595,7 @@ fn workspace(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme, narrow: bool, v
             let (default, min, detail_height) = if compact(ui) {
                 (
                     available - compact_history_height(viewport_h, tab.commits.len()),
-                    compact_detail_height(ui, content.width(), tab, t) - 180.0,
+                    compact_detail_height(ui, tab) - 180.0,
                     &mut app.panes.compact_detail_height,
                 )
             } else {
@@ -1689,45 +1689,18 @@ fn paint_graph_row(
 
 // ── Commit detail ────────────────────────────────────────────────────
 
-struct CommitText {
-    subject: std::sync::Arc<egui::Galley>,
-    body: Option<std::sync::Arc<egui::Galley>>,
+const DETAIL_TABS: [(DetailTab, &str); 3] = [
+    (DetailTab::Commit, "Commit"),
+    (DetailTab::Changes, "Changes"),
+    (DetailTab::Tree, "File Tree"),
+];
+
+fn detail_bar_height(ui: &Ui) -> f32 {
+    if compact(ui) { 40.0 } else { 32.0 }
 }
 
-fn commit_text(ui: &Ui, tab: &Tab, width: f32, t: &Theme) -> Option<CommitText> {
-    let commit = tab.selected_commit()?;
-    let compact = compact(ui);
-    let inset = if compact { 12.0 } else { 16.0 };
-    let actions_w = if compact { 80.0 } else { 124.0 };
-    let subject_size = if compact { 18.0 } else { 16.0 };
-    let mut subject = egui::text::LayoutJob::simple(
-        commit.subject.clone(),
-        theme::semibold(subject_size),
-        t.text1,
-        (width - inset * 2.0 - actions_w).max(1.0),
-    );
-    subject.wrap.max_rows = 2;
-    let body = tab
-        .details
-        .as_ref()
-        .and_then(|d| d.message.trim().split_once('\n'))
-        .map(|(_, body)| body.trim())
-        .filter(|body| !body.is_empty())
-        .map(|body| {
-            let max_width = if compact {
-                width - inset * 2.0
-            } else {
-                subject.wrap.max_width
-            }
-            .min(560.0);
-            let mut job = egui::text::LayoutJob::simple(body.into(), theme::sans(11.5), t.text2, max_width);
-            job.wrap.max_rows = 4;
-            ui.painter().layout_job(job)
-        });
-    Some(CommitText {
-        subject: ui.painter().layout_job(subject),
-        body,
-    })
+fn summary_height(ui: &Ui) -> f32 {
+    if compact(ui) { 36.0 } else { 28.0 }
 }
 
 fn commit_files_height(tab: &Tab) -> f32 {
@@ -1738,14 +1711,31 @@ fn commit_files_height(tab: &Tab) -> f32 {
     count.clamp(1, 6) as f32 * 41.0 - 1.0
 }
 
-fn compact_detail_height(ui: &Ui, width: f32, tab: &Tab, t: &Theme) -> f32 {
-    let header = commit_text(ui, tab, width, t).map_or(0.0, |text| {
-        16.0 + text.subject.size().y
-            + text.body.map_or(0.0, |body| body.size().y + 4.0)
-            + 42.0
-            + if tab.details.is_some() { 16.0 } else { 0.0 }
-    });
-    header + commit_files_height(tab) + INSET * 2.0 + 360.0
+fn compact_detail_height(ui: &Ui, tab: &Tab) -> f32 {
+    detail_bar_height(ui) + summary_height(ui) + commit_files_height(tab) + INSET * 2.0 + 360.0
+}
+
+/// Round initials badge tinted from the author's email.
+fn avatar(painter: &egui::Painter, t: &Theme, center: Pos2, radius: f32, name: &str, email: &str) {
+    let hash = email
+        .to_lowercase()
+        .bytes()
+        .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
+    let color = t.lane(hash % 8);
+    painter.circle_filled(center, radius, color);
+    let initials: String = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect();
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        if initials.is_empty() { "?".to_owned() } else { initials },
+        theme::semibold(radius * 0.8),
+        Color32::WHITE,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1763,107 +1753,88 @@ fn detail_panel(
         diff::centered_note(ui, t, "Select a commit to explore its files and diff");
         return;
     };
-    let commit = &tab.commits[index];
-    let now = time::now();
+    let bar = Rect::from_min_size(rect.min, vec2(rect.width(), detail_bar_height(ui)));
+    detail_bar(ui, bar, t, tab, index, busy, out);
+    let body = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
+    if tab.detail_tab == DetailTab::Commit {
+        commit_info(ui, body, t, tab, index, out);
+    } else {
+        commit_files_pane(ui, body, t, tab, index, prefs, panes, out);
+    }
+}
+
+/// Underlined tabs on the left, commit actions on the right, hairline below.
+fn detail_bar(ui: &mut Ui, bar: Rect, t: &Theme, tab: &Tab, index: usize, busy: bool, out: &mut Vec<Intent>) {
     let compact = compact(ui);
-    let inset = if compact { 12.0 } else { 16.0 };
-    // Head: subject, actions, body, meta.
-    let mut y = rect.top() + if compact { 16.0 } else { 14.0 };
-    let Some(CommitText { subject, body }) = commit_text(ui, tab, rect.width(), t) else {
-        return;
-    };
-    let sh = subject.size().y;
-    ui.painter().galley(pos2(rect.left() + inset, y), subject, t.text1);
-    y += sh + 2.0;
-    if let Some(g) = body {
-        let r = Rect::from_min_size(pos2(rect.left() + inset, y + 2.0), g.size());
-        let h = g.size().y;
-        let body = g.job.text.clone();
-        ui.painter().galley(r.min, g, t.text2);
-        ui.interact(r, Id::unique("commit-body"), Sense::hover())
-            .on_hover_text(&body);
-        y += h + 4.0;
-    }
-    y += 8.0;
-    // Meta row
-    let mut x = rect.left() + inset;
-    let cy = y + 10.0;
-    for (text, font, color) in [
-        (commit.author.clone(), theme::medium(10.5), t.text1),
-        (time::detailed(tab.times[index], &now), theme::sans(10.5), t.text2),
-    ] {
-        let g = widgets::elided(ui.painter(), &text, font, color, (rect.width() - 100.0) / 2.0);
-        let w = g.size().x;
-        ui.painter().galley(pos2(x, cy - g.size().y / 2.0), g, color);
-        x += w + 12.0;
-    }
-    let short = &commit.oid[..7.min(commit.oid.len())];
-    let hg = ui
-        .painter()
-        .layout_no_wrap(short.to_owned(), theme::mono(10.5), t.text2);
-    let hr = Rect::from_min_size(pos2(x - 6.0, cy - 10.0), vec2(hg.size().x + 12.0 + 16.0, 20.0));
-    let hresp = ui.interact(hr, Id::unique("copy-hash"), Sense::click());
-    if hresp.hovered() {
-        ui.painter().rect_filled(hr, 4, t.hover);
-        icons::paint(
-            ui.painter(),
-            Rect::from_min_size(pos2(hr.right() - 18.0, cy - 6.0), Vec2::splat(12.0)),
-            Icon::Copy,
-            t.text3,
-        );
-    }
-    ui.painter().galley(
-        pos2(x, cy - hg.size().y / 2.0),
-        hg,
-        if hresp.hovered() { t.text1 } else { t.text2 },
+    let commit = &tab.commits[index];
+    let painter = ui.painter().clone();
+    painter.hline(
+        bar.left() + 1.0..=bar.right() - 1.0,
+        bar.bottom() - 0.5,
+        Stroke::new(1.0, t.hairline),
     );
-    if hresp.on_hover_text("Copy commit hash").clicked() {
-        out.push(Intent::Copy(commit.oid.clone(), format!("Copied {short}")));
-    }
-    y = cy + 10.0 + 12.0;
-    if let Some(details) = &tab.details {
-        let signature = widgets::elided(
-            ui.painter(),
-            &details.signature,
-            theme::sans(10.5),
-            t.text2,
-            rect.width() - inset * 2.0,
-        );
-        ui.painter()
-            .galley(pos2(rect.left() + inset, y - 8.0), signature, t.text2);
-        y += 16.0;
+    let mut x = bar.left() + INSET;
+    for (detail, label) in DETAIL_TABS {
+        let g = painter.layout_no_wrap(label.to_owned(), theme::medium(11.0), t.text1);
+        let r = Rect::from_min_max(pos2(x, bar.top()), pos2(x + g.size().x + 28.0, bar.bottom()));
+        let response = ui.interact(r, Id::unique(("detail-tab", label)), Sense::click());
+        let active = tab.detail_tab == detail;
+        if response.hovered() && !active {
+            painter.rect_filled(r.shrink2(vec2(2.0, 4.0)), 4, t.hover);
+        }
+        if active {
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(r.left() + 6.0, r.bottom() - 2.0),
+                    pos2(r.right() - 6.0, r.bottom()),
+                ),
+                1,
+                t.accent,
+            );
+        }
+        let color = if active || response.hovered() { t.text1 } else { t.text2 };
+        painter.galley(r.center() - g.size() / 2.0, g, color);
+        if response.clicked() && !active {
+            out.push(Intent::SetDetailTab(detail));
+        }
+        x = r.right();
     }
     // Actions
+    let short = &commit.oid[..7.min(commit.oid.len())];
     let can = tab.can_write() && !busy;
-    let control = if compact { 36.0 } else { 28.0 };
+    let control = if compact { 36.0 } else { 24.0 };
     let more = Rect::from_min_size(
-        pos2(
-            rect.right() - if compact { inset } else { 8.0 } - control,
-            rect.top() + if compact { 12.0 } else { 10.0 },
-        ),
+        pos2(bar.right() - INSET - control, bar.center().y - control / 2.0),
         Vec2::splat(control),
     );
     let checkout = if compact {
         Button::icon(Icon::Checkout).height(control)
     } else {
-        Button::new("Check out").with_icon(Icon::Checkout)
+        Button::new("Check out").with_icon(Icon::Checkout).small()
     }
     .enabled(can);
     let cw = checkout.measure(ui).x;
-    if checkout
-        .show_at(
-            ui,
-            t,
-            Rect::from_min_size(pos2(more.left() - 4.0 - cw, more.top()), vec2(cw, control)),
-            Id::unique("checkout"),
-        )
-        .on_hover_text("Check out this commit (detached HEAD)")
-        .clicked()
+    if more.left() - 4.0 - cw > x + 8.0
+        && checkout
+            .show_at(
+                ui,
+                t,
+                Rect::from_min_size(pos2(more.left() - 4.0 - cw, more.top()), vec2(cw, control)),
+                Id::unique("checkout"),
+            )
+            .on_hover_text("Check out this commit (detached HEAD)")
+            .clicked()
     {
         out.push(Intent::Checkout(commit.oid.clone()));
     }
     let more_response = Button::icon(Icon::More).show_at(ui, t, more, Id::unique("commit-more"));
     egui::Popup::menu(&more_response).show(|ui| {
+        if ui
+            .add_enabled(can, egui::Button::new("Check out this commit"))
+            .clicked()
+        {
+            out.push(Intent::Checkout(commit.oid.clone()));
+        }
         if ui.add_enabled(can, egui::Button::new("Create branch here…")).clicked() {
             out.push(Intent::BranchDialog("create", String::new(), commit.oid.clone()));
         }
@@ -1876,16 +1847,6 @@ fn detail_panel(
         {
             out.push(power::Dialog::reset(tab, commit).intent());
         }
-        if ui
-            .button(if tab.tree_mode {
-                "Show changed files"
-            } else {
-                "Browse all files at this commit"
-            })
-            .clicked()
-        {
-            out.push(Intent::ToggleTree);
-        }
         ui.separator();
         if ui.button("Copy full hash").clicked() {
             out.push(Intent::Copy(commit.oid.clone(), format!("Copied {short}")));
@@ -1897,7 +1858,8 @@ fn detail_panel(
                 .map_or(commit.subject.clone(), |d| d.message.trim().to_owned());
             out.push(Intent::Copy(message, "Copied message".into()));
         }
-        if tab.file.is_some()
+        if tab.detail_tab != DetailTab::Commit
+            && tab.file.is_some()
             && ui
                 .button(if tab.source_mode {
                     "Show diff"
@@ -1909,9 +1871,330 @@ fn detail_panel(
             out.push(Intent::SetSource(!tab.source_mode));
         }
     });
-    // Body: files | diff well.
+}
+
+/// Allocate a metadata row; paints its small-caps label right-aligned before `value_x`.
+fn meta_row(ui: &mut Ui, t: &Theme, label: &str, height: f32, value_x: f32) -> Rect {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.painter().text(
+        pos2(value_x - 12.0, r.center().y),
+        Align2::RIGHT_CENTER,
+        label,
+        theme::medium(9.5),
+        t.text3,
+    );
+    r
+}
+
+/// Clickable inline text: hover background, optional trailing icon. Returns the response.
+#[allow(clippy::too_many_arguments)]
+fn inline_link(
+    ui: &mut Ui,
+    t: &Theme,
+    pos: Pos2,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    icon: Option<Icon>,
+    id: Id,
+) -> egui::Response {
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+    let extra = if icon.is_some() { 18.0 } else { 0.0 };
+    let r = Rect::from_min_size(pos2(pos.x - 4.0, pos.y - 9.0), vec2(g.size().x + 8.0 + extra, 18.0));
+    let response = ui.interact(r, id, Sense::click());
+    if response.hovered() {
+        ui.painter().rect_filled(r, 4, t.hover);
+        if let Some(icon) = icon {
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(pos2(r.right() - 10.0, pos.y), Vec2::splat(12.0)),
+                icon,
+                t.text3,
+            );
+        }
+    }
+    ui.painter().galley(pos2(pos.x, pos.y - g.size().y / 2.0), g, color);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Commit tab: author, refs, hash, parents, then the full message.
+fn commit_info(ui: &mut Ui, rect: Rect, t: &Theme, tab: &Tab, index: usize, out: &mut Vec<Intent>) {
+    let commit = &tab.commits[index];
+    let compact = compact(ui);
+    let inset = if compact { 12.0 } else { 16.0 };
+    let now = time::now();
+    let mut c = child(ui, rect.shrink2(vec2(0.0, 1.0)));
+    egui::ScrollArea::vertical()
+        .id_salt(("commit-info", &tab.info.id))
+        .auto_shrink([false, false])
+        .show(&mut c, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let width = ui.available_width();
+            ui.add_space(12.0);
+            // Author: avatar, name, email, date.
+            let (r, _) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
+            let left = r.left() + inset;
+            avatar(
+                ui.painter(),
+                t,
+                pos2(left + 20.0, r.center().y),
+                20.0,
+                &commit.author,
+                &commit.email,
+            );
+            let value_x = left + 40.0 + 14.0;
+            let max = (r.right() - inset - value_x).max(40.0);
+            let name = widgets::elided(ui.painter(), &commit.author, theme::semibold(12.5), t.text1, max);
+            let name_w = name.size().x;
+            let name_y = r.top() + 11.0;
+            ui.painter()
+                .galley(pos2(value_x, name_y - name.size().y / 2.0), name, t.text1);
+            if !commit.email.is_empty() && max - name_w > 60.0 {
+                let email = widgets::elided(
+                    ui.painter(),
+                    &commit.email,
+                    theme::sans(10.5),
+                    t.text2,
+                    max - name_w - 12.0,
+                );
+                let er = Rect::from_min_size(
+                    pos2(value_x + name_w + 6.0, name_y - 9.0),
+                    vec2(email.size().x + 8.0, 18.0),
+                );
+                let response = ui.interact(er, Id::unique("copy-email"), Sense::click());
+                if response.hovered() {
+                    ui.painter().rect_filled(er, 4, t.hover);
+                }
+                ui.painter()
+                    .galley(pos2(er.left() + 4.0, name_y - email.size().y / 2.0), email, t.text2);
+                if response
+                    .on_hover_text("Copy email")
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    out.push(Intent::Copy(commit.email.clone(), "Copied email".into()));
+                }
+            }
+            ui.painter().text(
+                pos2(value_x, r.top() + 30.0),
+                Align2::LEFT_CENTER,
+                time::detailed(tab.times[index], &now),
+                theme::sans(10.5),
+                t.text2,
+            );
+            ui.add_space(12.0);
+            let row_h = if compact { 28.0 } else { 22.0 };
+            // Refs
+            let lane_color = t.lane(tab.graph.rows[index].color as usize);
+            let chips = chips(&commit.refs, &tab.remotes, lane_color);
+            if !chips.is_empty() {
+                let r = meta_row(ui, t, "REFS", row_h, value_x);
+                let mut x = value_x;
+                let painter = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+                for (text, kind) in chips {
+                    if x + 40.0 > r.right() - inset {
+                        break;
+                    }
+                    x += widgets::paint_chip(&painter, t, x, r.center().y, &text, kind) + 6.0;
+                }
+            }
+            // Hash
+            let r = meta_row(ui, t, "SHA", row_h, value_x);
+            if inline_link(
+                ui,
+                t,
+                pos2(value_x, r.center().y),
+                &commit.oid,
+                theme::mono(10.5),
+                t.text1,
+                Some(Icon::Copy),
+                Id::unique("copy-hash"),
+            )
+            .on_hover_text("Copy commit hash")
+            .clicked()
+            {
+                let short = &commit.oid[..7.min(commit.oid.len())];
+                out.push(Intent::Copy(commit.oid.clone(), format!("Copied {short}")));
+            }
+            // Parents
+            if !commit.parents.is_empty() {
+                let r = meta_row(
+                    ui,
+                    t,
+                    if commit.parents.len() > 1 { "PARENTS" } else { "PARENT" },
+                    row_h,
+                    value_x,
+                );
+                let mut x = value_x;
+                for parent in &commit.parents {
+                    let short = &parent[..7.min(parent.len())];
+                    let response = inline_link(
+                        ui,
+                        t,
+                        pos2(x, r.center().y),
+                        short,
+                        theme::mono(10.5),
+                        t.accent_text,
+                        None,
+                        Id::unique(("parent", parent)),
+                    );
+                    x = response.rect.right() + 8.0;
+                    if response.on_hover_text("Go to parent commit").clicked() {
+                        out.push(Intent::JumpToCommit(parent.clone()));
+                    }
+                }
+            }
+            // Signature
+            if let Some(details) = tab.details.as_ref().filter(|d| !d.signature.trim().is_empty()) {
+                let r = meta_row(ui, t, "SIGNED", row_h, value_x);
+                let g = widgets::elided(
+                    ui.painter(),
+                    details.signature.trim(),
+                    theme::sans(10.5),
+                    t.text2,
+                    (r.right() - inset - value_x).max(20.0),
+                );
+                ui.painter()
+                    .galley(pos2(value_x, r.center().y - g.size().y / 2.0), g, t.text2);
+            }
+            ui.add_space(12.0);
+            let (r, _) = ui.allocate_exact_size(vec2(width, 1.0), Sense::hover());
+            ui.painter().hline(
+                r.left() + inset..=r.right() - inset,
+                r.center().y,
+                Stroke::new(1.0, t.hairline),
+            );
+            ui.add_space(14.0);
+            // Message
+            egui::Frame::NONE
+                .inner_margin(egui::Margin {
+                    left: (value_x - rect.left()) as i8,
+                    right: inset as i8,
+                    top: 0,
+                    bottom: 16,
+                })
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&commit.subject)
+                                .font(theme::semibold(if compact { 16.0 } else { 14.0 }))
+                                .color(t.text1),
+                        )
+                        .selectable(true)
+                        .wrap(),
+                    );
+                    match &tab.details {
+                        Some(details) => {
+                            let body = details
+                                .message
+                                .trim()
+                                .split_once('\n')
+                                .map_or("", |(_, body)| body.trim_matches('\n').trim_end());
+                            if !body.is_empty() {
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(body).font(theme::mono(11.0)).color(t.text2))
+                                        .selectable(true)
+                                        .wrap(),
+                                );
+                            }
+                        }
+                        None if tab.detail_loading => {
+                            let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+                            widgets::spinner(ui.painter(), r.center(), 6.0, t.text3, ui.input(|i| i.time));
+                        }
+                        None => {}
+                    }
+                });
+        });
+}
+
+/// One-line commit summary above the file lists: avatar, author, hash, date, subject.
+fn commit_summary(ui: &mut Ui, rect: Rect, t: &Theme, tab: &Tab, index: usize, out: &mut Vec<Intent>) {
+    let commit = &tab.commits[index];
+    let now = time::now();
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let cy = rect.center().y;
+    let mut x = rect.left() + INSET + 6.0;
+    avatar(&painter, t, pos2(x + 9.0, cy), 9.0, &commit.author, &commit.email);
+    x += 18.0 + 8.0;
+    let right = rect.right() - INSET - 6.0;
+    let budget = |x: f32, share: f32| ((right - x) * share).max(1.0);
+    let author = widgets::elided(&painter, &commit.author, theme::semibold(11.0), t.text1, budget(x, 0.3));
+    let w = author.size().x;
+    painter.galley(pos2(x, cy - author.size().y / 2.0), author, t.text1);
+    x += w + 10.0;
+    let short = &commit.oid[..7.min(commit.oid.len())];
+    if right - x > 80.0 {
+        let response = inline_link(
+            ui,
+            t,
+            pos2(x, cy),
+            short,
+            theme::mono(10.5),
+            t.text2,
+            None,
+            Id::unique("summary-hash"),
+        );
+        x = response.rect.right() + 6.0;
+        if response.on_hover_text("Copy commit hash").clicked() {
+            out.push(Intent::Copy(commit.oid.clone(), format!("Copied {short}")));
+        }
+    }
+    if right - x > 140.0 {
+        let date = time::detailed(tab.times[index], &now);
+        let g = widgets::elided(&painter, &date, theme::sans(10.5), t.text2, budget(x, 0.35));
+        let w = g.size().x;
+        painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text2);
+        x += w + 12.0;
+    }
+    if right - x > 40.0 {
+        let g = widgets::elided(
+            &painter,
+            &commit.subject,
+            theme::semibold(11.0),
+            t.text1,
+            right - x - 18.0,
+        );
+        let r = Rect::from_min_size(pos2(x - 4.0, cy - 10.0), vec2(g.size().x + 8.0 + 18.0, 20.0));
+        let response = ui.interact(r, Id::unique("summary-subject"), Sense::click());
+        if response.hovered() {
+            painter.rect_filled(r, 4, t.hover);
+        }
+        painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text1);
+        icons::paint(
+            &painter,
+            Rect::from_center_size(pos2(r.right() - 10.0, cy), Vec2::splat(12.0)),
+            Icon::ChevRight,
+            if response.hovered() { t.text2 } else { t.text3 },
+        );
+        if response
+            .on_hover_text("Show commit details")
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .clicked()
+        {
+            out.push(Intent::SetDetailTab(DetailTab::Commit));
+        }
+    }
+}
+
+/// Changes and File Tree tabs: summary strip, then files | diff well.
+#[allow(clippy::too_many_arguments)]
+fn commit_files_pane(
+    ui: &mut Ui,
+    rect: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    index: usize,
+    prefs: &Preferences,
+    panes: &mut PaneSizes,
+    out: &mut Vec<Intent>,
+) {
+    let compact = compact(ui);
+    let summary = Rect::from_min_size(rect.min, vec2(rect.width(), summary_height(ui)));
+    commit_summary(ui, summary, t, tab, index, out);
     let body_rect = Rect::from_min_max(
-        pos2(rect.left() + INSET, y),
+        pos2(rect.left() + INSET, summary.bottom()),
         pos2(rect.right() - INSET, rect.bottom() - INSET),
     );
     if body_rect.height() <= 34.0 {
@@ -1947,7 +2230,7 @@ fn detail_panel(
     };
     let (files_rect, well) = splitter.show(ui, t, body_rect, saved);
     let mut c = child(ui, files_rect);
-    commit_files(&mut c, files_rect, t, tab, out);
+    commit_files(&mut c, files_rect, t, tab, prefs.changes_tree, out);
     let layout = if prefs.diff_layout == "split" {
         DiffLayout::Split
     } else {
@@ -1956,7 +2239,9 @@ fn detail_panel(
     diff_well(ui, well, t, tab, layout, None, out);
 }
 
-fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, out: &mut Vec<Intent>) {
+/// Changed files (tree or list, following the local changes preference), or every
+/// file at the commit as a folder tree that starts collapsed.
+fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, tree_pref: bool, out: &mut Vec<Intent>) {
     let Some(details) = &tab.details else {
         if tab.detail_loading {
             widgets::spinner(
@@ -1969,66 +2254,100 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, out: &mut Vec
         }
         return;
     };
-    let paths: Vec<&str> = match &details.tree {
-        Some(tree) => tree.iter().map(String::as_str).collect(),
-        None => details.changes.iter().map(|c| c.path.as_str()).collect(),
+    let snapshot = tab.detail_tab == DetailTab::Tree;
+    // The tree listing arrives with the details; until then the changed files stand in.
+    let entries: Vec<(&str, Option<&str>)> = match &details.tree {
+        Some(tree) if snapshot => tree.iter().map(|p| (p.as_str(), None)).collect(),
+        _ if snapshot && tab.detail_loading => Vec::new(),
+        _ => details.changes.iter().map(|c| (c.path.as_str(), None)).collect(),
     };
-    if paths.is_empty() {
-        diff::centered_note(ui, t, "No file changes against the first parent");
+    if entries.is_empty() {
+        if !tab.detail_loading {
+            diff::centered_note(ui, t, "No file changes against the first parent");
+        }
         return;
     }
+    let tree = snapshot || tree_pref;
+    let prefix = if snapshot { "t:" } else { "c:" };
+    let rows = if snapshot {
+        change_rows(&entries, true, &|key| tab.expanded_dirs.contains(key), prefix)
+    } else {
+        change_rows(&entries, tree, &|key| !tab.collapsed_dirs.contains(key), prefix)
+    };
     let selected = tab.file.as_ref().map(|f| f.0.as_str());
-    ui.spacing_mut().item_spacing.y = 1.0;
+    let row_h = file_row_height(ui);
+    let width = rect.width();
+    let mut toggled = None;
+    ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical()
-        .id_salt(("files", &tab.info.id, details.tree.is_some()))
+        .id_salt(("files", &tab.info.id, snapshot))
         .auto_shrink([false, false])
-        .show_rows(ui, file_row_height(ui), paths.len(), |ui, range| {
-            for i in range {
-                let path = paths[i];
-                let change = if details.tree.is_some() {
-                    details.changes.iter().find(|c| c.path == path)
-                } else {
-                    details.changes.get(i)
-                };
-                let response = file_row(
-                    ui,
-                    t,
-                    rect.width(),
-                    path,
-                    change.map(|c| c.status.as_str()),
-                    change.map(|c| (c.additions, c.deletions)),
-                    selected == Some(path),
-                    None,
-                    None,
-                    file_row_height(ui),
-                );
-                if response.0.clicked() {
-                    out.push(Intent::LoadFile(path.to_owned(), false));
+        .show_rows(ui, row_h, rows.len(), |ui, range| {
+            for row in &rows[range] {
+                match row {
+                    ChangeRow::Dir { key, name, depth, open } => {
+                        let (response, _) = dir_row(ui, t, width, name, *depth, *open, None, row_h);
+                        if response.clicked() {
+                            toggled = Some(key.clone());
+                        }
+                        response.context_menu(|ui| {
+                            if ui.button("Copy path").clicked() {
+                                out.push(Intent::Copy(key[prefix.len()..].to_owned(), "Copied path".into()));
+                                ui.close();
+                            }
+                        });
+                    }
+                    &ChangeRow::File(i, depth) => {
+                        let path = entries[i].0;
+                        let change = details.changes.iter().find(|c| c.path == path);
+                        let response = file_row(
+                            ui,
+                            t,
+                            width,
+                            path,
+                            change.map(|c| c.status.as_str()),
+                            change.map(|c| (c.additions, c.deletions)),
+                            selected == Some(path),
+                            None,
+                            tree.then_some(depth as f32 * TREE_INDENT + 12.0),
+                            row_h,
+                        );
+                        if response.0.clicked() {
+                            out.push(Intent::LoadFile(path.to_owned(), false));
+                        }
+                        response.0.context_menu(|ui| {
+                            if let Some(commit) = tab.selected_commit() {
+                                if ui.button("File history…").clicked() {
+                                    out.push(power::Load::FileHistory(commit.oid.clone(), path.into(), 0).intent());
+                                    ui.close();
+                                }
+                                if ui
+                                    .add_enabled(
+                                        change.is_none_or(|file| file.status != "D"),
+                                        egui::Button::new("Blame…"),
+                                    )
+                                    .clicked()
+                                {
+                                    out.push(power::Load::Blame(commit.oid.clone(), path.into()).intent());
+                                    ui.close();
+                                }
+                            }
+                            if ui.button("Copy path").clicked() {
+                                out.push(Intent::Copy(path.to_owned(), "Copied path".into()));
+                                ui.close();
+                            }
+                        });
+                    }
                 }
-                response.0.context_menu(|ui| {
-                    if let Some(commit) = tab.selected_commit() {
-                        if ui.button("File history…").clicked() {
-                            out.push(power::Load::FileHistory(commit.oid.clone(), path.into(), 0).intent());
-                            ui.close();
-                        }
-                        if ui
-                            .add_enabled(
-                                change.is_none_or(|file| file.status != "D"),
-                                egui::Button::new("Blame…"),
-                            )
-                            .clicked()
-                        {
-                            out.push(power::Load::Blame(commit.oid.clone(), path.into()).intent());
-                            ui.close();
-                        }
-                    }
-                    if ui.button("Copy path").clicked() {
-                        out.push(Intent::Copy(path.to_owned(), "Copied path".into()));
-                        ui.close();
-                    }
-                });
             }
         });
+    if let Some(key) = toggled {
+        if snapshot {
+            toggle(&mut tab.expanded_dirs, key);
+        } else {
+            toggle(&mut tab.collapsed_dirs, key);
+        }
+    }
 }
 
 /// File row: status letter · base name · faint directory · stats or action button.
@@ -2471,10 +2790,12 @@ enum ChangeRow {
         name: String,
         depth: usize,
         open: bool,
-        paths: Vec<String>,
     },
     File(usize, usize),
 }
+
+/// A listed path and, for renames, where it came from.
+type TreeEntry<'a> = (&'a str, Option<&'a str>);
 
 #[derive(Default)]
 struct DirNode {
@@ -2483,25 +2804,12 @@ struct DirNode {
 }
 
 impl DirNode {
-    fn paths(&self, files: &[FileChange], out: &mut Vec<String>) {
-        for &i in &self.files {
-            if let Some(old) = &files[i].old_path {
-                out.push(old.clone());
-            }
-            out.push(files[i].path.clone());
-        }
-        for child in self.dirs.values() {
-            child.paths(files, out);
-        }
-    }
-
     /// Folders first, then files; single-child folder chains collapse into one row.
     fn flatten(
         &self,
         parent: &str,
         depth: usize,
-        files: &[FileChange],
-        collapsed: &std::collections::HashSet<String>,
+        is_open: &dyn Fn(&str) -> bool,
         prefix: &str,
         rows: &mut Vec<ChangeRow>,
     ) {
@@ -2519,36 +2827,37 @@ impl DirNode {
                 node = child;
             }
             let key = format!("{prefix}{full}");
-            let open = !collapsed.contains(&key);
-            let mut paths = Vec::new();
-            node.paths(files, &mut paths);
-            rows.push(ChangeRow::Dir {
-                key,
-                name,
-                depth,
-                open,
-                paths,
-            });
+            let open = is_open(&key);
+            rows.push(ChangeRow::Dir { key, name, depth, open });
             if open {
-                node.flatten(&full, depth + 1, files, collapsed, prefix, rows);
+                node.flatten(&full, depth + 1, is_open, prefix, rows);
             }
         }
         rows.extend(self.files.iter().map(|&i| ChangeRow::File(i, depth)));
     }
 }
 
-fn change_rows(
-    files: &[FileChange],
-    tree: bool,
-    collapsed: &std::collections::HashSet<String>,
-    prefix: &str,
-) -> Vec<ChangeRow> {
+/// Paths under folder `dir` (renames include their old path), for folder-wide actions.
+fn dir_paths(entries: &[TreeEntry], dir: &str) -> Vec<String> {
+    let under = format!("{dir}/");
+    let mut out = Vec::new();
+    for (path, old) in entries.iter().filter(|(path, _)| path.starts_with(&under)) {
+        if let Some(old) = old {
+            out.push((*old).to_owned());
+        }
+        out.push((*path).to_owned());
+    }
+    out
+}
+
+/// Rows for `entries`: flat, or a folder tree where `is_open(prefix + folder)` decides expansion.
+fn change_rows(entries: &[TreeEntry], tree: bool, is_open: &dyn Fn(&str) -> bool, prefix: &str) -> Vec<ChangeRow> {
     if !tree {
-        return (0..files.len()).map(|i| ChangeRow::File(i, 0)).collect();
+        return (0..entries.len()).map(|i| ChangeRow::File(i, 0)).collect();
     }
     let mut root = DirNode::default();
-    for (i, f) in files.iter().enumerate() {
-        let (dir, _) = widgets::split_path(&f.path);
+    for (i, (path, _)) in entries.iter().enumerate() {
+        let (dir, _) = widgets::split_path(path);
         let mut node = &mut root;
         if !dir.is_empty() {
             for part in dir.split('/') {
@@ -2558,7 +2867,7 @@ fn change_rows(
         node.files.push(i);
     }
     let mut rows = Vec::new();
-    root.flatten("", 0, files, collapsed, prefix, &mut rows);
+    root.flatten("", 0, is_open, prefix, &mut rows);
     rows
 }
 
@@ -2623,7 +2932,8 @@ fn change_group(
         return;
     }
     let prefix = if staged_group { "s:" } else { "u:" };
-    let rows = change_rows(&files, tree, &tab.collapsed_dirs, prefix);
+    let entries: Vec<TreeEntry> = files.iter().map(|f| (f.path.as_str(), f.old_path.as_deref())).collect();
+    let rows = change_rows(&entries, tree, &|key| !tab.collapsed_dirs.contains(key), prefix);
     let selected = tab.file.clone();
     let (stage_icon, stage_label) = if staged_group {
         (Icon::Minus, "Unstage")
@@ -2639,13 +2949,7 @@ fn change_group(
         .show_rows(&mut c, row_h, rows.len(), |ui, range| {
             for row in &rows[range] {
                 match row {
-                    ChangeRow::Dir {
-                        key,
-                        name,
-                        depth,
-                        open,
-                        paths,
-                    } => {
+                    ChangeRow::Dir { key, name, depth, open } => {
                         let (response, acted) = dir_row(
                             ui,
                             t,
@@ -2653,11 +2957,12 @@ fn change_group(
                             name,
                             *depth,
                             *open,
-                            (stage_icon, &format!("{stage_label} folder"), can),
+                            Some((stage_icon, &format!("{stage_label} folder"), can)),
                             row_h,
                         );
+                        let paths = || dir_paths(&entries, &key[prefix.len()..]);
                         if acted {
-                            out.push(Intent::Stage(paths.clone(), staged_group));
+                            out.push(Intent::Stage(paths(), staged_group));
                         } else if response.clicked() {
                             toggled = Some(key.clone());
                         }
@@ -2666,7 +2971,7 @@ fn change_group(
                                 .add_enabled(can, egui::Button::new(format!("{stage_label} folder")))
                                 .clicked()
                             {
-                                out.push(Intent::Stage(paths.clone(), staged_group));
+                                out.push(Intent::Stage(paths(), staged_group));
                                 ui.close();
                             }
                             if ui.button("Copy path").clicked() {
@@ -2755,7 +3060,7 @@ fn dir_row(
     name: &str,
     depth: usize,
     open: bool,
-    action: (Icon, &str, bool),
+    action: Option<(Icon, &str, bool)>,
     height: f32,
 ) -> (egui::Response, bool) {
     let (r, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
@@ -2777,7 +3082,10 @@ fn dir_row(
         t.text3,
     );
     x += 18.0;
-    let (acted, right) = row_action(ui, t, &painter, r, &response, false, action);
+    let (acted, right) = match action {
+        Some(action) => row_action(ui, t, &painter, r, &response, false, action),
+        None => (false, r.right() - 10.0),
+    };
     let g = widgets::elided(&painter, name, theme::sans(11.5), t.text2, (right - x).max(20.0));
     painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text2);
     (response, acted)
@@ -3277,11 +3585,13 @@ mod tests {
         }
     }
 
-    fn describe(rows: &[ChangeRow], files: &[FileChange]) -> Vec<String> {
+    fn describe(rows: &[ChangeRow], entries: &[TreeEntry]) -> Vec<String> {
         rows.iter()
             .map(|row| match row {
-                ChangeRow::Dir { name, depth, paths, .. } => format!("{depth}:{name}/ ({})", paths.len()),
-                ChangeRow::File(i, depth) => format!("{depth}:{}", files[*i].path),
+                ChangeRow::Dir { key, name, depth, .. } => {
+                    format!("{depth}:{name}/ ({})", dir_paths(entries, &key[2..]).len())
+                }
+                ChangeRow::File(i, depth) => format!("{depth}:{}", entries[*i].0),
             })
             .collect()
     }
@@ -3298,7 +3608,8 @@ mod tests {
         .into_iter()
         .map(file)
         .collect();
-        let rows = change_rows(&files, true, &Default::default(), "u:");
+        let files: Vec<TreeEntry> = files.iter().map(|f| (f.path.as_str(), f.old_path.as_deref())).collect();
+        let rows = change_rows(&files, true, &|_| true, "u:");
         assert_eq!(
             describe(&rows, &files),
             [
@@ -3312,7 +3623,7 @@ mod tests {
                 "0:README.md",
             ]
         );
-        let collapsed = std::collections::HashSet::from(["u:src".to_owned()]);
+        let collapsed = |key: &str| key != "u:src";
         let rows = change_rows(&files, true, &collapsed, "u:");
         assert_eq!(
             describe(&rows, &files),
