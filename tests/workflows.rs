@@ -58,6 +58,102 @@ impl Fixture {
 }
 
 #[test]
+fn git_settings_apply_identity_and_scoped_config_after_trust() {
+    use vijigit_lib::settings::ConfigKey;
+
+    let f = Fixture::new();
+    let repo = Some(f.repo.id.as_str());
+    let profile = IdentityProfile {
+        label: "Work".into(),
+        name: "Profile author".into(),
+        email: "profile@example.test".into(),
+        signing_key: "fixture-key".into(),
+    };
+    assert!(f.workspace.apply_identity_profile(&f.repo.id, &profile).is_err());
+    assert!(
+        f.workspace
+            .git_config(repo, ConfigKey::SigningFormat, Some(Some("ssh")))
+            .is_err()
+    );
+
+    f.trust();
+    f.workspace.apply_identity_profile(&f.repo.id, &profile).unwrap();
+    assert_eq!(
+        f.git()
+            .text(&["var", "GIT_AUTHOR_IDENT"], false)
+            .unwrap()
+            .split(" <")
+            .next(),
+        Some("Profile author")
+    );
+    assert_eq!(
+        f.workspace
+            .git_config(repo, ConfigKey::SigningKey, None)
+            .unwrap()
+            .as_deref(),
+        Some("fixture-key")
+    );
+    assert_eq!(
+        f.workspace
+            .git_config(repo, ConfigKey::SigningFormat, Some(Some("ssh")))
+            .unwrap()
+            .as_deref(),
+        Some("ssh")
+    );
+    assert_eq!(
+        f.workspace
+            .git_config(repo, ConfigKey::SigningFormat, Some(None))
+            .unwrap(),
+        None
+    );
+
+    f.write("file", "content");
+    f.commit("Unsigned commit");
+    let result = f
+        .run(Request::CommitDetails {
+            repo: f.repo.id.clone(),
+            oid: f.head(),
+        })
+        .unwrap();
+    assert_eq!(result["signature"], "Unsigned");
+
+    let key = f.dir.path().join("fixture signing key");
+    let output = std::process::Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+        .arg(&key)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let allowed_signers = f.dir.path().join("allowed signers");
+    let public_key = vijigit_lib::ssh::public_key(&key).unwrap();
+    fs::write(&allowed_signers, format!("profile@example.test {public_key}\n")).unwrap();
+    for (config, value) in [
+        (ConfigKey::SigningFormat, "ssh"),
+        (ConfigKey::SigningKey, key.to_str().unwrap()),
+        (ConfigKey::AllowedSigners, allowed_signers.to_str().unwrap()),
+        (ConfigKey::SignCommits, "true"),
+    ] {
+        f.workspace.git_config(repo, config, Some(Some(value))).unwrap();
+    }
+    f.write("file", "signed contents");
+    f.commit("Signed commit");
+    let details = || {
+        f.run(Request::CommitDetails {
+            repo: f.repo.id.clone(),
+            oid: f.head(),
+        })
+        .unwrap()
+    };
+    assert_eq!(details()["signature"], "Valid signature");
+    f.run(Request::Trust {
+        repo: f.repo.id.clone(),
+        trusted: false,
+    })
+    .unwrap();
+    assert_eq!(details()["signature"], "Signed · trust repository to verify");
+}
+
+#[test]
 fn interactive_rebase_validates_and_applies_a_reordered_plan() {
     let f = Fixture::new();
     f.write("root", "root\n");

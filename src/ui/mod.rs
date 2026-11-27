@@ -2,6 +2,7 @@
 //! workspace directly on worker threads and repaints only on input or new data.
 mod backend;
 mod diff;
+mod git_settings;
 mod graph;
 mod highlight;
 mod icons;
@@ -697,6 +698,9 @@ impl App {
                         }
                     }
                     self.refresh(true);
+                    if self.repo_id().as_deref() == Some(&repo) {
+                        self.details();
+                    }
                 }
                 Err(e) => self.fail(e),
                 _ => {}

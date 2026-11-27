@@ -1675,7 +1675,10 @@ fn commit_files_height(tab: &Tab) -> f32 {
 
 fn compact_detail_height(ui: &Ui, width: f32, tab: &Tab, t: &Theme) -> f32 {
     let header = commit_text(ui, tab, width, t).map_or(0.0, |text| {
-        16.0 + text.subject.size().y + text.body.map_or(0.0, |body| body.size().y + 4.0) + 42.0
+        16.0 + text.subject.size().y
+            + text.body.map_or(0.0, |body| body.size().y + 4.0)
+            + 42.0
+            + if tab.details.is_some() { 16.0 } else { 0.0 }
     });
     header + commit_files_height(tab) + INSET * 2.0 + 360.0
 }
@@ -1753,6 +1756,18 @@ fn detail_panel(
         out.push(Intent::Copy(commit.oid.clone(), format!("Copied {short}")));
     }
     y = cy + 10.0 + 12.0;
+    if let Some(details) = &tab.details {
+        let signature = widgets::elided(
+            ui.painter(),
+            &details.signature,
+            theme::sans(11.0),
+            t.text2,
+            rect.width() - inset * 2.0,
+        );
+        ui.painter()
+            .galley(pos2(rect.left() + inset, y - 8.0), signature, t.text2);
+        y += 16.0;
+    }
     // Actions
     let can = tab.can_write() && !busy;
     let control = if compact { 36.0 } else { 28.0 };

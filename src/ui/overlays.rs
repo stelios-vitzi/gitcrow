@@ -15,6 +15,7 @@ pub enum Overlay {
     Palette(Palette),
     Clone(CloneForm),
     Settings(Box<Preferences>),
+    GitSettings(Box<super::git_settings::Form>),
     Branch(BranchForm),
     Workflow(super::workflows::Workflow),
     Identity(IdentityForm),
@@ -109,7 +110,26 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if let Some(prompt) = &mut app.prompt {
         let mut answer = None;
         let secret = !prompt.text.to_ascii_lowercase().starts_with("username");
-        let response = dialog(ctx, &t, "prompt", "Git needs your credentials", 420.0, |ui| {
+        let host_key = prompt.text.strip_prefix("SSH host key: ");
+        let confirmation = host_key.or_else(|| prompt.text.strip_prefix("SSH confirm: "));
+        let title = if host_key.is_some() {
+            "Verify SSH host key"
+        } else if confirmation.is_some() {
+            "Confirm SSH request"
+        } else {
+            "Git needs your credentials"
+        };
+        let response = dialog(ctx, &t, "prompt", title, 420.0, |ui| {
+            if let Some(text) = confirmation {
+                ui.label(text);
+                if host_key.is_some() {
+                    ui.label("Check the fingerprint with the server administrator before trusting this host.");
+                }
+                let accept = if host_key.is_some() { "Trust host" } else { "Allow" };
+                answer = buttons(ui, &t, "Decline", accept, true, false)
+                    .map(|trust| Some(if trust { "yes".into() } else { "no".into() }));
+                return;
+            }
             ui.label(egui::RichText::new(prompt.text.trim()).color(t.text2));
             ui.add_space(10.0);
             let id = Id::unique("prompt-value");
@@ -156,6 +176,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Overlay::Palette(p) => palette(app, ctx, &t, p),
         Overlay::Clone(form) => clone_dialog(app, ctx, &t, form),
         Overlay::Settings(prefs) => settings_dialog(app, ctx, &t, prefs),
+        Overlay::GitSettings(form) => super::git_settings::show(app, ctx, &t, form),
         Overlay::Branch(form) => branch_dialog(app, ctx, &t, form),
         Overlay::Workflow(workflow) => super::workflows::show(app, ctx, &t, workflow),
         Overlay::Identity(form) => identity_dialog(app, ctx, &t, form),
@@ -926,6 +947,7 @@ fn clone_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: CloneForm)
 
 fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Preferences>) {
     let mut result = None;
+    let mut git_settings = false;
     let closed = dialog(ctx, t, "settings", "Preferences", 480.0, |ui| {
         let w = ui.available_width();
         let row = |ui: &mut Ui, text: &str, add: &mut dyn FnMut(&mut Ui)| {
@@ -1012,8 +1034,14 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Pre
                 p.hidden_warnings.clear();
             }
         }
+        ui.add_space(8.0);
+        git_settings = Button::new("Git settings…").show(ui, t).clicked();
         result = buttons(ui, t, "Cancel", "Save", !p.git_path.trim().is_empty(), false);
     });
+    if git_settings {
+        app.overlay = Overlay::GitSettings(Box::new(super::git_settings::Form::new(*p)));
+        return;
+    }
     match result {
         Some(true) => {
             let reload = p.git_path != app.prefs.git_path;
@@ -1204,6 +1232,7 @@ fn identity_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: Identit
 
 fn error_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, error: AppError) {
     let title = match error.code.as_str() {
+        "sshHostKey" => "SSH host key changed",
         "diverged" => "Branches have diverged",
         "locked" => "Repository is busy",
         "trust" => "Trust required",

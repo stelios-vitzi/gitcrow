@@ -20,6 +20,8 @@ pub struct Git {
     pub cancelled: Arc<AtomicBool>,
     pub progress: Progress,
     pub prompt: Option<crate::askpass::Prompt>,
+    pub https_hosts: Vec<String>,
+    pub ssh_keys: std::collections::BTreeMap<String, String>,
 }
 pub fn hidden(cmd: &mut Command) {
     #[cfg(windows)]
@@ -54,6 +56,8 @@ impl Git {
             cancelled: Arc::new(AtomicBool::new(false)),
             progress: Arc::new(|_| {}),
             prompt: None,
+            https_hosts: Vec::new(),
+            ssh_keys: Default::default(),
         }
     }
     pub fn command(&self, trusted: bool) -> Command {
@@ -96,26 +100,42 @@ impl Git {
     }
     pub fn run(&self, args: &[&str], trusted: bool, input: Option<&[u8]>) -> Result<Vec<u8>> {
         let mut command = self.command(trusted);
-        command.args(args);
-        let _bridge = if trusted && args.iter().any(|a| ["fetch", "pull", "push", "clone"].contains(a)) {
-            if let Some(prompt) = &self.prompt {
-                let bridge = crate::askpass::Bridge::start(prompt.clone(), self.cancelled.clone())?;
-                let exe = std::env::current_exe()?;
-                command
-                    .env("GIT_ASKPASS", exe.to_string_lossy().replace('\\', "/"))
-                    .env("SSH_ASKPASS", &exe)
-                    .env("SSH_ASKPASS_REQUIRE", "prefer")
-                    .env("DISPLAY", "vijigit:0")
-                    .env("VIJIGIT_ASKPASS_ENDPOINT", &bridge.endpoint)
-                    .env("VIJIGIT_ASKPASS_TOKEN", &bridge.token);
-                Some(bridge)
-            } else {
-                None
+        let mut invocation = args;
+        while invocation.first() == Some(&"-c") && invocation.len() > 2 {
+            invocation = &invocation[2..];
+        }
+        let network = trusted && matches!(invocation.first(), Some(&("fetch" | "pull" | "push" | "clone")));
+        if network {
+            self.configure_credentials(&mut command)?;
+            if let Some(key) = crate::ssh::transport_key(self, invocation) {
+                let key = crate::credentials::shell_quote(key);
+                command.env("GIT_SSH_COMMAND", format!("ssh -i {key} -o IdentitiesOnly=yes"));
+                command.env("GIT_SSH_VARIANT", "ssh");
             }
+        }
+        command.args(args);
+        let _bridge = if network && let Some(prompt) = &self.prompt {
+            let bridge = crate::askpass::Bridge::start(prompt.clone(), self.cancelled.clone())?;
+            bridge.configure(&mut command)?;
+            Some(bridge)
         } else {
             None
         };
         self.run_command(command, input)
+    }
+    fn configure_credentials(&self, command: &mut Command) -> Result<()> {
+        if self.https_hosts.is_empty() {
+            return Ok(());
+        }
+        let exe = std::env::current_exe()?.to_string_lossy().replace('\\', "/");
+        let helper = format!("!{} --vijigit-credential", crate::credentials::shell_quote(&exe));
+        for host in &self.https_hosts {
+            let host = crate::credentials::https_host(host)?;
+            let config = format!("credential.https://{host}.helper");
+            // Clear other helpers for this host so Git never asks them to persist our token.
+            command.args(["-c", &format!("{config}="), "-c", &format!("{config}={helper}")]);
+        }
+        Ok(())
     }
     pub fn run_command(&self, mut command: Command, input: Option<&[u8]>) -> Result<Vec<u8>> {
         if self.cancelled.load(Ordering::Relaxed) {
@@ -196,7 +216,14 @@ impl Git {
         }
         if !status.success() {
             let message = redact(&String::from_utf8_lossy(&errors));
-            let code = if message.contains("index.lock") {
+            let code = if message.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+                return Err(AppError::new(
+                    "sshHostKey",
+                    format!(
+                        "SSH rejected a changed host key. Verify the new fingerprint with the server administrator before updating known_hosts.\n\n{message}"
+                    ),
+                ));
+            } else if message.contains("index.lock") {
                 "locked"
             } else if message.contains("identity unknown") || message.contains("unable to auto-detect email") {
                 "identity"

@@ -17,7 +17,7 @@ cargo run --release                 # open the app
 cargo run --release -- path/to/repo # open a repository straight away
 ```
 
-Open a repository, clone into a new directory, or initialize an existing folder. New repositories open in inspection mode. **Trust** enables Git commands, hooks and terminals. Existing credential helpers, SSH agents and signing configuration are used, and a temporary credential prompt appears when Git needs one. No Git credentials are stored.
+Open a repository, clone into a new directory, or initialize an existing folder. New repositories open in inspection mode. **Trust** enables Git commands, hooks and terminals. Git uses existing credential helpers and SSH agents. VijiGit can prompt for credentials when Git needs them. HTTPS tokens that you save explicitly go in the OS keychain.
 
 ## Commands
 
@@ -50,6 +50,8 @@ Open **Manage worktrees** from the command palette to create a linked checkout o
 Use **Manage remotes** in the command palette to add or remove a remote or change its fetch URL. **Push** shows the local branch, remote, and destination branch before sending. Replacing remote history requires explicit confirmation and a lease against the fetched tip. The previous remote tip is saved in Recovery history. Branch deletion is limited to merged branches.
 
 **Preferences** sets theme (system/light/dark), density, interface size, diff layout, and the Git, shell and editor **executable paths** (no arguments). The embedded terminal prefers Git Bash on Windows with a PowerShell fallback, and `$SHELL` elsewhere. External terminals use `x-terminal-emulator` on Linux and Terminal.app on macOS.
+
+Open **Preferences → Git settings** to save a per-host HTTPS token, associate an SSH key with a host, generate a passphrase-protected SSH key, or apply a saved commit identity to a trusted repository. Key generation and agent status use OpenSSH. Linux token storage requires a running Secret Service. **Git config** edits global or repository settings, including signing and the SSH allowed-signers file. VijiGit's Pull action uses fast-forward-only integration.
 
 Shortcuts (⌘ on macOS):
 

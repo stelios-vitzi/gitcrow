@@ -30,17 +30,17 @@ Items are listed in the suggested build order. Earlier sections provide storage 
 - [x] Debounce layout writes and flush pending changes on exit.
 - [x] Restrict database file permissions to the owner (`0600` on Unix, owner-only ACL on Windows).
 - [x] Back up a corrupt database, recreate it, and show the backup location at startup.
-- [ ] Secrets never go into SQLite; they belong in the OS keychain (section 2).
+- [x] Secrets never go into SQLite; they belong in the OS keychain (section 2).
 
 ## 2. Settings: SSH, tokens, identity, Git config
 
-- [ ] Per-host HTTPS tokens in the OS keychain (`keyring`: Windows Credential Manager, macOS Keychain, Secret Service), supplied to Git through the askpass bridge or a credential-helper shim.
-- [ ] SSH key per host or profile through `GIT_SSH_COMMAND` (`-i <key> -o IdentitiesOnly=yes`).
-- [ ] SSH key generation with `ssh-keygen`, public key display and copy.
-- [ ] SSH agent status, plus a prompt for unknown or changed `known_hosts` entries.
-- [ ] Identity profiles (name, email, signing key) applied per repository on top of the existing `Identity` request.
-- [ ] Commit signing settings (GPG or SSH, `commit.gpgsign`) and signature status in commit details.
-- [ ] Global and local Git config editor: default branch, pull strategy, autostash, line endings, proxy, external diff/merge tool.
+- [x] Per-host HTTPS tokens in the OS keychain (`keyring`: Windows Credential Manager, macOS Keychain, Secret Service), supplied to Git through a scoped credential helper.
+- [x] SSH key per host through `GIT_SSH_COMMAND` (`-i <key> -o IdentitiesOnly=yes`).
+- [x] SSH key generation with `ssh-keygen`, public key display and copy.
+- [x] SSH agent status, confirmation for unknown `known_hosts` entries, and a review dialog with recovery guidance when OpenSSH rejects a changed key.
+- [x] Identity profiles (name, email, signing key) applied per repository through the existing identity configuration.
+- [x] Commit signing settings (GPG or SSH, `commit.gpgsign`) and signature status in commit details.
+- [x] Global and local Git config editor: default branch, pull strategy, autostash, line endings, proxy, external diff/merge tool.
 
 ## 3. Everyday operations
 

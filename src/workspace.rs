@@ -40,12 +40,15 @@ impl Workspace {
             .ok_or_else(|| AppError::new("session", "This repository is closed. Open it again."))
     }
     pub fn git(&self, path: &Path, cancel: Arc<AtomicBool>, progress: Progress) -> Git {
+        let prefs = self.store.lock().unwrap().preferences();
         Git {
-            executable: self.store.lock().unwrap().preferences().git_path,
+            executable: prefs.git_path,
             cwd: path.to_owned(),
             cancelled: cancel,
             progress,
             prompt: self.prompt.lock().unwrap().clone(),
+            https_hosts: prefs.https_hosts,
+            ssh_keys: prefs.ssh_keys,
         }
     }
     pub fn open(&self, path: &str) -> Result<Repository> {
@@ -89,6 +92,48 @@ impl Workspace {
             }),
         );
         Ok(info)
+    }
+    pub fn git_config(
+        &self,
+        repo: Option<&str>,
+        key: crate::settings::ConfigKey,
+        edit: Option<Option<&str>>,
+    ) -> Result<Option<String>> {
+        let session = repo.map(|id| self.session(id)).transpose()?;
+        let _guard = session.as_ref().map(|s| s.mutation.lock().unwrap());
+        let cwd = if let Some(session) = &session {
+            let info = session.info.lock().unwrap();
+            if edit.is_some() && (!info.trusted || info.bare) {
+                return Err(AppError::new(
+                    "trust",
+                    "Open a trusted working repository to edit its local config.",
+                ));
+            }
+            session.path.clone()
+        } else {
+            std::env::current_dir()?
+        };
+        let scope = if repo.is_some() { "--local" } else { "--global" };
+        let git = self.git(&cwd, Arc::new(AtomicBool::new(false)), Arc::new(|_| {}));
+        if let Some(value) = edit {
+            key.write(&git, scope, value)?;
+        }
+        crate::settings::read(&git, scope, key.name())
+    }
+
+    pub fn apply_identity_profile(&self, repo: &str, profile: &IdentityProfile) -> Result<()> {
+        let session = self.session(repo)?;
+        let _guard = session.mutation.lock().unwrap();
+        let info = session.info.lock().unwrap();
+        if !info.trusted || info.bare {
+            return Err(AppError::new(
+                "trust",
+                "Open a trusted working repository to apply an identity.",
+            ));
+        }
+        drop(info);
+        let git = self.git(&session.path, Arc::new(AtomicBool::new(false)), Arc::new(|_| {}));
+        crate::settings::set_identity(&git, &profile.name, &profile.email, Some(profile))
     }
     pub fn dispatch(&self, request: Request, cancel: Arc<AtomicBool>, progress: Progress) -> Result<Value> {
         match request {
@@ -257,7 +302,9 @@ impl Workspace {
                             .collect::<Vec<_>>();
                         let changes = history_tools::changed_files(&git, &revisions)?;
                         let files = changes.iter().map(|c| c.path.clone()).collect::<Vec<_>>();
-                        Ok(json!({"message":message,"files":files,"changes":changes}))
+                        let signature = crate::settings::signature(&git, &oid, info.trusted)
+                            .unwrap_or("Signature could not be verified");
+                        Ok(json!({"message":message,"files":files,"changes":changes,"signature":signature}))
                     }
                     Request::CommitMessage { oid, .. } => Ok(json!(git.commit_message(&oid)?)),
                     Request::Tree { oid, .. } => {
@@ -591,15 +638,7 @@ impl Workspace {
                     }
                     Request::Reflog { .. } => Ok(json!(operations::entries(&git, false)?)),
                     Request::Identity { name, email, .. } => {
-                        if name.trim().is_empty()
-                            || !email.contains('@')
-                            || name.contains(['\n', '\0'])
-                            || email.contains(['\n', '\0'])
-                        {
-                            return Err(AppError::new("identity", "Enter a name and valid email address."));
-                        }
-                        git.run(&["config", "--local", "user.name", &name], true, None)?;
-                        git.run(&["config", "--local", "user.email", &email], true, None)?;
+                        crate::settings::set_identity(&git, &name, &email, None)?;
                         Ok(Value::Null)
                     }
                     Request::Draft { draft, .. } => Ok(json!(self.store.lock().unwrap().draft(&info.path, draft)?)),

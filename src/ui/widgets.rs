@@ -540,7 +540,12 @@ pub fn field_at(
             .max_rect(inner)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    child.add_sized(inner.size(), edit)
+    let response = child.add_sized(inner.size(), edit);
+    if password && let Some(mut state) = TextEdit::load_state(ui.ctx(), id) {
+        state.clear_undoer();
+        state.store(ui.ctx(), id);
+    }
+    response
 }
 
 /// Multi-line sunken text area.

@@ -279,6 +279,17 @@ pub struct Preferences {
     pub shell: String,
     pub editor: String,
     pub hidden_warnings: Vec<String>,
+    pub https_hosts: Vec<String>,
+    pub ssh_keys: std::collections::BTreeMap<String, String>,
+    pub identities: Vec<IdentityProfile>,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityProfile {
+    pub label: String,
+    pub name: String,
+    pub email: String,
+    pub signing_key: String,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -291,6 +302,9 @@ impl Default for Preferences {
             shell: String::new(),
             editor: String::new(),
             hidden_warnings: Vec::new(),
+            https_hosts: Vec::new(),
+            ssh_keys: Default::default(),
+            identities: Vec::new(),
         }
     }
 }

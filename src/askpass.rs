@@ -12,6 +12,10 @@ use std::{
 };
 
 pub type Prompt = Arc<dyn Fn(String, Arc<AtomicBool>) -> Result<String> + Send + Sync>;
+
+pub fn host_key_prompt(text: &str) -> bool {
+    text.starts_with("The authenticity of host ") && text.contains("Are you sure you want to continue connecting")
+}
 #[derive(Serialize, Deserialize)]
 struct Message {
     token: String,
@@ -23,6 +27,17 @@ pub struct Bridge {
     stopped: Arc<AtomicBool>,
 }
 impl Bridge {
+    pub fn configure(&self, command: &mut std::process::Command) -> Result<()> {
+        let exe = std::env::current_exe()?;
+        command
+            .env("GIT_ASKPASS", exe.to_string_lossy().replace('\\', "/"))
+            .env("SSH_ASKPASS", &exe)
+            .env("SSH_ASKPASS_REQUIRE", "prefer")
+            .env("DISPLAY", "vijigit:0")
+            .env("VIJIGIT_ASKPASS_ENDPOINT", &self.endpoint)
+            .env("VIJIGIT_ASKPASS_TOKEN", &self.token);
+        Ok(())
+    }
     pub fn start(prompt: Prompt, cancelled: Arc<AtomicBool>) -> Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         listener.set_nonblocking(true)?;
@@ -105,10 +120,13 @@ pub fn handle_helper() -> bool {
         }
         let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))?;
         stream.set_read_timeout(Some(Duration::from_secs(300)))?;
-        let message = Message {
-            token,
-            prompt: std::env::args().nth(1).unwrap_or_default(),
-        };
+        let mut prompt = std::env::args().nth(1).unwrap_or_default();
+        if host_key_prompt(&prompt) {
+            prompt.insert_str(0, "SSH host key: ");
+        } else if std::env::var("SSH_ASKPASS_PROMPT").as_deref() == Ok("confirm") {
+            prompt.insert_str(0, "SSH confirm: ");
+        }
+        let message = Message { token, prompt };
         writeln!(stream, "{}", serde_json::to_string(&message).unwrap())?;
         let mut line = String::new();
         BufReader::new(&stream).take_line(&mut line)?;

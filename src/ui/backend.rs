@@ -36,6 +36,7 @@ pub struct Refreshed {
 pub struct Details {
     pub message: String,
     pub changes: Vec<ChangedFile>,
+    pub signature: String,
     #[serde(skip)]
     pub tree: Option<Vec<String>>,
 }
