@@ -153,7 +153,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.add_space(6.0);
             ui.label(
                 egui::RichText::new("Sent once to Git. VijiGit never stores credentials.")
-                    .font(theme::sans(11.0))
+                    .font(theme::sans(10.5))
                     .color(t.text3),
             );
             match buttons(ui, &t, "Cancel", "Continue", !prompt.value.is_empty(), false) {
@@ -209,7 +209,7 @@ pub(super) fn dialog(
         .show(ctx, |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-            ui.label(egui::RichText::new(title).font(theme::semibold(15.0)).color(t.text1));
+            ui.label(egui::RichText::new(title).font(theme::semibold(14.0)).color(t.text1));
             ui.add_space(10.0);
             content(ui);
         });
@@ -218,7 +218,7 @@ pub(super) fn dialog(
 
 pub(super) fn label(ui: &mut Ui, t: &Theme, text: &str) {
     ui.add_space(4.0);
-    ui.label(egui::RichText::new(text).font(theme::medium(11.0)).color(t.text2));
+    ui.label(egui::RichText::new(text).font(theme::medium(10.5)).color(t.text2));
 }
 
 /// Right-aligned Cancel / primary pair. Some(true) = primary, Some(false) = cancel.
@@ -646,7 +646,7 @@ fn palette(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Palette) {
     } else {
         560.0_f32.min(screen.width() - 32.0)
     };
-    let row_h = if compact { 44.0 } else { 32.0 };
+    let row_h = if compact { 40.0 } else { 28.0 };
     let corners = if compact {
         egui::CornerRadius {
             nw: 16,
@@ -702,11 +702,11 @@ fn palette(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Palette) {
                         egui::TextEdit::singleline(&mut p.query)
                             .id(Id::unique("palette-query"))
                             .frame(egui::Frame::NONE)
-                            .font(theme::sans(13.0))
+                            .font(theme::sans(12.5))
                             .text_color(t.text1)
                             .align(Align2::LEFT_CENTER)
                             .margin(egui::Margin::ZERO)
-                            .hint_text(egui::RichText::new(hint).font(theme::sans(13.0)).color(t.text3))
+                            .hint_text(egui::RichText::new(hint).font(theme::sans(12.5)).color(t.text3))
                             .desired_width(input.width()),
                     );
                     if std::mem::take(&mut p.focus) {
@@ -721,7 +721,7 @@ fn palette(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Palette) {
                         let message = widgets::elided(
                             ui.painter(),
                             &format!("No matches for “{}”", p.query.trim()),
-                            theme::sans(12.0),
+                            theme::sans(11.5),
                             t.text3,
                             width - 24.0,
                         );
@@ -755,7 +755,7 @@ fn palette(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Palette) {
                                         pos2(r.left() + 18.0, r.bottom() - 6.0),
                                         Align2::LEFT_BOTTOM,
                                         group,
-                                        theme::medium(10.5),
+                                        theme::medium(10.0),
                                         t.text3,
                                     );
                                 }
@@ -784,7 +784,7 @@ fn palette(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Palette) {
                                         let g = widgets::elided(
                                             ui.painter(),
                                             hint,
-                                            if *mono { theme::mono(11.0) } else { theme::sans(11.0) },
+                                            if *mono { theme::mono(10.5) } else { theme::sans(10.5) },
                                             t.text3,
                                             220.0,
                                         );
@@ -801,7 +801,7 @@ fn palette(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Palette) {
                                 let g = widgets::elided(
                                     ui.painter(),
                                     &item.label,
-                                    theme::sans(12.0),
+                                    theme::sans(11.5),
                                     t.text1,
                                     right - r.left() - 34.0,
                                 );
@@ -917,7 +917,7 @@ fn clone_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: CloneForm)
             egui::RichText::new(
                 "Submodules are not cloned. The new repository opens in inspection mode until you trust it.",
             )
-            .font(theme::sans(11.0))
+            .font(theme::sans(10.5))
             .color(t.text3),
         );
         let ready =
@@ -1112,7 +1112,7 @@ fn branch_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: BranchFor
                     } else {
                         format!("Starts at {from} and switches to it.")
                     })
-                    .font(theme::sans(11.0))
+                    .font(theme::sans(10.5))
                     .color(t.text3),
                 );
                 result = buttons(ui, t, "Cancel", "Create", !f.name.trim().is_empty(), false);

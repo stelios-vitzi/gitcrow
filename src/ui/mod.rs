@@ -60,6 +60,8 @@ struct PaneSizes {
     commit_files_height: Option<f32>,
     changes_files_width: Option<f32>,
     changes_files_height: Option<f32>,
+    changes_unstaged_height: Option<f32>,
+    changes_composer_height: Option<f32>,
     terminal_height: Option<f32>,
 }
 
@@ -115,6 +117,8 @@ pub struct Tab {
     pub terminal: Option<terminal::TermView>,
     pub scroll_to_selected: bool,
     pub open_groups: HashSet<String>,
+    /// Collapsed folders in the changes tree, keyed `u:`/`s:` + path.
+    pub collapsed_dirs: HashSet<String>,
 }
 
 impl Tab {
@@ -171,6 +175,7 @@ impl Tab {
             terminal: None,
             scroll_to_selected: false,
             open_groups: HashSet::from(["remote:origin".to_owned()]),
+            collapsed_dirs: HashSet::new(),
         }
     }
     pub fn can_write(&self) -> bool {
@@ -241,6 +246,7 @@ pub enum Intent {
     ToggleTree,
     SetSource(bool),
     SetLayout(diff::Layout),
+    SetChangesTree(bool),
     Stage(Vec<String>, bool),
     StageHunk(u32),
     DiscardFile(String, DiscardTarget),
@@ -1610,6 +1616,11 @@ impl App {
                         self.load_file(path, staged, false);
                     }
                 }
+            }
+            Intent::SetChangesTree(tree) => {
+                let mut prefs = self.prefs.clone();
+                prefs.changes_tree = tree;
+                self.save_preferences(prefs);
             }
             Intent::SetLayout(layout) => {
                 let mut prefs = self.prefs.clone();

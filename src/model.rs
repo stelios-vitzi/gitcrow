@@ -310,6 +310,8 @@ pub struct Preferences {
     pub density: String,
     pub font_size: u32,
     pub diff_layout: String,
+    /// Local changes shown as a folder tree (default) or a flat list.
+    pub changes_tree: bool,
     pub theme: String,
     pub git_path: String,
     pub shell: String,
@@ -334,6 +336,7 @@ impl Default for Preferences {
             density: "compact".into(),
             font_size: 12,
             diff_layout: "unified".into(),
+            changes_tree: true,
             theme: "system".into(),
             git_path: "git".into(),
             shell: String::new(),

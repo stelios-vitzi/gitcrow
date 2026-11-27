@@ -782,14 +782,14 @@ fn blame(ui: &mut Ui, t: &Theme, path: &str, lines: &[BlameLine]) -> Option<Acti
                         [48.0, 20.0],
                         egui::Label::new(
                             RichText::new((index + 1).to_string())
-                                .font(theme::mono(11.0))
+                                .font(theme::mono(10.5))
                                 .color(t.text3),
                         ),
                     );
                     if ui
                         .button(
                             RichText::new(short(&line.oid))
-                                .font(theme::mono(11.0))
+                                .font(theme::mono(10.5))
                                 .color(t.accent_text),
                         )
                         .on_hover_text(format!("Open commit by {}", line.author))
@@ -802,7 +802,7 @@ fn blame(ui: &mut Ui, t: &Theme, path: &str, lines: &[BlameLine]) -> Option<Acti
                         egui::Label::new(RichText::new(&line.author).color(t.text2)).truncate(),
                     )
                     .on_hover_text(&line.author);
-                    ui.add(egui::Label::new(RichText::new(&line.text).font(theme::mono(11.0))).extend());
+                    ui.add(egui::Label::new(RichText::new(&line.text).font(theme::mono(10.5))).extend());
                 });
             }
         });
@@ -832,7 +832,7 @@ fn worktrees(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut WorktreeForm) -> Opti
                         "Detached HEAD"
                     });
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(checkout).font(theme::medium(12.0)).color(t.text1));
+                        ui.label(RichText::new(checkout).font(theme::medium(11.5)).color(t.text1));
                         ui.label(RichText::new(short(&worktree.oid)).monospace().color(t.text3));
                         for (flag, text) in [
                             (current, "Current"),

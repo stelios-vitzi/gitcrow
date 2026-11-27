@@ -347,9 +347,9 @@ pub fn apply(ctx: &egui::Context, t: &Theme) {
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, t.hairline);
     ctx.set_visuals(visuals);
     ctx.all_styles_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(6.0, 4.0);
+        style.spacing.item_spacing = egui::vec2(6.0, 3.0);
         style.spacing.button_padding = egui::vec2(10.0, 5.0);
-        style.spacing.interact_size.y = 28.0;
+        style.spacing.interact_size.y = 26.0;
         style.spacing.scroll = egui::style::ScrollStyle {
             bar_width: 8.0,
             floating_width: 4.0,
@@ -364,11 +364,11 @@ pub fn apply(ctx: &egui::Context, t: &Theme) {
         };
         style.interaction.selectable_labels = false;
         style.text_styles = [
-            (egui::TextStyle::Small, sans(11.0)),
-            (egui::TextStyle::Body, sans(12.0)),
-            (egui::TextStyle::Button, medium(12.0)),
-            (egui::TextStyle::Heading, semibold(16.0)),
-            (egui::TextStyle::Monospace, mono(11.0)),
+            (egui::TextStyle::Small, sans(10.5)),
+            (egui::TextStyle::Body, sans(11.5)),
+            (egui::TextStyle::Button, medium(11.5)),
+            (egui::TextStyle::Heading, semibold(15.0)),
+            (egui::TextStyle::Monospace, mono(10.5)),
         ]
         .into();
         style.animation_time = 0.14;

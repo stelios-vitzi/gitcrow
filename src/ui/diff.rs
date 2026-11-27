@@ -8,8 +8,8 @@ use super::{
 use crate::model::Diff;
 use eframe::egui::{self, Align2, Color32, Id, Rect, Sense, Ui, pos2, text::LayoutJob, vec2};
 
-const LINE_H: f32 = 18.0;
-const HUNK_H: f32 = 28.0;
+const LINE_H: f32 = 15.0;
+const HUNK_H: f32 = 24.0;
 const MAX_COLS: usize = 2000;
 /// Highlighting is skipped above this size; plain text stays fast for huge files.
 const HIGHLIGHT_LIMIT: usize = 1024 * 1024;
@@ -364,7 +364,7 @@ impl Doc {
     fn job(&self, t: &Theme, line: &Line, scratch: &mut Vec<(usize, usize, Tok)>) -> LayoutJob {
         let text = self.line_text(line);
         let mut job = LayoutJob::default();
-        let font = theme::mono(11.0);
+        let font = theme::mono(10.5);
         let mut block = line.block;
         highlight::scan(self.lang, text, &mut block, scratch);
         let mark_bg = match line.kind {
@@ -448,7 +448,7 @@ impl Doc {
         let split = layout == Layout::Split && !self.source;
         let cw = ui
             .painter()
-            .layout_no_wrap("0".into(), theme::mono(11.0), Color32::WHITE)
+            .layout_no_wrap("0".into(), theme::mono(10.5), Color32::WHITE)
             .size()
             .x;
         let digits = self.max_number.max(1).to_string().len() as f32;
@@ -512,14 +512,14 @@ impl Doc {
                         let header = format!("@@ −{} +{} @@ ", line.old, line.new);
                         let ctx = self.line_text(&line);
                         let tx = origin.x + gutter;
-                        let g = painter.layout_no_wrap(header, theme::mono(11.0), t.text3);
+                        let g = painter.layout_no_wrap(header, theme::mono(10.5), t.text3);
                         let hw = g.size().x;
                         painter.galley(pos2(tx, y + (h - g.size().y) / 2.0), g, t.text3);
                         painter.text(
                             pos2(tx + hw, y + h / 2.0),
                             Align2::LEFT_CENTER,
                             ctx,
-                            theme::mono(11.0),
+                            theme::mono(10.5),
                             t.text3,
                         );
                         if let Some(actions) = &actions {
@@ -579,7 +579,7 @@ impl Doc {
                                 pos2(x + num_w - 6.0, y + h / 2.0),
                                 Align2::RIGHT_CENTER,
                                 number(n),
-                                theme::mono(11.0),
+                                theme::mono(10.5),
                                 num_color,
                             );
                         };
@@ -604,7 +604,7 @@ impl Doc {
                                 pos2(x + 8.0, y + h / 2.0),
                                 Align2::CENTER_CENTER,
                                 sign,
-                                theme::mono(11.0),
+                                theme::mono(10.5),
                                 color,
                             );
                             x += 16.0;
@@ -614,7 +614,7 @@ impl Doc {
                                 pos2(x, y + h / 2.0),
                                 Align2::LEFT_CENTER,
                                 self.line_text(&line),
-                                theme::mono(11.0),
+                                theme::mono(10.5),
                                 t.text3,
                             );
                             continue;
@@ -662,7 +662,7 @@ impl Doc {
 pub fn centered_note(ui: &mut Ui, t: &Theme, text: &str) {
     let rect = ui.available_rect_before_wrap();
     ui.painter()
-        .text(rect.center(), Align2::CENTER_CENTER, text, theme::sans(12.0), t.text3);
+        .text(rect.center(), Align2::CENTER_CENTER, text, theme::sans(11.5), t.text3);
     ui.allocate_rect(rect, Sense::hover());
 }
 

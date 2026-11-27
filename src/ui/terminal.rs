@@ -106,10 +106,10 @@ impl TermView {
                 )
             });
         }
-        let font = theme::mono(12.0);
+        let font = theme::mono(11.0);
         let (cw, lh) = {
             let g = ui.painter().layout_no_wrap("M".into(), font.clone(), Color32::WHITE);
-            (g.size().x, g.size().y.max(15.0))
+            (g.size().x, g.size().y.max(13.0))
         };
         let pad = 8.0;
         let cols = (((rect.width() - pad * 2.0) / cw).floor() as u16).max(10);
@@ -189,7 +189,7 @@ impl TermView {
                     fg = theme::with_alpha(fg, 0.6);
                 }
                 let mut format =
-                    egui::TextFormat::simple(if cell.bold() { theme::medium(12.0) } else { font.clone() }, fg);
+                    egui::TextFormat::simple(if cell.bold() { theme::medium(11.0) } else { font.clone() }, fg);
                 format.background = bg;
                 format.italics = cell.italic();
                 if cell.underline() {

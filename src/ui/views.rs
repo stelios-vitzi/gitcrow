@@ -92,7 +92,7 @@ pub fn frame(app: &mut App, root: &mut Ui) {
                                         + GAP
                                         + compact_detail_height(ui, width, tab, &t)
                                 }
-                                View::Changes => (viewport_h * 0.75).max(320.0) + GAP + 372.0,
+                                View::Changes => (viewport_h * 0.75).max(320.0) + GAP + 372.0 + GAP + COMPOSER_DEFAULT,
                             };
                             let terminal_h = if app.terminal_open {
                                 app.panes
@@ -316,7 +316,7 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         widgets::elided(
             ui.painter(),
             &tab.info.name,
-            theme::medium(12.0),
+            theme::medium(11.5),
             t.text1,
             name_width(tabs_right_limit - x - open_width),
         )
@@ -337,7 +337,7 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         };
         let available = tabs_right_limit - x - open_width - reserve;
         let max_label = if active { name_width(available) } else { 160.0 };
-        let g = widgets::elided(ui.painter(), label, theme::medium(12.0), t.text1, max_label);
+        let g = widgets::elided(ui.painter(), label, theme::medium(11.5), t.text1, max_label);
         let w = g.size().x + 10.0 + 6.0 + 20.0;
         if w + 4.0 > available && !active {
             continue;
@@ -355,7 +355,7 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
             t.focus_outline(ui.painter(), r, 6);
         }
         let color = if active || response.hovered() { t.text1 } else { t.text2 };
-        let g = widgets::elided(ui.painter(), label, theme::medium(12.0), color, max_label);
+        let g = widgets::elided(ui.painter(), label, theme::medium(11.5), color, max_label);
         ui.painter()
             .galley(pos2(r.left() + 10.0, cy - g.size().y / 2.0), g, color);
         let cr = Rect::from_center_size(pos2(r.right() - 6.0 - 8.0, cy), Vec2::splat(16.0));
@@ -432,7 +432,7 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         let g = widgets::elided(
             ui.painter(),
             "Search commits, branches, actions",
-            theme::sans(12.0),
+            theme::sans(11.5),
             t.text3,
             r.width() - 42.0 - kw,
         );
@@ -654,7 +654,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                 if view == View::Changes && tab.info.bare {
                     continue;
                 }
-                let (r, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
+                let (r, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
                 let current = tab.view == view;
                 widgets::row_bg(ui, t, r, &response, current, t.press);
                 let fg = if current || response.hovered() {
@@ -672,7 +672,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                     pos2(r.left() + 34.0, r.center().y),
                     Align2::LEFT_CENTER,
                     label,
-                    theme::medium(12.0),
+                    theme::medium(11.5),
                     fg,
                 );
                 if let Some(count) = count {
@@ -680,7 +680,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                         pos2(r.right() - 10.0, r.center().y),
                         Align2::RIGHT_CENTER,
                         count.to_string(),
-                        theme::sans(12.0),
+                        theme::sans(11.5),
                         t.text3,
                     );
                 }
@@ -885,7 +885,7 @@ fn toggle(set: &mut std::collections::HashSet<String>, key: String) {
 fn notice_height(ui: &Ui, notice: &Notice, width: f32) -> f32 {
     let g = ui.painter().layout(
         notice.text.clone(),
-        theme::sans(11.0),
+        theme::sans(10.5),
         Color32::WHITE,
         width - 20.0 - 20.0,
     );
@@ -902,7 +902,7 @@ fn paint_notice(ui: &mut Ui, t: &Theme, r: Rect, notice: &Notice, out: &mut Vec<
     );
     let g = ui
         .painter()
-        .layout(notice.text.clone(), theme::sans(11.0), t.text2, r.width() - 40.0);
+        .layout(notice.text.clone(), theme::sans(10.5), t.text2, r.width() - 40.0);
     let text_h = g.size().y;
     ui.painter().galley(pos2(r.left() + 30.0, r.top() + 10.0), g, t.text2);
     let close = Rect::from_min_size(pos2(r.right() - 22.0, r.top() + 6.0), Vec2::splat(16.0));
@@ -944,19 +944,19 @@ fn sync_label(ahead: u32, behind: u32) -> String {
 
 /// Group title (10.5px, tertiary) with an optional hover-revealed + button.
 fn group_header(ui: &mut Ui, t: &Theme, label: &str, width: f32, add: bool) -> bool {
-    let (r, response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+    let (r, response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
     ui.painter().text(
         pos2(r.left() + 10.0, r.center().y),
         Align2::LEFT_CENTER,
         label,
-        theme::medium(10.5),
+        theme::medium(10.0),
         t.text3,
     );
     if !add {
         return false;
     }
     let br = Rect::from_center_size(pos2(r.right() - 12.0, r.center().y), Vec2::splat(20.0));
-    let group_hovered = ui.rect_contains_pointer(Rect::from_min_size(r.min, vec2(width, 22.0 + 200.0)));
+    let group_hovered = ui.rect_contains_pointer(Rect::from_min_size(r.min, vec2(width, 20.0 + 200.0)));
     let btn = ui.interact(br, Id::unique(("group-add", label)), Sense::click());
     if response.hovered() || group_hovered || btn.hovered() {
         if btn.hovered() {
@@ -969,12 +969,12 @@ fn group_header(ui: &mut Ui, t: &Theme, label: &str, width: f32, add: bool) -> b
 }
 
 fn empty_row(ui: &mut Ui, t: &Theme, text: &str, width: f32) {
-    let (r, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
     ui.painter().text(
         pos2(r.left() + 10.0, r.center().y),
         Align2::LEFT_CENTER,
         text,
-        theme::sans(11.0),
+        theme::sans(10.5),
         t.text3,
     );
 }
@@ -990,7 +990,7 @@ fn ref_row(
     indent: f32,
     expandable: Option<bool>,
 ) -> egui::Response {
-    let (r, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
+    let (r, response) = ui.allocate_exact_size(vec2(width, 21.0), Sense::click());
     widgets::row_bg(ui, t, r, &response, false, Color32::TRANSPARENT);
     let mut x = r.left() + 10.0 + indent;
     let cy = r.center().y;
@@ -1009,7 +1009,7 @@ fn ref_row(
     let sync_w = if sync.is_empty() {
         0.0
     } else {
-        let g = ui.painter().layout_no_wrap(sync.to_owned(), theme::sans(10.5), t.text3);
+        let g = ui.painter().layout_no_wrap(sync.to_owned(), theme::sans(10.0), t.text3);
         let w = g.size().x;
         ui.painter()
             .galley(pos2(r.right() - 10.0 - w, cy - g.size().y / 2.0), g, t.text3);
@@ -1017,9 +1017,9 @@ fn ref_row(
     };
     let max = r.right() - 10.0 - sync_w - x;
     let (font, color) = if current {
-        (theme::semibold(12.0), t.text1)
+        (theme::semibold(11.5), t.text1)
     } else {
-        (theme::sans(12.0), if response.hovered() { t.text1 } else { t.text2 })
+        (theme::sans(11.5), if response.hovered() { t.text1 } else { t.text2 })
     };
     // "feature/" style prefixes are de-emphasised.
     let mut job = egui::text::LayoutJob::default();
@@ -1265,11 +1265,11 @@ fn history_panel(
         pos2(rect.right() - INSET, rect.bottom() - INSET),
     );
     let row_h = if compact {
-        34.0
+        32.0
     } else if prefs.density == "comfortable" {
-        30.0
-    } else {
         26.0
+    } else {
+        22.0
     };
     let mut scroll_style = ui.spacing().scroll;
     scroll_style.floating = false;
@@ -1295,7 +1295,7 @@ fn history_panel(
                 Align2::LEFT_CENTER
             },
             label,
-            theme::medium(10.5),
+            theme::medium(10.0),
             t.text3,
         );
     }
@@ -1384,18 +1384,18 @@ fn history_panel(
             let g = widgets::elided(
                 &msg_painter,
                 &commit.subject,
-                theme::sans(12.0),
+                theme::sans(11.5),
                 if merge { t.text3 } else { t.text1 },
                 msg_end - x,
             );
             msg_painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text1);
-            let g = widgets::elided(painter, &commit.author, theme::sans(11.0), t.text2, cols.author_w);
+            let g = widgets::elided(painter, &commit.author, theme::sans(10.5), t.text2, cols.author_w);
             painter.galley(pos2(r.left() + cols.author, cy - g.size().y / 2.0), g, t.text2);
             painter.text(
                 pos2(r.left() + cols.hash_right, cy),
                 Align2::RIGHT_CENTER,
                 &commit.oid[..7.min(commit.oid.len())],
-                theme::mono(10.5),
+                theme::mono(10.0),
                 if selected || response.hovered() {
                     t.text2
                 } else {
@@ -1403,7 +1403,7 @@ fn history_panel(
                 },
             );
             let date = time::relative(tab.times[i], &now);
-            let g = widgets::elided(painter, &date, theme::sans(11.0), t.text3, cols.date_w);
+            let g = widgets::elided(painter, &date, theme::sans(10.5), t.text3, cols.date_w);
             painter.galley(pos2(r.left() + cols.date, cy - g.size().y / 2.0), g, t.text3);
             if response.clicked() {
                 out.push(Intent::Select(i));
@@ -1676,7 +1676,7 @@ fn commit_text(ui: &Ui, tab: &Tab, width: f32, t: &Theme) -> Option<CommitText> 
                 subject.wrap.max_width
             }
             .min(560.0);
-            let mut job = egui::text::LayoutJob::simple(body.into(), theme::sans(12.0), t.text2, max_width);
+            let mut job = egui::text::LayoutJob::simple(body.into(), theme::sans(11.5), t.text2, max_width);
             job.wrap.max_rows = 4;
             ui.painter().layout_job(job)
         });
@@ -1745,8 +1745,8 @@ fn detail_panel(
     let mut x = rect.left() + inset;
     let cy = y + 10.0;
     for (text, font, color) in [
-        (commit.author.clone(), theme::medium(11.0), t.text1),
-        (time::detailed(tab.times[index], &now), theme::sans(11.0), t.text2),
+        (commit.author.clone(), theme::medium(10.5), t.text1),
+        (time::detailed(tab.times[index], &now), theme::sans(10.5), t.text2),
     ] {
         let g = widgets::elided(ui.painter(), &text, font, color, (rect.width() - 100.0) / 2.0);
         let w = g.size().x;
@@ -1756,7 +1756,7 @@ fn detail_panel(
     let short = &commit.oid[..7.min(commit.oid.len())];
     let hg = ui
         .painter()
-        .layout_no_wrap(short.to_owned(), theme::mono(11.0), t.text2);
+        .layout_no_wrap(short.to_owned(), theme::mono(10.5), t.text2);
     let hr = Rect::from_min_size(pos2(x - 6.0, cy - 10.0), vec2(hg.size().x + 12.0 + 16.0, 20.0));
     let hresp = ui.interact(hr, Id::unique("copy-hash"), Sense::click());
     if hresp.hovered() {
@@ -1781,7 +1781,7 @@ fn detail_panel(
         let signature = widgets::elided(
             ui.painter(),
             &details.signature,
-            theme::sans(11.0),
+            theme::sans(10.5),
             t.text2,
             rect.width() - inset * 2.0,
         );
@@ -1955,6 +1955,7 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, out: &mut Vec
                     change.map(|c| (c.additions, c.deletions)),
                     selected == Some(path),
                     None,
+                    None,
                 );
                 if response.0.clicked() {
                     out.push(Intent::LoadFile(path.to_owned(), false));
@@ -1987,7 +1988,7 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, out: &mut Vec
 
 /// File row: status letter · base name · faint directory · stats or action button.
 fn file_row_height(ui: &Ui) -> f32 {
-    if compact(ui) { 40.0 } else { 28.0 }
+    if compact(ui) { 36.0 } else { 23.0 }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2000,52 +2001,29 @@ fn file_row(
     stats: Option<(Option<u32>, Option<u32>)>,
     selected: bool,
     action: Option<(Icon, &str, bool)>,
+    indent: Option<f32>,
 ) -> (egui::Response, bool) {
-    let compact = compact(ui);
     let (r, response) = ui.allocate_exact_size(vec2(width, file_row_height(ui)), Sense::click());
     widgets::row_bg(ui, t, r, &response, selected, t.press);
     let painter = ui.painter().clone();
     let cy = r.center().y;
-    let mut x = r.left() + 12.0;
+    let mut x = r.left() + 12.0 + indent.unwrap_or(0.0);
     if let Some(status) = status {
         painter.text(
             pos2(x + 6.0, cy),
             Align2::CENTER_CENTER,
             status,
-            theme::mono_medium(10.5),
+            theme::mono_medium(10.0),
             widgets::status_color(t, status),
         );
     }
     x += 12.0 + 10.0;
     let mut right = r.right() - 10.0;
     let mut acted = false;
-    if let Some((icon, tip, enabled)) = action {
-        let size = if compact { 36.0 } else { 20.0 };
-        let br = Rect::from_center_size(pos2(r.right() - 6.0 - size / 2.0, cy), Vec2::splat(size));
-        let show = compact || response.hovered() || selected || ui.rect_contains_pointer(br);
-        let b = ui.interact(
-            br,
-            response.id.with("act"),
-            if enabled { Sense::click() } else { Sense::hover() },
-        );
-        if show {
-            if b.hovered() && enabled {
-                painter.rect_filled(br, 4, t.press);
-            }
-            icons::paint(
-                &painter,
-                Rect::from_center_size(br.center(), Vec2::splat(14.0)),
-                icon,
-                with_alpha(
-                    if b.hovered() { t.text1 } else { t.text2 },
-                    if enabled { 1.0 } else { 0.4 },
-                ),
-            );
-        }
-        acted = b.on_hover_text(tip).clicked();
-        right = br.left() - 4.0;
+    if let Some(action) = action {
+        (acted, right) = row_action(ui, t, &painter, r, &response, selected, action);
     } else if let Some((add, del)) = stats {
-        let font = theme::mono(10.5);
+        let font = theme::mono(10.0);
         for (text, color) in [
             (del.filter(|d| *d > 0).map(|d| format!("−{d}")), t.del),
             (add.filter(|a| *a > 0).map(|a| format!("+{a}")), t.add),
@@ -2059,14 +2037,14 @@ fn file_row(
         }
     }
     let (dir, base) = widgets::split_path(path);
-    let g = widgets::elided(&painter, base, theme::sans(12.0), t.text1, (right - x).max(20.0));
+    let g = widgets::elided(&painter, base, theme::sans(11.5), t.text1, (right - x).max(20.0));
     let bw = g.size().x;
     painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text1);
     let dir_w = right - x - bw - 8.0;
-    if !dir.is_empty() && dir_w > 24.0 {
+    if indent.is_none() && !dir.is_empty() && dir_w > 24.0 {
         // Show the end of long directories: the closest folders say the most.
         let mut shown = dir.to_owned();
-        let full = painter.layout_no_wrap(shown.clone(), theme::sans(11.0), t.text3);
+        let full = painter.layout_no_wrap(shown.clone(), theme::sans(10.5), t.text3);
         if full.size().x > dir_w {
             let chars: Vec<char> = dir.chars().collect();
             let mut keep = chars.len();
@@ -2074,7 +2052,7 @@ fn file_row(
                 keep -= 1;
                 shown = format!("…{}", chars[chars.len() - keep..].iter().collect::<String>());
                 if painter
-                    .layout_no_wrap(shown.clone(), theme::sans(11.0), t.text3)
+                    .layout_no_wrap(shown.clone(), theme::sans(10.5), t.text3)
                     .size()
                     .x
                     <= dir_w
@@ -2087,7 +2065,7 @@ fn file_row(
             pos2(x + bw + 8.0, cy + 0.5),
             Align2::LEFT_CENTER,
             shown,
-            theme::sans(11.0),
+            theme::sans(10.5),
             t.text3,
         );
     }
@@ -2206,7 +2184,7 @@ fn diff_well(
             ((doc.additions > 0).then(|| format!("+{}", doc.additions)), t.add),
         ] {
             if let Some(text) = text {
-                hui.label(egui::RichText::new(text).font(theme::mono(10.5)).color(color));
+                hui.label(egui::RichText::new(text).font(theme::mono(10.0)).color(color));
             }
         }
     }
@@ -2218,10 +2196,10 @@ fn diff_well(
         job.append(
             &format!("{dir}/"),
             0.0,
-            egui::TextFormat::simple(theme::sans(11.0), t.text3),
+            egui::TextFormat::simple(theme::sans(10.5), t.text3),
         );
     }
-    job.append(base, 0.0, egui::TextFormat::simple(theme::sans(11.0), t.text1));
+    job.append(base, 0.0, egui::TextFormat::simple(theme::sans(10.5), t.text1));
     job.wrap = egui::text::TextWrapping {
         max_width: path_w.max(20.0),
         max_rows: 1,
@@ -2267,6 +2245,12 @@ fn diff_well(
 
 // ── Local changes ────────────────────────────────────────────────────
 
+/// Fixed parts of the commit composer: top pad, summary, gaps, button, bottom pad.
+const COMPOSER_CHROME: f32 = 10.0 + 32.0 + 6.0 + 8.0 + 32.0 + 10.0;
+pub(super) const COMPOSER_DEFAULT: f32 = COMPOSER_CHROME + 72.0;
+const COMPOSER_MIN: f32 = COMPOSER_CHROME + 40.0;
+const TREE_INDENT: f32 = 14.0;
+
 #[allow(clippy::too_many_arguments)]
 fn changes_view(
     ui: &mut Ui,
@@ -2281,6 +2265,17 @@ fn changes_view(
     out: &mut Vec<Intent>,
 ) {
     let compact = compact(ui);
+    let can = tab.can_write() && !busy;
+    // Stacked layout: the composer keeps a fixed height under the diff.
+    let (rect, stacked_composer) = if compact {
+        let composer = Rect::from_min_max(pos2(rect.left(), rect.bottom() - COMPOSER_DEFAULT), rect.max);
+        (
+            Rect::from_min_max(rect.min, pos2(rect.right(), composer.top() - GAP)),
+            Some(composer),
+        )
+    } else {
+        (rect, None)
+    };
     let (splitter, saved) = if compact {
         (
             Splitter {
@@ -2305,145 +2300,485 @@ fn changes_view(
         )
     };
     let (left, right) = splitter.show(ui, t, rect, saved);
-    t.surface(ui.painter(), left, 12, 1, t.surface1);
-    t.surface(ui.painter(), right, 12, 1, t.surface1);
-    let can = tab.can_write() && !busy;
-    // Composer at the bottom of the left panel.
-    let composer_h = 10.0 + 32.0 + 6.0 + 72.0 + 8.0 + 32.0 + INSET;
-    let lists = Rect::from_min_max(
-        pos2(left.left() + INSET, left.top() + INSET),
-        pos2(left.right() - INSET, left.bottom() - composer_h),
+    let (diff_rect, composer_rect) = match stacked_composer {
+        Some(composer) => (right, composer),
+        None => Splitter {
+            side: SplitSide::Bottom,
+            label: "Commit message height",
+            default: COMPOSER_DEFAULT,
+            min: COMPOSER_MIN,
+            max: right.height() - GAP - 160.0,
+        }
+        .show(ui, t, right, &mut panes.changes_composer_height),
+    };
+    for r in [left, diff_rect, composer_rect] {
+        t.surface(ui.painter(), r, 12, 1, t.surface1);
+    }
+    change_lists(
+        ui,
+        left,
+        t,
+        tab,
+        prefs.changes_tree,
+        can,
+        &mut panes.changes_unstaged_height,
+        out,
     );
-    let mut c = child(ui, lists);
-    let width = lists.width();
+    commit_composer(ui, composer_rect, t, tab, can, can_commit, compact, out);
+    // Diff panel
+    let well = diff_rect.shrink(INSET);
+    let layout = if prefs.diff_layout == "split" {
+        DiffLayout::Split
+    } else {
+        DiffLayout::Unified
+    };
+    let staged = tab.file.as_ref().is_some_and(|f| f.1);
+    let conflict = tab
+        .file
+        .as_ref()
+        .and_then(|(p, _)| tab.status.files.iter().find(|f| &f.path == p))
+        .is_some_and(|f| f.conflict);
+    if tab.status.files.is_empty() && tab.file.is_none() {
+        let mut c = child(ui, well);
+        diff::centered_note(&mut c, t, "Your working tree is clean. Changes will appear here.");
+        return;
+    }
+    diff_well(
+        ui,
+        well,
+        t,
+        tab,
+        layout,
+        Some(if staged {
+            ("Unstage file", "Unstage hunk", can && !conflict)
+        } else {
+            ("Stage file", "Stage hunk", can && !conflict)
+        }),
+        out,
+    );
+}
+
+/// Toolbar with the tree/list switch, then Unstaged and Staged split by a draggable separator.
+#[allow(clippy::too_many_arguments)]
+fn change_lists(
+    ui: &mut Ui,
+    left: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    tree: bool,
+    can: bool,
+    saved: &mut Option<f32>,
+    out: &mut Vec<Intent>,
+) {
+    let inner = left.shrink(INSET);
+    let bar = Rect::from_min_size(inner.min, vec2(inner.width(), 30.0));
+    ui.painter().text(
+        pos2(bar.left() + 10.0, bar.center().y),
+        Align2::LEFT_CENTER,
+        "Changes",
+        theme::semibold(12.5),
+        t.text1,
+    );
+    let mut bui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(bar.shrink2(vec2(4.0, 0.0)))
+            .layout(egui::Layout::right_to_left(Align::Center)),
+    );
+    if let Some(choice) = widgets::segmented(
+        &mut bui,
+        t,
+        Id::unique("changes-layout"),
+        &["Tree", "List"],
+        usize::from(!tree),
+    ) {
+        out.push(Intent::SetChangesTree(choice == 0));
+    }
+    let body = Rect::from_min_max(pos2(inner.left(), bar.bottom() + 2.0), inner.max);
+    let (top, bottom) = Splitter {
+        side: SplitSide::Top,
+        label: "Unstaged list height",
+        default: (body.height() - GAP) / 2.0,
+        min: 64.0,
+        max: body.height() - GAP - 64.0,
+    }
+    .show(ui, t, body, saved);
+    // Hairline separator either side of the splitter grip.
+    let y = (top.bottom() + bottom.top()) / 2.0;
+    let cx = body.center().x;
+    for (a, b) in [(body.left() + 8.0, cx - 16.0), (cx + 16.0, body.right() - 8.0)] {
+        if b > a {
+            ui.painter().hline(a..=b, y, Stroke::new(1.0, t.hairline));
+        }
+    }
+    change_group(ui, top, t, tab, false, tree, can, out);
+    change_group(ui, bottom, t, tab, true, tree, can, out);
+}
+
+enum ChangeRow {
+    Dir {
+        key: String,
+        name: String,
+        depth: usize,
+        open: bool,
+        paths: Vec<String>,
+    },
+    File(usize, usize),
+}
+
+#[derive(Default)]
+struct DirNode {
+    dirs: std::collections::BTreeMap<String, DirNode>,
+    files: Vec<usize>,
+}
+
+impl DirNode {
+    fn paths(&self, files: &[FileChange], out: &mut Vec<String>) {
+        for &i in &self.files {
+            if let Some(old) = &files[i].old_path {
+                out.push(old.clone());
+            }
+            out.push(files[i].path.clone());
+        }
+        for child in self.dirs.values() {
+            child.paths(files, out);
+        }
+    }
+
+    /// Folders first, then files; single-child folder chains collapse into one row.
+    fn flatten(
+        &self,
+        parent: &str,
+        depth: usize,
+        files: &[FileChange],
+        collapsed: &std::collections::HashSet<String>,
+        prefix: &str,
+        rows: &mut Vec<ChangeRow>,
+    ) {
+        for (name, mut node) in &self.dirs {
+            let mut name = name.clone();
+            let mut full = if parent.is_empty() {
+                name.clone()
+            } else {
+                format!("{parent}/{name}")
+            };
+            while node.files.is_empty() && node.dirs.len() == 1 {
+                let (next, child) = node.dirs.iter().next().expect("one child");
+                name = format!("{name}/{next}");
+                full = format!("{full}/{next}");
+                node = child;
+            }
+            let key = format!("{prefix}{full}");
+            let open = !collapsed.contains(&key);
+            let mut paths = Vec::new();
+            node.paths(files, &mut paths);
+            rows.push(ChangeRow::Dir {
+                key,
+                name,
+                depth,
+                open,
+                paths,
+            });
+            if open {
+                node.flatten(&full, depth + 1, files, collapsed, prefix, rows);
+            }
+        }
+        rows.extend(self.files.iter().map(|&i| ChangeRow::File(i, depth)));
+    }
+}
+
+fn change_rows(
+    files: &[FileChange],
+    tree: bool,
+    collapsed: &std::collections::HashSet<String>,
+    prefix: &str,
+) -> Vec<ChangeRow> {
+    if !tree {
+        return (0..files.len()).map(|i| ChangeRow::File(i, 0)).collect();
+    }
+    let mut root = DirNode::default();
+    for (i, f) in files.iter().enumerate() {
+        let (dir, _) = widgets::split_path(&f.path);
+        let mut node = &mut root;
+        if !dir.is_empty() {
+            for part in dir.split('/') {
+                node = node.dirs.entry(part.to_owned()).or_default();
+            }
+        }
+        node.files.push(i);
+    }
+    let mut rows = Vec::new();
+    root.flatten("", 0, files, collapsed, prefix, &mut rows);
+    rows
+}
+
+#[allow(clippy::too_many_arguments)]
+fn change_group(
+    ui: &mut Ui,
+    rect: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    staged_group: bool,
+    tree: bool,
+    can: bool,
+    out: &mut Vec<Intent>,
+) {
+    let files: Vec<FileChange> = if staged_group {
+        tab.staged_files().cloned().collect()
+    } else {
+        tab.unstaged_files().cloned().collect()
+    };
+    let width = rect.width();
+    let hr = Rect::from_min_size(rect.min, vec2(width, 26.0));
+    let title = if staged_group { "Staged" } else { "Unstaged" };
+    let g = ui
+        .painter()
+        .layout_no_wrap(title.into(), theme::semibold(11.5), t.text1);
+    let tw = g.size().x;
+    ui.painter()
+        .galley(pos2(hr.left() + 10.0, hr.center().y - g.size().y / 2.0), g, t.text1);
+    ui.painter().text(
+        pos2(hr.left() + 10.0 + tw + 8.0, hr.center().y),
+        Align2::LEFT_CENTER,
+        files.len().to_string(),
+        theme::sans(11.5),
+        t.text3,
+    );
+    let label = if staged_group { "Unstage all" } else { "Stage all" };
+    let btn = Button::new(label).small().enabled(can && !files.is_empty());
+    let size = btn.measure(ui);
+    let br = Rect::from_min_size(pos2(hr.right() - size.x, hr.center().y - size.y / 2.0), size);
+    if btn
+        .show_at(ui, t, br, Id::unique(("stage-all", staged_group)))
+        .clicked()
+    {
+        out.push(Intent::Stage(
+            files.iter().map(|f| f.path.clone()).collect(),
+            staged_group,
+        ));
+    }
+    let list = Rect::from_min_max(pos2(rect.left(), hr.bottom() + 2.0), rect.max);
+    let mut c = child(ui, list);
+    if files.is_empty() {
+        empty_row(
+            &mut c,
+            t,
+            if staged_group {
+                "Stage changes to prepare a commit"
+            } else {
+                "Working tree is clean"
+            },
+            width,
+        );
+        return;
+    }
+    let prefix = if staged_group { "s:" } else { "u:" };
+    let rows = change_rows(&files, tree, &tab.collapsed_dirs, prefix);
     let selected = tab.file.clone();
+    let (stage_icon, stage_label) = if staged_group {
+        (Icon::Minus, "Unstage")
+    } else {
+        (Icon::Plus, "Stage")
+    };
+    let mut toggled = None;
+    c.spacing_mut().item_spacing.y = 1.0;
+    let row_h = file_row_height(&c);
     egui::ScrollArea::vertical()
-        .id_salt(("stage", &tab.info.id))
+        .id_salt(("stage", &tab.info.id, staged_group))
         .auto_shrink([false, false])
-        .show(&mut c, |ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.add_space(INSET);
-            for staged_group in [false, true] {
-                let files: Vec<_> = if staged_group {
-                    tab.staged_files().cloned().collect()
-                } else {
-                    tab.unstaged_files().cloned().collect()
-                };
-                let (hr, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
-                let title = if staged_group { "Staged" } else { "Unstaged" };
-                let g = ui
-                    .painter()
-                    .layout_no_wrap(title.into(), theme::semibold(13.0), t.text1);
-                let tw = g.size().x;
-                ui.painter()
-                    .galley(pos2(hr.left() + 10.0, hr.center().y - g.size().y / 2.0), g, t.text1);
-                ui.painter().text(
-                    pos2(hr.left() + 10.0 + tw + 8.0, hr.center().y),
-                    Align2::LEFT_CENTER,
-                    files.len().to_string(),
-                    theme::sans(13.0),
-                    t.text3,
-                );
-                let label = if staged_group { "Unstage all" } else { "Stage all" };
-                let btn = Button::new(label).small().enabled(can && !files.is_empty());
-                let size = btn.measure(ui);
-                let br = Rect::from_min_size(pos2(hr.right() - size.x, hr.center().y - size.y / 2.0), size);
-                if btn
-                    .show_at(ui, t, br, Id::unique(("stage-all", staged_group)))
-                    .clicked()
-                {
-                    out.push(Intent::Stage(
-                        files.iter().map(|f| f.path.clone()).collect(),
-                        staged_group,
-                    ));
-                }
-                ui.add_space(2.0);
-                if files.is_empty() {
-                    empty_row(
-                        ui,
-                        t,
-                        if staged_group {
-                            "Stage changes to prepare a commit"
-                        } else {
-                            "Working tree is clean"
-                        },
-                        width,
-                    );
-                }
-                for f in &files {
-                    let status = if f.conflict {
-                        "!"
-                    } else if staged_group {
-                        f.index.as_str()
-                    } else if f.worktree == "?" {
-                        "U"
-                    } else {
-                        f.worktree.as_str()
-                    };
-                    let is_selected = selected
-                        .as_ref()
-                        .is_some_and(|(p, s)| p == &f.path && *s == staged_group);
-                    let (response, acted) = file_row(
-                        ui,
-                        t,
-                        width,
-                        &f.path,
-                        Some(status),
-                        None,
-                        is_selected,
-                        Some((
-                            if staged_group { Icon::Minus } else { Icon::Plus },
-                            if staged_group { "Unstage" } else { "Stage" },
-                            can && !f.conflict,
-                        )),
-                    );
-                    let mut paths = vec![f.path.clone()];
-                    if let Some(old) = &f.old_path {
-                        paths.insert(0, old.clone());
+        .show_rows(&mut c, row_h, rows.len(), |ui, range| {
+            for row in &rows[range] {
+                match row {
+                    ChangeRow::Dir {
+                        key,
+                        name,
+                        depth,
+                        open,
+                        paths,
+                    } => {
+                        let (response, acted) = dir_row(
+                            ui,
+                            t,
+                            width,
+                            name,
+                            *depth,
+                            *open,
+                            (stage_icon, &format!("{stage_label} folder"), can),
+                        );
+                        if acted {
+                            out.push(Intent::Stage(paths.clone(), staged_group));
+                        } else if response.clicked() {
+                            toggled = Some(key.clone());
+                        }
+                        response.context_menu(|ui| {
+                            if ui
+                                .add_enabled(can, egui::Button::new(format!("{stage_label} folder")))
+                                .clicked()
+                            {
+                                out.push(Intent::Stage(paths.clone(), staged_group));
+                                ui.close();
+                            }
+                            if ui.button("Copy path").clicked() {
+                                out.push(Intent::Copy(key[prefix.len()..].to_owned(), "Copied path".into()));
+                                ui.close();
+                            }
+                        });
                     }
-                    if acted || (response.double_clicked() && can && !f.conflict) {
-                        out.push(Intent::Stage(paths, staged_group));
-                    } else if response.clicked() {
-                        if can && f.conflict {
-                            out.push(Intent::ResolveConflict(f.path.clone()));
+                    &ChangeRow::File(i, depth) => {
+                        let f = &files[i];
+                        let status = if f.conflict {
+                            "!"
+                        } else if staged_group {
+                            f.index.as_str()
+                        } else if f.worktree == "?" {
+                            "U"
                         } else {
-                            out.push(Intent::LoadFile(f.path.clone(), staged_group));
+                            f.worktree.as_str()
+                        };
+                        let is_selected = selected
+                            .as_ref()
+                            .is_some_and(|(p, s)| p == &f.path && *s == staged_group);
+                        let (response, acted) = file_row(
+                            ui,
+                            t,
+                            width,
+                            &f.path,
+                            Some(status),
+                            None,
+                            is_selected,
+                            Some((stage_icon, stage_label, can && !f.conflict)),
+                            tree.then_some(depth as f32 * TREE_INDENT + 12.0),
+                        );
+                        let mut paths = vec![f.path.clone()];
+                        if let Some(old) = &f.old_path {
+                            paths.insert(0, old.clone());
                         }
+                        if acted || (response.double_clicked() && can && !f.conflict) {
+                            out.push(Intent::Stage(paths, staged_group));
+                        } else if response.clicked() {
+                            if can && f.conflict {
+                                out.push(Intent::ResolveConflict(f.path.clone()));
+                            } else {
+                                out.push(Intent::LoadFile(f.path.clone(), staged_group));
+                            }
+                        }
+                        response.context_menu(|ui| {
+                            if !staged_group {
+                                unstaged_file_menu(ui, f, can, out);
+                            }
+                            if ui
+                                .add_enabled(can && !f.conflict, egui::Button::new(stage_label))
+                                .clicked()
+                            {
+                                out.push(Intent::Stage(vec![f.path.clone()], staged_group));
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(can && f.worktree != "D", egui::Button::new("Open in editor"))
+                                .clicked()
+                            {
+                                out.push(Intent::External(true, Some(f.path.clone())));
+                                ui.close();
+                            }
+                            if ui.button("Copy path").clicked() {
+                                out.push(Intent::Copy(f.path.clone(), "Copied path".into()));
+                                ui.close();
+                            }
+                        });
                     }
-                    response.context_menu(|ui| {
-                        if !staged_group {
-                            unstaged_file_menu(ui, f, can, out);
-                        }
-                        if ui
-                            .add_enabled(
-                                can && !f.conflict,
-                                egui::Button::new(if staged_group { "Unstage" } else { "Stage" }),
-                            )
-                            .clicked()
-                        {
-                            out.push(Intent::Stage(vec![f.path.clone()], staged_group));
-                            ui.close();
-                        }
-                        if ui
-                            .add_enabled(can && f.worktree != "D", egui::Button::new("Open in editor"))
-                            .clicked()
-                        {
-                            out.push(Intent::External(true, Some(f.path.clone())));
-                            ui.close();
-                        }
-                        if ui.button("Copy path").clicked() {
-                            out.push(Intent::Copy(f.path.clone(), "Copied path".into()));
-                            ui.close();
-                        }
-                    });
                 }
-                ui.add_space(16.0);
             }
         });
-    // Composer
-    let cx = left.left() + INSET;
-    let cw = left.width() - INSET * 2.0;
-    let mut y = left.bottom() - composer_h + 10.0;
+    if let Some(key) = toggled {
+        toggle(&mut tab.collapsed_dirs, key);
+    }
+}
+
+/// Folder row in the tree: chevron · folder icon · name · hover stage button.
+fn dir_row(
+    ui: &mut Ui,
+    t: &Theme,
+    width: f32,
+    name: &str,
+    depth: usize,
+    open: bool,
+    action: (Icon, &str, bool),
+) -> (egui::Response, bool) {
+    let (r, response) = ui.allocate_exact_size(vec2(width, file_row_height(ui)), Sense::click());
+    widgets::row_bg(ui, t, r, &response, false, t.press);
+    let painter = ui.painter().clone();
+    let cy = r.center().y;
+    let mut x = r.left() + 10.0 + depth as f32 * TREE_INDENT;
+    icons::paint(
+        &painter,
+        Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(12.0)),
+        if open { Icon::ChevDown } else { Icon::ChevRight },
+        t.text3,
+    );
+    x += 16.0;
+    icons::paint(
+        &painter,
+        Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(13.0)),
+        Icon::Folder,
+        t.text3,
+    );
+    x += 18.0;
+    let (acted, right) = row_action(ui, t, &painter, r, &response, false, action);
+    let g = widgets::elided(&painter, name, theme::sans(11.5), t.text2, (right - x).max(20.0));
+    painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text2);
+    (response, acted)
+}
+
+/// Hover-revealed icon button at a row's right edge; returns (clicked, space left of it).
+fn row_action(
+    ui: &mut Ui,
+    t: &Theme,
+    painter: &egui::Painter,
+    r: Rect,
+    response: &egui::Response,
+    selected: bool,
+    (icon, tip, enabled): (Icon, &str, bool),
+) -> (bool, f32) {
+    let compact = compact(ui);
+    let size = if compact { 36.0 } else { 20.0 };
+    let br = Rect::from_center_size(pos2(r.right() - 6.0 - size / 2.0, r.center().y), Vec2::splat(size));
+    let show = compact || response.hovered() || selected || ui.rect_contains_pointer(br);
+    let b = ui.interact(
+        br,
+        response.id.with("act"),
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
+    if show {
+        if b.hovered() && enabled {
+            painter.rect_filled(br, 4, t.press);
+        }
+        icons::paint(
+            painter,
+            Rect::from_center_size(br.center(), Vec2::splat(14.0)),
+            icon,
+            with_alpha(
+                if b.hovered() { t.text1 } else { t.text2 },
+                if enabled { 1.0 } else { 0.4 },
+            ),
+        );
+    }
+    (b.on_hover_text(tip).clicked(), br.left() - 4.0)
+}
+
+/// Summary, description and commit button; the description takes the spare height.
+#[allow(clippy::too_many_arguments)]
+fn commit_composer(
+    ui: &mut Ui,
+    rect: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    can: bool,
+    can_commit: bool,
+    compact: bool,
+    out: &mut Vec<Intent>,
+) {
+    let cx = rect.left() + 10.0;
+    let cw = rect.width() - 20.0;
+    let mut y = rect.top() + 10.0;
     let subject_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, 32.0));
     let subject_id = Id::unique(("subject", &tab.info.id));
     let before = (tab.draft.subject.clone(), tab.draft.body.clone());
@@ -2472,7 +2807,7 @@ fn changes_view(
             pos2(subject_rect.right() - 12.0, subject_rect.center().y),
             Align2::RIGHT_CENTER,
             counter,
-            theme::sans(11.0),
+            theme::sans(10.0),
             if tab.draft.subject.chars().count() > 72 {
                 t.del
             } else {
@@ -2481,7 +2816,8 @@ fn changes_view(
         );
     }
     y += 32.0 + 6.0;
-    let body_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, 72.0));
+    let body_h = (rect.height() - COMPOSER_CHROME).max(24.0);
+    let body_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, body_h));
     widgets::text_area(
         ui,
         t,
@@ -2495,7 +2831,7 @@ fn changes_view(
     if (tab.draft.subject.clone(), tab.draft.body.clone()) != before {
         tab.draft_dirty = Some(std::time::Instant::now());
     }
-    y += 72.0 + 8.0;
+    y += body_h + 8.0;
     let staged_n = tab.staged_files().count();
     let branch = if tab.status.branch.is_empty() {
         "HEAD"
@@ -2527,37 +2863,6 @@ fn changes_view(
     {
         out.push(Intent::Commit);
     }
-    // Diff panel
-    let well = right.shrink(INSET);
-    let layout = if prefs.diff_layout == "split" {
-        DiffLayout::Split
-    } else {
-        DiffLayout::Unified
-    };
-    let staged = tab.file.as_ref().is_some_and(|f| f.1);
-    let conflict = tab
-        .file
-        .as_ref()
-        .and_then(|(p, _)| tab.status.files.iter().find(|f| &f.path == p))
-        .is_some_and(|f| f.conflict);
-    if tab.status.files.is_empty() && tab.file.is_none() {
-        let mut c = child(ui, well);
-        diff::centered_note(&mut c, t, "Your working tree is clean. Changes will appear here.");
-        return;
-    }
-    diff_well(
-        ui,
-        well,
-        t,
-        tab,
-        layout,
-        Some(if staged {
-            ("Unstage file", "Unstage hunk", can && !conflict)
-        } else {
-            ("Stage file", "Stage hunk", can && !conflict)
-        }),
-        out,
-    );
 }
 
 // ── Bottom pane: terminal / output ───────────────────────────────────
@@ -2620,11 +2925,11 @@ fn bottom_pane(
                     ui.label(
                         egui::RichText::new("Operations will appear here.")
                             .color(t.text3)
-                            .font(theme::mono(11.0)),
+                            .font(theme::mono(10.5)),
                     );
                 }
                 for line in log {
-                    ui.label(egui::RichText::new(line).color(t.text2).font(theme::mono(11.0)));
+                    ui.label(egui::RichText::new(line).color(t.text2).font(theme::mono(10.5)));
                 }
             });
         return;
@@ -2676,7 +2981,7 @@ fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
         pos2(cx, y),
         Align2::CENTER_TOP,
         "Your branches, your changes, your next move — a quiet place to work with Git.",
-        theme::sans(13.0),
+        theme::sans(12.5),
         t.text2,
     );
     y += 40.0;
@@ -2735,7 +3040,7 @@ fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
             pos2(cx - col_w / 2.0 + 12.0, y),
             Align2::LEFT_TOP,
             "Recent",
-            theme::medium(10.5),
+            theme::medium(10.0),
             t.text3,
         );
         y += 22.0;
@@ -2760,10 +3065,10 @@ fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
                 pos2(r.left() + 40.0, r.top() + 9.0),
                 Align2::LEFT_TOP,
                 name,
-                theme::medium(12.0),
+                theme::medium(11.5),
                 t.text1,
             );
-            let g = widgets::elided(&painter, path, theme::sans(11.0), t.text3, r.width() - 80.0);
+            let g = widgets::elided(&painter, path, theme::sans(10.5), t.text3, r.width() - 80.0);
             painter.galley(pos2(r.left() + 40.0, r.top() + 26.0), g, t.text3);
             icons::paint(
                 &painter,
@@ -2782,8 +3087,8 @@ fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
 fn footer(app: &App, ui: &mut Ui, full: Rect, t: &Theme) {
     let painter = ui.painter().clone();
     let cy = full.bottom() - FOOTER_H / 2.0;
-    let credit = painter.layout_no_wrap("by".into(), theme::sans(11.0), t.text3);
-    let name = painter.layout_no_wrap("VijiTek".into(), theme::medium(11.0), t.text2);
+    let credit = painter.layout_no_wrap("by".into(), theme::sans(10.5), t.text3);
+    let name = painter.layout_no_wrap("VijiTek".into(), theme::medium(10.5), t.text2);
     let left = full.left() + GAP + 6.0;
     let logo = Rect::from_min_size(pos2(left + credit.size().x + 5.0, cy - 7.0), Vec2::splat(14.0));
     let link = Rect::from_min_max(
@@ -2815,7 +3120,7 @@ fn footer(app: &App, ui: &mut Ui, full: Rect, t: &Theme) {
             pos2(full.right() - GAP - 6.0, cy),
             Align2::RIGHT_CENTER,
             &app.git_version,
-            theme::sans(11.0),
+            theme::sans(10.5),
             t.text3,
         );
     }
@@ -2837,7 +3142,7 @@ fn status_pill(app: &mut App, ui: &mut Ui, full: Rect, t: &Theme) {
         let g = widgets::elided(
             &painter,
             &text,
-            theme::medium(12.0),
+            theme::medium(11.5),
             t.text1,
             (full.width() - 122.0).clamp(1.0, 420.0),
         );
@@ -2877,7 +3182,7 @@ fn status_pill(app: &mut App, ui: &mut Ui, full: Rect, t: &Theme) {
         let g = widgets::elided(
             &painter,
             &toast.text,
-            theme::medium(12.0),
+            theme::medium(11.5),
             with_alpha(t.text1, alpha),
             (full.width() - 66.0).max(1.0),
         );
@@ -2899,5 +3204,65 @@ fn status_pill(app: &mut App, ui: &mut Ui, full: Rect, t: &Theme) {
             with_alpha(t.add, alpha),
         );
         painter.galley(pos2(r.left() + 36.0, r.center().y - g.size().y / 2.0), g, t.text1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(path: &str) -> FileChange {
+        FileChange {
+            path: path.into(),
+            old_path: None,
+            index: " ".into(),
+            worktree: "M".into(),
+            conflict: false,
+            submodule: false,
+        }
+    }
+
+    fn describe(rows: &[ChangeRow], files: &[FileChange]) -> Vec<String> {
+        rows.iter()
+            .map(|row| match row {
+                ChangeRow::Dir { name, depth, paths, .. } => format!("{depth}:{name}/ ({})", paths.len()),
+                ChangeRow::File(i, depth) => format!("{depth}:{}", files[*i].path),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn change_tree_groups_folders_first_and_compacts_chains() {
+        let files: Vec<_> = [
+            "README.md",
+            "src/ui/views.rs",
+            "src/ui/diff.rs",
+            "src/lib.rs",
+            "docs/a/b/c.md",
+        ]
+        .into_iter()
+        .map(file)
+        .collect();
+        let rows = change_rows(&files, true, &Default::default(), "u:");
+        assert_eq!(
+            describe(&rows, &files),
+            [
+                "0:docs/a/b/ (1)",
+                "1:docs/a/b/c.md",
+                "0:src/ (3)",
+                "1:ui/ (2)",
+                "2:src/ui/views.rs",
+                "2:src/ui/diff.rs",
+                "1:src/lib.rs",
+                "0:README.md",
+            ]
+        );
+        let collapsed = std::collections::HashSet::from(["u:src".to_owned()]);
+        let rows = change_rows(&files, true, &collapsed, "u:");
+        assert_eq!(
+            describe(&rows, &files),
+            ["0:docs/a/b/ (1)", "1:docs/a/b/c.md", "0:src/ (3)", "0:README.md"]
+        );
+        assert_eq!(change_rows(&files, false, &collapsed, "u:").len(), files.len());
     }
 }

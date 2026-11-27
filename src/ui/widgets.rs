@@ -243,9 +243,9 @@ impl<'a> Button<'a> {
     fn metrics(&self) -> (f32, f32, f32, f32, FontId) {
         // height, horizontal padding, gap, icon size, font
         if self.small {
-            (22.0, 8.0, 4.0, 12.0, theme::medium(11.0))
+            (22.0, 8.0, 4.0, 12.0, theme::medium(10.5))
         } else {
-            (28.0, 10.0, 6.0, 14.0, theme::medium(12.0))
+            (28.0, 10.0, 6.0, 14.0, theme::medium(11.5))
         }
     }
 
@@ -446,7 +446,7 @@ pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
 
 pub fn kbd_width(ui: &Ui, text: &str) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), theme::mono_medium(10.0), Color32::WHITE)
+        .layout_no_wrap(text.to_owned(), theme::mono_medium(9.5), Color32::WHITE)
         .size()
         .x
         + 10.0
@@ -456,7 +456,7 @@ pub fn kbd_width(ui: &Ui, text: &str) -> f32 {
 pub fn paint_kbd(painter: &Painter, t: &Theme, left_center: Pos2, text: &str, on_accent: bool) {
     let g = painter.layout_no_wrap(
         text.to_owned(),
-        theme::mono_medium(10.0),
+        theme::mono_medium(9.5),
         if on_accent { t.on_accent } else { t.text3 },
     );
     let rect = Rect::from_min_size(pos2(left_center.x, left_center.y - 8.0), vec2(g.size().x + 10.0, 16.0));
@@ -490,7 +490,7 @@ pub fn field(
     password: bool,
 ) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    field_at(ui, t, rect, id, text, hint, icon, password, theme::sans(12.0), 0.0)
+    field_at(ui, t, rect, id, text, hint, icon, password, theme::sans(11.5), 0.0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -595,7 +595,7 @@ pub fn text_area(
 
 /// Segmented control; returns the newly chosen index when it changes.
 pub fn segmented(ui: &mut Ui, t: &Theme, id: Id, options: &[&str], selected: usize) -> Option<usize> {
-    let font = theme::medium(11.0);
+    let font = theme::medium(10.5);
     let widths: Vec<f32> = options
         .iter()
         .map(|o| {
@@ -647,7 +647,7 @@ pub enum ChipKind {
 
 /// Paint a ref chip with its left edge at `x`; returns its width.
 pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kind: ChipKind) -> f32 {
-    let font = theme::medium(10.5);
+    let font = theme::medium(10.0);
     let (bg, fg, outline) = match kind {
         ChipKind::Head => (t.accent_tint, t.accent_text, false),
         ChipKind::Lane(c) => (with_alpha(c, 0.15), c, false),
