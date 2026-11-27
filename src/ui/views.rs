@@ -18,6 +18,7 @@ use eframe::egui::{
 const GAP: f32 = widgets::SPLITTER_GAP;
 const INSET: f32 = 6.0;
 const TITLE_H: f32 = 40.0;
+const TABS_H: f32 = 34.0;
 const FOOTER_H: f32 = 24.0;
 const SIDEBAR_BREAKPOINT: f32 = 1040.0;
 pub(super) const COMPACT_BREAKPOINT: f32 = 760.0;
@@ -66,11 +67,22 @@ pub fn frame(app: &mut App, root: &mut Ui) {
             let narrow = full.width() <= SIDEBAR_BREAKPOINT;
             let title_h = if compact(ui) { 48.0 } else { TITLE_H };
             let title = Rect::from_min_size(full.min, vec2(full.width(), title_h));
+            let tabs_h = if app.tabs.is_empty() {
+                0.0
+            } else if compact(ui) {
+                44.0
+            } else {
+                TABS_H
+            };
+            let tabs = Rect::from_min_size(title.left_bottom(), vec2(full.width(), tabs_h));
             let shell = Rect::from_min_max(
-                pos2(full.left() + GAP, title.bottom()),
+                pos2(full.left() + GAP, tabs.bottom()),
                 pos2(full.right() - GAP, full.bottom() - FOOTER_H),
             );
             titlebar(app, ui, title, &t, narrow);
+            if !app.tabs.is_empty() {
+                tabbar(app, ui, tabs, &t);
+            }
             if app.active.is_some() {
                 if compact(ui) {
                     let mut scroll = child(ui, shell);
@@ -113,7 +125,7 @@ pub fn frame(app: &mut App, root: &mut Ui) {
                 if narrow && app.sidebar_sheet {
                     sidebar_sheet(app, ui, shell, &t);
                 }
-            } else {
+            } else if !app.restoring {
                 welcome(app, ui, shell, &t);
             }
             footer(app, ui, full, &t);
@@ -302,47 +314,130 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         }
         right -= 4.0;
     }
-    // Tabs.
-    let palette_width = if compact {
-        40.0
-    } else {
-        (rect.width() * 0.28).min(300.0)
-    };
-    let tab_gutter = if compact { 8.0 } else { 16.0 };
-    let tabs_right_limit = right - tab_gutter * 2.0 - palette_width;
-    let name_width = |available: f32| (available - 36.0).clamp(1.0, 160.0);
-    let open_width = if compact { 0.0 } else { 28.0 + 4.0 };
-    let active_width = app.tab().map_or(0.0, |tab| {
-        widgets::elided(
-            ui.painter(),
-            &tab.info.name,
-            theme::medium(11.5),
-            t.text1,
-            name_width(tabs_right_limit - x - open_width),
-        )
-        .size()
-        .x + 40.0
-    });
-    let mut close = None;
-    for (i, tab) in app.tabs.iter().enumerate() {
-        let active = app.active == Some(i);
-        if compact && !active {
-            continue;
+    // Command palette trigger, centred on the window and clamped between the clusters.
+    if compact {
+        let r = Rect::from_center_size(pos2(right - 20.0, cy), vec2(40.0, 36.0));
+        if Button::icon(Icon::Search)
+            .show_at(&mut ui, t, r, Id::unique("palette-trigger"))
+            .on_hover_text("Search commits, branches, actions")
+            .clicked()
+        {
+            app.intents.push(Intent::Palette(Scope::All));
         }
-        let label = &tab.info.name;
-        let reserve = if !active && app.active.is_some_and(|active| active > i) {
-            active_width
+        return;
+    }
+    let (min_x, max_x) = (x + 16.0, right - 16.0);
+    let w = (rect.width() * 0.36).min(440.0).min(max_x - min_x);
+    if w > 120.0 {
+        let left = (rect.center().x - w / 2.0).clamp(min_x, max_x - w);
+        let r = Rect::from_min_size(pos2(left, cy - 14.0), vec2(w, 28.0));
+        let response = ui.interact(r, Id::unique("palette-trigger"), Sense::click());
+        let fill = if response.hovered() {
+            widgets::lerp(t.sunken, t.press, 0.35)
         } else {
-            0.0
+            t.sunken
         };
-        let available = tabs_right_limit - x - open_width - reserve;
-        let max_label = if active { name_width(available) } else { 160.0 };
-        let g = widgets::elided(ui.painter(), label, theme::medium(11.5), t.text1, max_label);
-        let w = g.size().x + 10.0 + 6.0 + 20.0;
-        if w + 4.0 > available && !active {
-            continue;
+        ui.painter().rect_filled(r, 6, fill);
+        if response.has_focus() {
+            t.focus_outline(ui.painter(), r, 6);
         }
-        let r = Rect::from_min_size(pos2(x, cy - 13.0), vec2(w, 26.0));
+        icons::paint(
+            ui.painter(),
+            Rect::from_min_size(pos2(r.left() + 10.0, cy - 7.0), Vec2::splat(14.0)),
+            Icon::Search,
+            t.text3,
+        );
+        let kbd = if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl K" };
+        let kw = widgets::kbd_width(&ui, kbd);
+        let g = widgets::elided(
+            ui.painter(),
+            "Search commits, branches, actions",
+            theme::sans(11.5),
+            t.text3,
+            r.width() - 42.0 - kw,
+        );
+        ui.painter()
+            .galley(pos2(r.left() + 32.0, cy - g.size().y / 2.0), g, t.text3);
+        widgets::paint_kbd(ui.painter(), t, pos2(r.right() - 8.0 - kw, cy), kbd, false);
+        if response.clicked() {
+            app.intents.push(Intent::Palette(Scope::All));
+        }
+    }
+}
+
+// ── Repository tabs ──────────────────────────────────────────────────
+
+/// Second row under the title bar: open repositories, then the open-repository button.
+fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
+    let compact = compact(ui);
+    let cy = rect.center().y;
+    let mut x = rect.left() + GAP;
+    let mut ui = child(ui, rect);
+    let tab_h = if compact { 36.0 } else { 26.0 };
+    let plus = if compact { 36.0 } else { 28.0 };
+    let name_width = |available: f32| (available - 36.0).clamp(1.0, 160.0);
+    let open_width = plus + 4.0;
+    // Which tabs fit before `limit`: (index, width, label cap) for each visible tab, plus the hidden ones.
+    let layout = |limit: f32| {
+        let mut x = x;
+        let active_width = app.tab().map_or(0.0, |tab| {
+            widgets::elided(
+                ui.painter(),
+                &tab.info.name,
+                theme::medium(11.5),
+                t.text1,
+                name_width(limit - x - open_width),
+            )
+            .size()
+            .x + 40.0
+        });
+        let (mut shown, mut hidden) = (Vec::new(), Vec::new());
+        for (i, tab) in app.tabs.iter().enumerate() {
+            let active = app.active == Some(i);
+            let reserve = if !active && app.active.is_some_and(|active| active > i) {
+                active_width
+            } else {
+                0.0
+            };
+            let available = limit - x - open_width - reserve;
+            let max_label = if active { name_width(available) } else { 160.0 };
+            let g = widgets::elided(ui.painter(), &tab.info.name, theme::medium(11.5), t.text1, max_label);
+            let w = g.size().x + 10.0 + 6.0 + 20.0;
+            if w + 4.0 > available && !active {
+                hidden.push(i);
+                continue;
+            }
+            shown.push((i, w, max_label));
+            x += w + 4.0;
+        }
+        (shown, hidden)
+    };
+    let full_limit = rect.right() - GAP;
+    let (mut shown, mut hidden) = layout(full_limit);
+    if !hidden.is_empty() {
+        // Make room for the overflow arrow at the right edge.
+        (shown, hidden) = layout(full_limit - plus - 8.0);
+    }
+    if !hidden.is_empty() {
+        let r = Rect::from_min_size(pos2(full_limit - plus, cy - plus / 2.0), Vec2::splat(plus));
+        let response = Button::icon(Icon::ChevDown)
+            .show_at(&mut ui, t, r, Id::unique("tab-overflow"))
+            .on_hover_text(format!("{} more repositories", hidden.len()));
+        egui::Popup::menu(&response).show(|ui| {
+            for &i in &hidden {
+                let tab = &app.tabs[i];
+                if ui.button(&tab.info.name).on_hover_text(&tab.info.path).clicked() {
+                    app.intents.push(Intent::Activate(i));
+                }
+            }
+        });
+    }
+    let mut close = None;
+    for (i, w, max_label) in shown {
+        let tab = &app.tabs[i];
+        let active = app.active == Some(i);
+        let label = &tab.info.name;
+        let r = Rect::from_min_size(pos2(x, cy - tab_h / 2.0), vec2(w, tab_h));
         let response = ui
             .interact(r, Id::unique(("tab", &tab.info.id)), Sense::click())
             .on_hover_text(&tab.info.path);
@@ -384,64 +479,13 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
     if let Some(i) = close {
         app.intents.push(Intent::CloseTab(i));
     }
-    if !compact {
-        let r = Rect::from_center_size(pos2(x + 14.0, cy), Vec2::splat(28.0));
-        if Button::icon(Icon::Plus)
-            .show_at(&mut ui, t, r, Id::unique("open-repo"))
-            .on_hover_text("Open repository · Ctrl O")
-            .clicked()
-        {
-            app.intents.push(Intent::OpenDialog);
-        }
-        x += open_width;
-    }
-    // Command palette trigger, centred in the remaining space.
-    x += tab_gutter;
-    let avail = right - tab_gutter - x;
-    let w = palette_width.min(avail);
-    if compact {
-        let r = Rect::from_center_size(pos2(right - 20.0, cy), vec2(40.0, 36.0));
-        if Button::icon(Icon::Search)
-            .show_at(&mut ui, t, r, Id::unique("palette-trigger"))
-            .on_hover_text("Search commits, branches, actions")
-            .clicked()
-        {
-            app.intents.push(Intent::Palette(Scope::All));
-        }
-    } else if w > 120.0 {
-        let left = (x + (avail - w) / 2.0).max(x);
-        let r = Rect::from_min_size(pos2(left, cy - 14.0), vec2(w, 28.0));
-        let response = ui.interact(r, Id::unique("palette-trigger"), Sense::click());
-        let fill = if response.hovered() {
-            widgets::lerp(t.sunken, t.press, 0.35)
-        } else {
-            t.sunken
-        };
-        ui.painter().rect_filled(r, 6, fill);
-        if response.has_focus() {
-            t.focus_outline(ui.painter(), r, 6);
-        }
-        icons::paint(
-            ui.painter(),
-            Rect::from_min_size(pos2(r.left() + 10.0, cy - 7.0), Vec2::splat(14.0)),
-            Icon::Search,
-            t.text3,
-        );
-        let kbd = if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl K" };
-        let kw = widgets::kbd_width(&ui, kbd);
-        let g = widgets::elided(
-            ui.painter(),
-            "Search commits, branches, actions",
-            theme::sans(11.5),
-            t.text3,
-            r.width() - 42.0 - kw,
-        );
-        ui.painter()
-            .galley(pos2(r.left() + 32.0, cy - g.size().y / 2.0), g, t.text3);
-        widgets::paint_kbd(ui.painter(), t, pos2(r.right() - 8.0 - kw, cy), kbd, false);
-        if response.clicked() {
-            app.intents.push(Intent::Palette(Scope::All));
-        }
+    let r = Rect::from_center_size(pos2(x + plus / 2.0, cy), Vec2::splat(plus));
+    if Button::icon(Icon::Plus)
+        .show_at(&mut ui, t, r, Id::unique("open-repo"))
+        .on_hover_text("Open repository · Ctrl O")
+        .clicked()
+    {
+        app.intents.push(Intent::OpenDialog);
     }
 }
 
@@ -1956,6 +2000,7 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, out: &mut Vec
                     selected == Some(path),
                     None,
                     None,
+                    file_row_height(ui),
                 );
                 if response.0.clicked() {
                     out.push(Intent::LoadFile(path.to_owned(), false));
@@ -1991,6 +2036,11 @@ fn file_row_height(ui: &Ui) -> f32 {
     if compact(ui) { 36.0 } else { 23.0 }
 }
 
+/// Staged/unstaged lists are denser than the commit file list.
+fn change_row_height(ui: &Ui) -> f32 {
+    if compact(ui) { 36.0 } else { 19.0 }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn file_row(
     ui: &mut Ui,
@@ -2002,8 +2052,9 @@ fn file_row(
     selected: bool,
     action: Option<(Icon, &str, bool)>,
     indent: Option<f32>,
+    height: f32,
 ) -> (egui::Response, bool) {
-    let (r, response) = ui.allocate_exact_size(vec2(width, file_row_height(ui)), Sense::click());
+    let (r, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     widgets::row_bg(ui, t, r, &response, selected, t.press);
     let painter = ui.painter().clone();
     let cy = r.center().y;
@@ -2580,8 +2631,8 @@ fn change_group(
         (Icon::Plus, "Stage")
     };
     let mut toggled = None;
-    c.spacing_mut().item_spacing.y = 1.0;
-    let row_h = file_row_height(&c);
+    c.spacing_mut().item_spacing.y = 0.0;
+    let row_h = change_row_height(&c);
     egui::ScrollArea::vertical()
         .id_salt(("stage", &tab.info.id, staged_group))
         .auto_shrink([false, false])
@@ -2603,6 +2654,7 @@ fn change_group(
                             *depth,
                             *open,
                             (stage_icon, &format!("{stage_label} folder"), can),
+                            row_h,
                         );
                         if acted {
                             out.push(Intent::Stage(paths.clone(), staged_group));
@@ -2647,6 +2699,7 @@ fn change_group(
                             is_selected,
                             Some((stage_icon, stage_label, can && !f.conflict)),
                             tree.then_some(depth as f32 * TREE_INDENT + 12.0),
+                            row_h,
                         );
                         let mut paths = vec![f.path.clone()];
                         if let Some(old) = &f.old_path {
@@ -2694,6 +2747,7 @@ fn change_group(
 }
 
 /// Folder row in the tree: chevron · folder icon · name · hover stage button.
+#[allow(clippy::too_many_arguments)]
 fn dir_row(
     ui: &mut Ui,
     t: &Theme,
@@ -2702,8 +2756,9 @@ fn dir_row(
     depth: usize,
     open: bool,
     action: (Icon, &str, bool),
+    height: f32,
 ) -> (egui::Response, bool) {
-    let (r, response) = ui.allocate_exact_size(vec2(width, file_row_height(ui)), Sense::click());
+    let (r, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     widgets::row_bg(ui, t, r, &response, false, t.press);
     let painter = ui.painter().clone();
     let cy = r.center().y;
@@ -2739,7 +2794,7 @@ fn row_action(
     (icon, tip, enabled): (Icon, &str, bool),
 ) -> (bool, f32) {
     let compact = compact(ui);
-    let size = if compact { 36.0 } else { 20.0 };
+    let size = if compact { 36.0 } else { r.height().min(20.0) };
     let br = Rect::from_center_size(pos2(r.right() - 6.0 - size / 2.0, r.center().y), Vec2::splat(size));
     let show = compact || response.hovered() || selected || ui.rect_contains_pointer(br);
     let b = ui.interact(

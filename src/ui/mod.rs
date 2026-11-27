@@ -50,6 +50,14 @@ impl Default for WindowState {
     }
 }
 
+/// The repositories open as tabs, reopened on the next launch.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Session {
+    open: Vec<String>,
+    active: Option<String>,
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct PaneSizes {
@@ -300,6 +308,8 @@ pub struct App {
     runner: Runner,
     logo: Option<egui::TextureHandle>,
     vijitek_logo: Option<egui::TextureHandle>,
+    /// Last session's tabs are still reopening; the welcome page waits for them.
+    restoring: bool,
     t: Theme,
     dark: Option<bool>,
     zoom: f32,
@@ -453,6 +463,7 @@ impl App {
             runner,
             logo,
             vijitek_logo,
+            restoring: false,
             t: Theme::light(),
             dark: None,
             zoom: 0.0,
@@ -485,6 +496,7 @@ impl App {
             Arc::new(AtomicBool::new(false)),
             |v| Ok(Payload::Bootstrap(Box::new(backend::decode(v)?))),
         );
+        app.restore_session();
         // `vijigit <path>` opens that repository.
         if let Some(path) = std::env::args_os().nth(1).map(std::path::PathBuf::from)
             && path.is_dir()
@@ -623,6 +635,12 @@ impl App {
                 Err(e) => self.fail(e),
                 _ => {}
             },
+            Tag::Restore => {
+                self.restoring = false;
+                if let Ok(Payload::Restore(repos, active)) = result {
+                    self.restore_tabs(repos, active);
+                }
+            }
             Tag::Refresh { repo, ticket } => {
                 let Some(tab) = self.tab_by_id(&repo) else {
                     return;
@@ -892,6 +910,90 @@ impl App {
         self.activate(index);
     }
 
+    /// Reopens last session's tabs in the background; repositories that are gone are skipped.
+    fn restore_session(&mut self) {
+        let session = self
+            .runner
+            .workspace
+            .store
+            .lock()
+            .unwrap()
+            .ui_state::<Session>(None, "session");
+        let Ok(Some(session)) = session else {
+            return;
+        };
+        if session.open.is_empty() {
+            return;
+        }
+        self.restoring = true;
+        self.runner.spawn(
+            Tag::Restore,
+            Arc::new(AtomicBool::new(false)),
+            false,
+            Box::new(move |ws, cancel, _| {
+                // Open the active repository last so it stays first in the recent list.
+                let active = session.active.and_then(|a| session.open.iter().position(|p| *p == a));
+                let mut order: Vec<usize> = (0..session.open.len()).filter(|i| Some(*i) != active).collect();
+                order.extend(active);
+                let mut opened: Vec<(usize, Repository)> = order
+                    .into_iter()
+                    .filter_map(|i| {
+                        let path = session.open[i].clone();
+                        backend::call::<Repository>(ws, Request::Open { path }, &cancel)
+                            .ok()
+                            .map(|repo| (i, repo))
+                    })
+                    .collect();
+                opened.sort_by_key(|(i, _)| *i);
+                let active = active
+                    .and_then(|a| opened.iter().find(|(i, _)| *i == a))
+                    .map(|(_, repo)| repo.id.clone());
+                Ok(Payload::Restore(
+                    opened.into_iter().map(|(_, repo)| repo).collect(),
+                    active,
+                ))
+            }),
+        );
+    }
+
+    fn restore_tabs(&mut self, repos: Vec<Repository>, active: Option<String>) {
+        // Restored tabs go before any opened meanwhile (e.g. from the command line),
+        // which keep focus.
+        let restored: Vec<Tab> = repos
+            .into_iter()
+            .filter(|repo| !self.tabs.iter().any(|t| t.info.id == repo.id))
+            .map(Tab::new)
+            .collect();
+        let count = restored.len();
+        self.tabs.splice(0..0, restored);
+        if let Some(a) = &mut self.active {
+            *a += count;
+            self.save_session();
+            return;
+        }
+        let target = active
+            .and_then(|id| self.tabs.iter().position(|t| t.info.id == id))
+            .or((!self.tabs.is_empty()).then_some(0));
+        match target {
+            Some(index) => self.activate(index),
+            None => self.save_session(),
+        }
+    }
+
+    fn save_session(&self) {
+        let session = Session {
+            open: self.tabs.iter().map(|t| t.info.path.clone()).collect(),
+            active: self.tab().map(|t| t.info.path.clone()),
+        };
+        let _ = self
+            .runner
+            .workspace
+            .store
+            .lock()
+            .unwrap()
+            .save_ui_state(None, "session", &session);
+    }
+
     fn activate(&mut self, index: usize) {
         if index >= self.tabs.len() {
             return;
@@ -905,6 +1007,7 @@ impl App {
             }
         }
         self.active = Some(index);
+        self.save_session();
         self.sidebar_sheet = false;
         let tab = &mut self.tabs[index];
         if !tab.draft_ready {
@@ -941,6 +1044,8 @@ impl App {
         };
         if self.active.is_none() && !self.tabs.is_empty() {
             self.activate(self.tabs.len() - 1);
+        } else {
+            self.save_session();
         }
     }
 

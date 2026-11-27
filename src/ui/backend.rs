@@ -50,6 +50,8 @@ pub struct Source {
 pub enum Payload {
     Bootstrap(Box<Bootstrap>),
     Repo(Repository),
+    /// Last session's tabs in their saved order, and the id of the one that was active.
+    Restore(Vec<Repository>, Option<String>),
     Refresh(Box<Refreshed>),
     History(Vec<Commit>),
     Details(Box<Details>),
@@ -85,6 +87,7 @@ pub enum Then {
 pub enum Tag {
     Bootstrap,
     Open,
+    Restore,
     Workflow(uuid::Uuid),
     Refresh {
         repo: String,
