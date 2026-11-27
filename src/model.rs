@@ -278,11 +278,6 @@ pub struct Preferences {
     pub git_path: String,
     pub shell: String,
     pub editor: String,
-    pub sidebar_width: u32,
-    pub detail_height: u32,
-    pub window_width: u32,
-    pub window_height: u32,
-    pub window_maximized: bool,
     pub hidden_warnings: Vec<String>,
 }
 impl Default for Preferences {
@@ -295,11 +290,6 @@ impl Default for Preferences {
             git_path: "git".into(),
             shell: String::new(),
             editor: String::new(),
-            sidebar_width: 216,
-            detail_height: 0,
-            window_width: 1440,
-            window_height: 940,
-            window_maximized: false,
             hidden_warnings: Vec::new(),
         }
     }

@@ -9,6 +9,145 @@ use eframe::egui::{
     StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
 };
 
+pub const SPLITTER_GAP: f32 = 8.0;
+
+#[derive(Clone, Copy)]
+pub enum SplitSide {
+    Left,
+    Top,
+    Bottom,
+}
+
+impl SplitSide {
+    fn position(self, rect: Rect, size: f32) -> f32 {
+        match self {
+            Self::Left => rect.left() + size,
+            Self::Top => rect.top() + size,
+            Self::Bottom => rect.bottom() - size - SPLITTER_GAP,
+        }
+    }
+
+    fn rects(self, rect: Rect, size: f32) -> (Rect, Rect, Rect) {
+        let position = self.position(rect, size);
+        if matches!(self, Self::Left) {
+            let start = pos2(position, rect.top());
+            let end = pos2(position + SPLITTER_GAP, rect.bottom());
+            (
+                Rect::from_min_max(rect.min, pos2(start.x, rect.bottom())),
+                Rect::from_min_max(start, end),
+                Rect::from_min_max(pos2(end.x, rect.top()), rect.max),
+            )
+        } else {
+            let start = pos2(rect.left(), position);
+            let end = pos2(rect.right(), position + SPLITTER_GAP);
+            (
+                Rect::from_min_max(rect.min, pos2(rect.right(), start.y)),
+                Rect::from_min_max(start, end),
+                Rect::from_min_max(pos2(rect.left(), end.y), rect.max),
+            )
+        }
+    }
+}
+
+pub struct Splitter {
+    pub side: SplitSide,
+    pub label: &'static str,
+    pub default: f32,
+    pub min: f32,
+    pub max: f32,
+}
+
+impl Splitter {
+    pub fn show(self, ui: &Ui, t: &Theme, rect: Rect, saved: &mut Option<f32>) -> (Rect, Rect) {
+        let horizontal = matches!(self.side, SplitSide::Left);
+        let length = if horizontal { rect.width() } else { rect.height() };
+        let max = self.max.min((length - SPLITTER_GAP).max(0.0)).max(0.0);
+        let min = self.min.min(max);
+        let size = saved.unwrap_or(self.default).clamp(min, max);
+        let (_, handle, _) = self.side.rects(rect, size);
+        let id = ui.make_persistent_id(self.label);
+        let mut response = ui.interact(handle, id, Sense::click_and_drag());
+        if response.is_pointer_button_down_on() {
+            response.request_focus();
+        }
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                id,
+                egui::EventFilter {
+                    horizontal_arrows: horizontal,
+                    vertical_arrows: !horizontal,
+                    ..Default::default()
+                },
+            );
+        });
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(if horizontal {
+                CursorIcon::ResizeHorizontal
+            } else {
+                CursorIcon::ResizeVertical
+            });
+        }
+        let (back, forward) = if horizontal {
+            (egui::Key::ArrowLeft, egui::Key::ArrowRight)
+        } else {
+            (egui::Key::ArrowUp, egui::Key::ArrowDown)
+        };
+        let (reset, keyboard_delta) = if response.has_focus() {
+            ui.input_mut(|input| {
+                let modifiers = egui::Modifiers::NONE;
+                let reset = input.consume_key(modifiers, egui::Key::Home);
+                let delta = input.count_and_consume_key(modifiers, forward) as f32
+                    - input.count_and_consume_key(modifiers, back) as f32;
+                (reset, delta * 12.0)
+            })
+        } else {
+            (false, 0.0)
+        };
+        let direction = if matches!(self.side, SplitSide::Bottom) {
+            -1.0
+        } else {
+            1.0
+        };
+        let start_id = id.with("drag-start");
+        if response.drag_started() {
+            ui.data_mut(|data| data.insert_temp(start_id, size));
+        }
+        let next = if reset || response.double_clicked() {
+            None
+        } else if let Some(delta) = response.total_drag_delta() {
+            let start = ui.data(|data| data.get_temp::<f32>(start_id)).unwrap_or(size);
+            let movement = if horizontal { delta.x } else { delta.y };
+            Some((start + direction * movement).clamp(min, max))
+        } else if keyboard_delta != 0.0 {
+            Some((size + direction * keyboard_delta).clamp(min, max))
+        } else {
+            *saved
+        };
+        if next != *saved {
+            *saved = next;
+            response.mark_changed();
+            ui.ctx().request_repaint();
+        }
+        let (first, handle, second) = self.side.rects(rect, next.unwrap_or(self.default).clamp(min, max));
+        let grip = if horizontal { vec2(2.0, 24.0) } else { vec2(24.0, 2.0) };
+        let color = if response.has_focus() {
+            t.focus_ring
+        } else if response.hovered() || response.dragged() {
+            t.accent
+        } else {
+            t.hairline
+        };
+        ui.painter()
+            .rect_filled(Rect::from_center_size(handle.center(), grip), 1, color);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Splitter, true, self.label));
+        response.on_hover_text(format!(
+            "{} · Drag or use arrow keys · Double-click or press Home to reset",
+            self.label
+        ));
+        (first, second)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Ghost,
@@ -630,4 +769,69 @@ pub fn slider(ui: &mut Ui, t: &Theme, id: Id, value: &mut u32, min: u32, max: u3
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     *value != before
+}
+
+#[cfg(test)]
+mod splitter_tests {
+    use super::*;
+
+    #[test]
+    fn splitter_supports_drag_limits_keyboard_and_reset() {
+        let ctx = egui::Context::default();
+        let theme = Theme::light();
+        let mut saved = None;
+        let mut frame = |events| {
+            let mut width = 0.0;
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let rect = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0));
+                let (left, _) = Splitter {
+                    side: SplitSide::Left,
+                    label: "Test splitter",
+                    default: 150.0,
+                    min: 100.0,
+                    max: 200.0,
+                }
+                .show(ui, &theme, rect, &mut saved);
+                width = left.width();
+            });
+            output.textures_delta.clear();
+            width
+        };
+        let pointer_button = |x, pressed| egui::Event::PointerButton {
+            pos: pos2(x, 100.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert_eq!(frame(vec![]), 150.0);
+        frame(vec![
+            egui::Event::PointerMoved(pos2(154.0, 100.0)),
+            pointer_button(154.0, true),
+        ]);
+        assert_eq!(frame(vec![egui::Event::PointerMoved(pos2(240.0, 100.0))]), 200.0);
+        frame(vec![pointer_button(240.0, false)]);
+        assert_eq!(frame(vec![key(egui::Key::ArrowLeft)]), 188.0);
+        assert_eq!(frame(vec![key(egui::Key::Home)]), 150.0);
+
+        assert_eq!(frame(vec![key(egui::Key::ArrowRight)]), 162.0);
+        frame(vec![
+            egui::Event::PointerMoved(pos2(166.0, 100.0)),
+            pointer_button(166.0, true),
+        ]);
+        frame(vec![pointer_button(166.0, false)]);
+        frame(vec![pointer_button(166.0, true)]);
+        assert_eq!(frame(vec![pointer_button(166.0, false)]), 150.0);
+        assert!(saved.is_none());
+    }
 }

@@ -1,13 +1,13 @@
 //! Layout and views, following docs/mockups/vijigit-sleek.html: a 40px title bar with
 //! repository tabs, then a gutter-separated shell of elevated panels.
 use super::{
-    App, Intent, Scope, Tab, View,
+    App, Intent, PaneSizes, Scope, Tab, View,
     diff::{self, Layout as DiffLayout},
     icons::{self, Icon},
     power,
     theme::{self, Theme, with_alpha},
     time,
-    widgets::{self, Button, ChipKind},
+    widgets::{self, Button, ChipKind, SplitSide, Splitter},
 };
 use crate::model::{Integration, Preferences};
 use eframe::egui::{
@@ -15,7 +15,7 @@ use eframe::egui::{
     UiBuilder, Vec2, pos2, vec2,
 };
 
-const GAP: f32 = 8.0;
+const GAP: f32 = widgets::SPLITTER_GAP;
 const INSET: f32 = 6.0;
 const TITLE_H: f32 = 40.0;
 const FOOTER_H: f32 = 24.0;
@@ -24,6 +24,8 @@ pub(super) const COMPACT_BREAKPOINT: f32 = 760.0;
 const FILES_BREAKPOINT: f32 = 1280.0;
 const LANE: f32 = 12.0;
 const LANE_PAD: f32 = 10.0;
+const TERMINAL_DEFAULT: f32 = 260.0;
+const TERMINAL_MIN: f32 = 140.0;
 
 pub struct Notice {
     pub key: String,
@@ -93,7 +95,11 @@ pub fn frame(app: &mut App, root: &mut Ui) {
                                 View::Changes => (viewport_h * 0.75).max(320.0) + GAP + 372.0,
                             };
                             let terminal_h = if app.terminal_open {
-                                app.terminal_height.clamp(140.0, viewport_h * 0.7) + GAP
+                                app.panes
+                                    .terminal_height
+                                    .unwrap_or(TERMINAL_DEFAULT)
+                                    .clamp(TERMINAL_MIN, (viewport_h * 0.7).max(TERMINAL_MIN))
+                                    + GAP * 2.0
                             } else {
                                 0.0
                             };
@@ -482,11 +488,6 @@ fn workspace(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme, narrow: bool, v
     let Some(index) = app.active else {
         return;
     };
-    let sidebar_w = if narrow {
-        0.0
-    } else {
-        app.prefs.sidebar_width.clamp(180, 320) as f32
-    };
     let notices = notices(app, &app.tabs[index]);
     let busy = app.busy.is_some();
     let can_commit = app.can_commit();
@@ -494,11 +495,18 @@ fn workspace(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme, narrow: bool, v
     let main = if narrow {
         shell
     } else {
-        let side = Rect::from_min_size(shell.min, vec2(sidebar_w, shell.height()));
+        let (side, rest) = Splitter {
+            side: SplitSide::Left,
+            label: "Repository sidebar",
+            default: 216.0,
+            min: 180.0,
+            max: 360.0,
+        }
+        .show(ui, t, shell, &mut app.panes.sidebar_width);
         t.surface(ui.painter(), side, 12, 1, t.surface1);
         let mut c = child(ui, side);
         sidebar(&mut c, side, t, &mut app.tabs[index], &notices, &mut app.intents);
-        Rect::from_min_max(pos2(side.right() + GAP, shell.top()), shell.max)
+        rest
     };
     let (content, bottom) = if app.terminal_open {
         let max_h = if compact(ui) {
@@ -506,19 +514,32 @@ fn workspace(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme, narrow: bool, v
         } else {
             (viewport_h * 0.7).min(viewport_h - 230.0)
         }
-        .max(140.0);
-        let h = app.terminal_height.clamp(140.0, max_h);
-        let content = Rect::from_min_max(main.min, pos2(main.right(), main.bottom() - h - GAP));
-        let bottom = Rect::from_min_max(pos2(main.left(), content.bottom() + GAP), main.max);
-        // The gutter is the resize handle.
-        let handle = Rect::from_min_max(pos2(main.left(), content.bottom()), pos2(main.right(), bottom.top()));
-        let r = ui.interact(handle, Id::unique("terminal-resize"), Sense::drag());
-        if r.hovered() || r.dragged() {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
-        }
-        if r.dragged() {
-            app.terminal_height = (h - r.drag_delta().y).clamp(140.0, max_h);
-        }
+        .max(TERMINAL_MIN);
+        let mut splitter = Splitter {
+            side: SplitSide::Bottom,
+            label: "Terminal height",
+            default: TERMINAL_DEFAULT,
+            min: TERMINAL_MIN,
+            max: max_h,
+        };
+        let (content, bottom) = if compact(ui) {
+            let h = app
+                .panes
+                .terminal_height
+                .unwrap_or(TERMINAL_DEFAULT)
+                .clamp(TERMINAL_MIN, max_h);
+            let content = Rect::from_min_max(main.min, pos2(main.right(), main.bottom() - h - GAP * 2.0));
+            let terminal_top = content.bottom() + GAP;
+            let terminal_area = Rect::from_min_max(
+                pos2(main.left(), terminal_top),
+                pos2(main.right(), terminal_top + max_h + GAP),
+            );
+            splitter.side = SplitSide::Top;
+            let (bottom, _) = splitter.show(ui, t, terminal_area, &mut app.panes.terminal_height);
+            (content, bottom)
+        } else {
+            splitter.show(ui, t, main, &mut app.panes.terminal_height)
+        };
         (content, Some(bottom))
     } else {
         (main, None)
@@ -526,14 +547,42 @@ fn workspace(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme, narrow: bool, v
     let tab = &mut app.tabs[index];
     match tab.view {
         View::History => {
-            let top_h = if compact(ui) {
-                compact_history_height(viewport_h, tab.commits.len())
+            let available = content.height() - GAP;
+            let (default, min, detail_height) = if compact(ui) {
+                (
+                    available - compact_history_height(viewport_h, tab.commits.len()),
+                    compact_detail_height(ui, content.width(), tab, t) - 180.0,
+                    &mut app.panes.compact_detail_height,
+                )
             } else {
-                ((content.height() - GAP) / 2.1).max(140.0)
+                (
+                    available - (available / 2.1).max(140.0),
+                    140.0,
+                    &mut app.panes.detail_height,
+                )
             };
-            history_view(ui, content, top_h, t, tab, &prefs, busy, &mut app.intents);
+            let (top, bottom) = Splitter {
+                side: SplitSide::Bottom,
+                label: "Commit details height",
+                default,
+                min,
+                max: available - 140.0,
+            }
+            .show(ui, t, content, detail_height);
+            history_view(ui, top, bottom, t, tab, &prefs, &mut app.panes, busy, &mut app.intents);
         }
-        View::Changes => changes_view(ui, content, t, tab, &prefs, busy, can_commit, narrow, &mut app.intents),
+        View::Changes => changes_view(
+            ui,
+            content,
+            t,
+            tab,
+            &prefs,
+            &mut app.panes,
+            busy,
+            can_commit,
+            narrow,
+            &mut app.intents,
+        ),
     }
     if let Some(bottom) = bottom {
         t.surface(ui.painter(), bottom, 12, 1, t.surface1);
@@ -999,22 +1048,21 @@ fn compact_history_height(viewport_h: f32, commit_count: usize) -> f32 {
 #[allow(clippy::too_many_arguments)]
 fn history_view(
     ui: &mut Ui,
-    rect: Rect,
-    top_h: f32,
+    top: Rect,
+    bottom: Rect,
     t: &Theme,
     tab: &mut Tab,
     prefs: &Preferences,
+    panes: &mut PaneSizes,
     busy: bool,
     out: &mut Vec<Intent>,
 ) {
-    let top = Rect::from_min_size(rect.min, vec2(rect.width(), top_h));
-    let bottom = Rect::from_min_max(pos2(rect.left(), top.bottom() + GAP), rect.max);
     t.surface(ui.painter(), top, 12, 1, t.surface1);
     t.surface(ui.painter(), bottom, 12, 1, t.surface1);
     let mut c = child(ui, top);
     history_panel(&mut c, top, t, tab, prefs, busy, out);
     let mut c = child(ui, bottom);
-    detail_panel(&mut c, bottom, t, tab, prefs, busy, out);
+    detail_panel(&mut c, bottom, t, tab, prefs, panes, busy, out);
 }
 
 fn history_panel(
@@ -1632,12 +1680,14 @@ fn compact_detail_height(ui: &Ui, width: f32, tab: &Tab, t: &Theme) -> f32 {
     header + commit_files_height(tab) + INSET * 2.0 + 360.0
 }
 
+#[allow(clippy::too_many_arguments)]
 fn detail_panel(
     ui: &mut Ui,
     rect: Rect,
     t: &Theme,
     tab: &mut Tab,
     prefs: &Preferences,
+    panes: &mut PaneSizes,
     busy: bool,
     out: &mut Vec<Intent>,
 ) {
@@ -1783,19 +1833,30 @@ fn detail_panel(
     } else {
         260.0
     };
-    let (files_rect, well) = if compact {
-        let files = Rect::from_min_size(body_rect.min, vec2(body_rect.width(), commit_files_height(tab)));
+    let (splitter, saved) = if compact {
         (
-            files,
-            Rect::from_min_max(pos2(body_rect.left(), files.bottom() + INSET), body_rect.max),
+            Splitter {
+                side: SplitSide::Top,
+                label: "Commit file list height",
+                default: commit_files_height(tab),
+                min: 40.0,
+                max: body_rect.height() - GAP - 100.0,
+            },
+            &mut panes.commit_files_height,
         )
     } else {
-        let files = Rect::from_min_size(body_rect.min, vec2(files_w, body_rect.height()));
         (
-            files,
-            Rect::from_min_max(pos2(files.right() + INSET, body_rect.top()), body_rect.max),
+            Splitter {
+                side: SplitSide::Left,
+                label: "Commit file list width",
+                default: files_w,
+                min: 160.0,
+                max: body_rect.width() - GAP - 240.0,
+            },
+            &mut panes.commit_files_width,
         )
     };
+    let (files_rect, well) = splitter.show(ui, t, body_rect, saved);
     let mut c = child(ui, files_rect);
     commit_files(&mut c, files_rect, t, tab, out);
     let layout = if prefs.diff_layout == "split" {
@@ -2133,23 +2194,37 @@ fn changes_view(
     t: &Theme,
     tab: &mut Tab,
     prefs: &Preferences,
+    panes: &mut PaneSizes,
     busy: bool,
     can_commit: bool,
     narrow: bool,
     out: &mut Vec<Intent>,
 ) {
-    let left_w = if narrow { 288.0 } else { 320.0 };
     let compact = compact(ui);
-    let (left, right) = if compact {
-        let split = rect.bottom() - (360.0 + INSET * 2.0);
+    let (splitter, saved) = if compact {
         (
-            Rect::from_min_max(rect.min, pos2(rect.right(), split - GAP)),
-            Rect::from_min_max(pos2(rect.left(), split), rect.max),
+            Splitter {
+                side: SplitSide::Top,
+                label: "Changes file list height",
+                default: rect.height() - GAP - 372.0,
+                min: 250.0,
+                max: rect.height() - GAP - 170.0,
+            },
+            &mut panes.changes_files_height,
         )
     } else {
-        let left = Rect::from_min_size(rect.min, vec2(left_w, rect.height()));
-        (left, Rect::from_min_max(pos2(left.right() + GAP, rect.top()), rect.max))
+        (
+            Splitter {
+                side: SplitSide::Left,
+                label: "Changes file list width",
+                default: if narrow { 288.0 } else { 320.0 },
+                min: 235.0,
+                max: rect.width() - GAP - 240.0,
+            },
+            &mut panes.changes_files_width,
+        )
     };
+    let (left, right) = splitter.show(ui, t, rect, saved);
     t.surface(ui.painter(), left, 12, 1, t.surface1);
     t.surface(ui.painter(), right, 12, 1, t.surface1);
     let can = tab.can_write() && !busy;

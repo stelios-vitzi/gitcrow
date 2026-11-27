@@ -16,7 +16,8 @@ mod workflows;
 
 use crate::{model::*, workspace::Workspace};
 use backend::{Msg, Payload, Runner, Tag, Then};
-use eframe::egui::{self, Vec2};
+use eframe::egui;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     sync::{
@@ -29,6 +30,37 @@ use theme::Theme;
 
 const POLL: Duration = Duration::from_secs(4);
 const PAGE: usize = 100;
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct WindowState {
+    window_width: u32,
+    window_height: u32,
+    window_maximized: bool,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        Self {
+            window_width: 1440,
+            window_height: 940,
+            window_maximized: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct PaneSizes {
+    sidebar_width: Option<f32>,
+    detail_height: Option<f32>,
+    compact_detail_height: Option<f32>,
+    commit_files_width: Option<f32>,
+    commit_files_height: Option<f32>,
+    changes_files_width: Option<f32>,
+    changes_files_height: Option<f32>,
+    terminal_height: Option<f32>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -247,20 +279,19 @@ pub struct App {
     overlay: overlays::Overlay,
     prompt: Option<overlays::PromptState>,
     terminal_open: bool,
-    terminal_height: f32,
+    panes: PaneSizes,
+    panes_dirty: Option<Instant>,
     bottom_log: bool,
     sidebar_sheet: bool,
     last_poll: Instant,
     focused: bool,
-    window: (Vec2, bool),
+    window: WindowState,
     intents: Vec<Intent>,
 }
 
 pub fn run() {
     let dir = crate::data_dir();
-    let workspace = std::fs::create_dir_all(&dir)
-        .map_err(AppError::from)
-        .and_then(|_| Workspace::new(&dir.join("vijigit.sqlite")));
+    let workspace = crate::store::private_data_dir(&dir).and_then(|()| Workspace::new(&dir.join("vijigit.sqlite")));
     let workspace = match workspace {
         Ok(w) => Arc::new(w),
         Err(e) => {
@@ -272,7 +303,27 @@ pub fn run() {
             return;
         }
     };
-    let prefs = workspace.store.lock().unwrap().preferences();
+    let backup = workspace
+        .store
+        .lock()
+        .unwrap()
+        .recovery_backup()
+        .map(std::path::Path::to_owned);
+    if let Some(backup) = backup {
+        rfd::MessageDialog::new()
+            .set_title("VijiGit recovered its preferences database")
+            .set_description(format!(
+                "VijiGit created a new preferences database after finding corruption. The previous database is backed up at {}.",
+                backup.display(),
+            ))
+            .set_level(rfd::MessageLevel::Warning)
+            .show();
+    }
+    let window = workspace.store.lock().unwrap().ui_state(None, "window");
+    let (window, window_error): (WindowState, _) = match window {
+        Ok(state) => (state.unwrap_or_default(), None),
+        Err(error) => (WindowState::default(), Some(error)),
+    };
     let icon = image::load_from_memory(include_bytes!("../../assets/icons/128x128.png"))
         .ok()
         .map(|img| {
@@ -288,11 +339,11 @@ pub fn run() {
         .with_title("VijiGit")
         .with_app_id("dev.vijigit.desktop")
         .with_inner_size([
-            prefs.window_width.clamp(480, 3840) as f32,
-            prefs.window_height.clamp(560, 2160) as f32,
+            window.window_width.clamp(480, 3840) as f32,
+            window.window_height.clamp(560, 2160) as f32,
         ])
         .with_min_inner_size([480.0, 560.0])
-        .with_maximized(prefs.window_maximized);
+        .with_maximized(window.window_maximized);
     if cfg!(target_os = "macos") {
         // Keep the native traffic lights; content extends under a transparent title bar.
         viewport = viewport
@@ -317,7 +368,7 @@ pub fn run() {
     let result = eframe::run_native(
         "VijiGit",
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, workspace)))),
+        Box::new(move |cc| Ok(Box::new(App::new(cc, workspace, window, window_error)))),
     );
     if let Err(e) = result {
         rfd::MessageDialog::new()
@@ -331,7 +382,12 @@ pub fn run() {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>, workspace: Arc<Workspace>) -> Self {
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        workspace: Arc<Workspace>,
+        window: WindowState,
+        window_error: Option<AppError>,
+    ) -> Self {
         let ctx = cc.egui_ctx.clone();
         ctx.set_fonts(theme::fonts());
         let texture = |name: &str, bytes: &[u8]| {
@@ -348,7 +404,14 @@ impl App {
         let vijitek_logo = texture("vijitek-logo", include_bytes!("../../assets/icons/vijitek.png"));
         let runner = Runner::new(workspace.clone(), ctx.clone());
         install_prompt(&workspace, &runner);
-        let prefs = workspace.store.lock().unwrap().preferences();
+        let (prefs, panes) = {
+            let store = workspace.store.lock().unwrap();
+            (store.preferences(), store.ui_state(None, "panes"))
+        };
+        let (panes, panes_error) = match panes {
+            Ok(state) => (state.unwrap_or_default(), None),
+            Err(error) => (PaneSizes::default(), Some(error)),
+        };
         let mut app = Self {
             runner,
             logo,
@@ -356,7 +419,7 @@ impl App {
             t: Theme::light(),
             dark: None,
             zoom: 0.0,
-            prefs: prefs.clone(),
+            prefs,
             recent: Vec::new(),
             git_version: String::new(),
             git_warning: None,
@@ -364,20 +427,18 @@ impl App {
             active: None,
             busy: None,
             log: Vec::new(),
-            error: None,
+            error: window_error.or(panes_error),
             toast: None,
             overlay: overlays::Overlay::None,
             prompt: None,
             terminal_open: false,
-            terminal_height: 260.0,
+            panes,
+            panes_dirty: None,
             bottom_log: false,
             sidebar_sheet: false,
             last_poll: Instant::now(),
             focused: true,
-            window: (
-                Vec2::new(prefs.window_width as f32, prefs.window_height as f32),
-                prefs.window_maximized,
-            ),
+            window,
             intents: Vec::new(),
         };
         app.sync_theme(&ctx);
@@ -1643,9 +1704,10 @@ impl App {
                 && !maximized
                 && !vp.minimized.unwrap_or(false)
             {
-                self.window.0 = rect.size();
+                self.window.window_width = rect.width().round() as u32;
+                self.window.window_height = rect.height().round() as u32;
             }
-            self.window.1 = maximized;
+            self.window.window_maximized = maximized;
         });
     }
 
@@ -1714,14 +1776,19 @@ impl App {
         self.intents.extend(intents);
     }
 
-    fn save_window(&mut self) {
-        let mut prefs = self.prefs.clone();
-        prefs.window_maximized = self.window.1;
-        if !self.window.1 && self.window.0.x >= 100.0 {
-            prefs.window_width = self.window.0.x.round() as u32;
-            prefs.window_height = self.window.0.y.round() as u32;
+    fn save_panes(&mut self) {
+        if self.panes_dirty.take().is_some() {
+            let result = self
+                .runner
+                .workspace
+                .store
+                .lock()
+                .unwrap()
+                .save_ui_state(None, "panes", &self.panes);
+            if let Err(error) = result {
+                self.fail(error);
+            }
         }
-        let _ = self.runner.workspace.store.lock().unwrap().save_preferences(&prefs);
     }
 }
 
@@ -1732,7 +1799,19 @@ impl eframe::App for App {
         self.sync_theme(ctx);
         self.tick(ctx);
         self.shortcuts(ctx);
+        let previous_panes = self.panes;
         views::frame(self, ui);
+        if self.panes != previous_panes {
+            self.panes_dirty = Some(Instant::now());
+        }
+        if let Some(changed) = self.panes_dirty {
+            let remaining = Duration::from_millis(220).saturating_sub(changed.elapsed());
+            if remaining.is_zero() {
+                self.save_panes();
+            } else {
+                ctx.request_repaint_after(remaining);
+            }
+        }
         overlays::show(self, ctx);
         let intents = std::mem::take(&mut self.intents);
         for intent in intents {
@@ -1753,7 +1832,14 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.save_window();
+        self.save_panes();
+        let _ = self
+            .runner
+            .workspace
+            .store
+            .lock()
+            .unwrap()
+            .save_ui_state(None, "window", &self.window);
         // Persist drafts synchronously: the process is about to end.
         for tab in &self.tabs {
             if tab.draft_ready {
