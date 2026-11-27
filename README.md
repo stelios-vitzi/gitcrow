@@ -81,7 +81,7 @@ Repository contents and history are never copied into this database.
   - `git.rs`, `workspace.rs`, `store.rs`, `askpass.rs`, `terminal.rs`: backend (Git process runner, repository sessions, SQLite, credential bridge, PTY).
   - `ui/`: native interface (views, overlays, diff viewer, graph layout, highlighting, terminal emulator view, theme, icons).
 - `tests/`: integration tests against real temporary repositories.
-- `assets/`: app icons and the bundled Geist / Geist Mono fonts (SIL Open Font License, see `assets/fonts/OFL.txt`).
+- `assets/`: app icons and the bundled Inter / JetBrains Mono fonts (SIL Open Font License, see `assets/fonts/OFL.txt`).
 - `docs/`: specification, architecture, security, validation status, backlog and the design mockup.
 
 ## CI and releases

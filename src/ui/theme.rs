@@ -233,11 +233,13 @@ impl Theme {
     }
 }
 
-pub const SANS: &str = "geist";
-pub const MEDIUM: &str = "geist-medium";
-pub const SEMIBOLD: &str = "geist-semibold";
-pub const MONO: &str = "geist-mono";
-const MONO_MEDIUM: &str = "geist-mono-medium";
+// Each tier is one weight lighter than its name: body text is Inter Light,
+// "medium" is Regular and "semibold" is Medium, which keeps the UI airy.
+pub const SANS: &str = "inter-light";
+pub const MEDIUM: &str = "inter-regular";
+pub const SEMIBOLD: &str = "inter-medium";
+pub const MONO: &str = "jetbrains-mono-light";
+const MONO_MEDIUM: &str = "jetbrains-mono-regular";
 
 pub fn sans(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
@@ -255,7 +257,8 @@ pub fn mono_medium(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(MONO_MEDIUM.into()))
 }
 
-/// Geist (OFL) is bundled; a few OS fonts are added only as glyph fallbacks for
+/// Inter and JetBrains Mono (OFL, both with full Greek and Cyrillic) are
+/// bundled; a few OS fonts are added only as glyph fallbacks for
 /// symbols and non-Latin scripts the bundled faces do not cover.
 pub fn fonts() -> FontDefinitions {
     let mut defs = FontDefinitions::empty();
@@ -263,11 +266,14 @@ pub fn fonts() -> FontDefinitions {
         defs.font_data
             .insert(name.into(), Arc::new(FontData::from_static(bytes)));
     };
-    add(SANS, include_bytes!("../../assets/fonts/Geist-Regular.ttf"));
-    add(MEDIUM, include_bytes!("../../assets/fonts/Geist-Medium.ttf"));
-    add(SEMIBOLD, include_bytes!("../../assets/fonts/Geist-SemiBold.ttf"));
-    add(MONO, include_bytes!("../../assets/fonts/GeistMono-Regular.ttf"));
-    add(MONO_MEDIUM, include_bytes!("../../assets/fonts/GeistMono-Medium.ttf"));
+    add(SANS, include_bytes!("../../assets/fonts/Inter-Light.ttf"));
+    add(MEDIUM, include_bytes!("../../assets/fonts/Inter-Regular.ttf"));
+    add(SEMIBOLD, include_bytes!("../../assets/fonts/Inter-Medium.ttf"));
+    add(MONO, include_bytes!("../../assets/fonts/JetBrainsMono-Light.ttf"));
+    add(
+        MONO_MEDIUM,
+        include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf"),
+    );
     let mut fallbacks = Vec::new();
     for path in system_fallbacks() {
         if let Ok(bytes) = std::fs::read(path) {

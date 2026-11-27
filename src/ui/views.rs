@@ -18,7 +18,7 @@ use eframe::egui::{
 const GAP: f32 = widgets::SPLITTER_GAP;
 const INSET: f32 = 6.0;
 const TITLE_H: f32 = 40.0;
-const TABS_H: f32 = 34.0;
+const TABS_H: f32 = 30.0;
 const FOOTER_H: f32 = 24.0;
 const SIDEBAR_BREAKPOINT: f32 = 1040.0;
 pub(super) const COMPACT_BREAKPOINT: f32 = 760.0;
@@ -373,8 +373,8 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
     let cy = rect.center().y;
     let mut x = rect.left() + GAP;
     let mut ui = child(ui, rect);
-    let tab_h = if compact { 36.0 } else { 26.0 };
-    let plus = if compact { 36.0 } else { 28.0 };
+    let tab_h = if compact { 36.0 } else { 22.0 };
+    let plus = if compact { 36.0 } else { 24.0 };
     let name_width = |available: f32| (available - 36.0).clamp(1.0, 160.0);
     let open_width = plus + 4.0;
     // Which tabs fit before `limit`: (index, width, label cap) for each visible tab, plus the hidden ones.
@@ -384,7 +384,7 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
             widgets::elided(
                 ui.painter(),
                 &tab.info.name,
-                theme::medium(11.5),
+                theme::medium(10.5),
                 t.text1,
                 name_width(limit - x - open_width),
             )
@@ -401,7 +401,7 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
             };
             let available = limit - x - open_width - reserve;
             let max_label = if active { name_width(available) } else { 160.0 };
-            let g = widgets::elided(ui.painter(), &tab.info.name, theme::medium(11.5), t.text1, max_label);
+            let g = widgets::elided(ui.painter(), &tab.info.name, theme::medium(10.5), t.text1, max_label);
             let w = g.size().x + 10.0 + 6.0 + 20.0;
             if w + 4.0 > available && !active {
                 hidden.push(i);
@@ -450,7 +450,7 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
             t.focus_outline(ui.painter(), r, 6);
         }
         let color = if active || response.hovered() { t.text1 } else { t.text2 };
-        let g = widgets::elided(ui.painter(), label, theme::medium(11.5), color, max_label);
+        let g = widgets::elided(ui.painter(), label, theme::medium(10.5), color, max_label);
         ui.painter()
             .galley(pos2(r.left() + 10.0, cy - g.size().y / 2.0), g, color);
         let cr = Rect::from_center_size(pos2(r.right() - 6.0 - 8.0, cy), Vec2::splat(16.0));
