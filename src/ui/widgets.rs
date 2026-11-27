@@ -152,8 +152,6 @@ impl Splitter {
 pub enum Kind {
     Ghost,
     Primary,
-    /// Ghost styling but with primary-text colour, used for the branch picker.
-    Strong,
 }
 
 pub struct Button<'a> {
@@ -166,8 +164,6 @@ pub struct Button<'a> {
     enabled: bool,
     width: Option<f32>,
     height: Option<f32>,
-    trailing: Option<Icon>,
-    max_label_width: Option<f32>,
 }
 impl<'a> Button<'a> {
     pub fn new(label: &'a str) -> Self {
@@ -181,8 +177,6 @@ impl<'a> Button<'a> {
             enabled: true,
             width: None,
             height: None,
-            trailing: None,
-            max_label_width: None,
         }
     }
     pub fn icon(icon: Icon) -> Self {
@@ -210,10 +204,6 @@ impl<'a> Button<'a> {
         }
         self
     }
-    pub fn strong(mut self) -> Self {
-        self.kind = Kind::Strong;
-        self
-    }
     pub fn small(mut self) -> Self {
         self.small = true;
         self
@@ -228,15 +218,6 @@ impl<'a> Button<'a> {
     }
     pub fn height(mut self, height: f32) -> Self {
         self.height = Some(height);
-        self
-    }
-    pub fn trailing(mut self, icon: Icon) -> Self {
-        self.trailing = Some(icon);
-        self
-    }
-
-    pub fn max_label_width(mut self, width: f32) -> Self {
-        self.max_label_width = Some(width);
         self
     }
 
@@ -263,7 +244,7 @@ impl<'a> Button<'a> {
         }
         let text_w = |s: &str, f: FontId| ui.painter().layout_no_wrap(s.to_owned(), f, Color32::WHITE).size().x;
         if let Some(label) = self.label {
-            w += text_w(label, font.clone()).min(self.max_label_width.unwrap_or(f32::INFINITY));
+            w += text_w(label, font.clone());
             items += 1;
         }
         if let Some(count) = &self.count {
@@ -272,10 +253,6 @@ impl<'a> Button<'a> {
         }
         if let Some(kbd) = self.kbd {
             w += kbd_width(ui, kbd);
-            items += 1;
-        }
-        if self.trailing.is_some() {
-            w += 12.0;
             items += 1;
         }
         w += gap * (items.max(1) - 1) as f32;
@@ -303,7 +280,6 @@ impl<'a> Button<'a> {
         let painter = ui.painter_at(rect.expand(8.0));
         let radius = CornerRadius::same(if self.small { 4 } else { 6 });
         let mut fg = match self.kind {
-            Kind::Strong => t.text1,
             _ if hovered => t.text1,
             _ => t.text2,
         };
@@ -369,9 +345,7 @@ impl<'a> Button<'a> {
             }
             if let Some(label) = self.label {
                 let kbd_w = self.kbd.map_or(0.0, |key| kbd_width(ui, key) + gap);
-                let max_w = self
-                    .max_label_width
-                    .or_else(|| self.kbd.map(|_| rect.right() - pad - x - kbd_w));
+                let max_w = self.kbd.map(|_| rect.right() - pad - x - kbd_w);
                 let g = if let Some(max_w) = max_w {
                     elided(&painter, label, font.clone(), fg, max_w)
                 } else {
@@ -388,9 +362,7 @@ impl<'a> Button<'a> {
             if let Some(count) = &self.count {
                 let c = with_alpha(fg, 0.72);
                 let g = painter.layout_no_wrap(count.clone(), font.clone(), c);
-                let w = g.size().x;
                 painter.galley(pos2(x, cy - g.size().y / 2.0), g, c);
-                x += w + gap;
             }
             if let Some(kbd) = self.kbd {
                 let on_accent = self.kind == Kind::Primary;
@@ -400,14 +372,6 @@ impl<'a> Button<'a> {
                     pos2(rect.right() - pad - kbd_width(ui, kbd), cy),
                     kbd,
                     on_accent,
-                );
-            }
-            if let Some(trailing) = self.trailing {
-                icons::paint(
-                    &painter,
-                    Rect::from_min_size(pos2(x, cy - 6.0), Vec2::splat(12.0)),
-                    trailing,
-                    t.text3,
                 );
             }
         }

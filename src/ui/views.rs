@@ -314,7 +314,35 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         }
         right -= 4.0;
     }
-    // Command palette trigger, centred on the window and clamped between the clusters.
+    if let Some(index) = app.active {
+        right -= control;
+        let r = Rect::from_min_size(pos2(right, cy - control / 2.0), Vec2::splat(control));
+        if Button::icon(Icon::Terminal)
+            .enabled(app.tabs[index].can_write())
+            .show_at(&mut ui, t, r, Id::unique("title-terminal"))
+            .on_hover_text("Terminal · Ctrl `")
+            .clicked()
+        {
+            app.intents.push(Intent::ToggleTerminal);
+        }
+        right -= 4.0;
+    }
+    // Sync actions sit at the centre of the window; the command palette field is centred in
+    // the space between the logo and them.
+    let mut sync = None;
+    if let Some(index) = app.active {
+        let cx = rect.center().x;
+        sync = Some(sync_group(
+            &mut ui,
+            t,
+            &app.tabs[index],
+            app.busy.is_some(),
+            if compact { (x, x) } else { (x, 2.0 * cx - x) },
+            cy,
+            compact,
+            &mut app.intents,
+        ));
+    }
     if compact {
         let r = Rect::from_center_size(pos2(right - 20.0, cy), vec2(40.0, 36.0));
         if Button::icon(Icon::Search)
@@ -326,10 +354,18 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         }
         return;
     }
-    let (min_x, max_x) = (x + 16.0, right - 16.0);
-    let w = (rect.width() * 0.36).min(440.0).min(max_x - min_x);
+    let (min_x, max_x) = match sync {
+        Some(group) => (x + 16.0, group.left() - 16.0),
+        None => (x + 16.0, right - 16.0),
+    };
+    let w = (rect.width() * 0.24).min(320.0).min(max_x - min_x);
     if w > 120.0 {
-        let left = (rect.center().x - w / 2.0).clamp(min_x, max_x - w);
+        let center = if sync.is_some() {
+            (min_x + max_x) / 2.0
+        } else {
+            rect.center().x
+        };
+        let left = (center - w / 2.0).clamp(min_x, max_x - w);
         let r = Rect::from_min_size(pos2(left, cy - 14.0), vec2(w, 28.0));
         let response = ui.interact(r, Id::unique("palette-trigger"), Sense::click());
         let fill = if response.hovered() {
@@ -363,6 +399,121 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
             app.intents.push(Intent::Palette(Scope::All));
         }
     }
+}
+
+/// Fetch, pull and push for the active repository, grouped in one sunken container centred
+/// between `left` and `right` (never starting left of `left`). Returns the group rect.
+#[allow(clippy::too_many_arguments)]
+fn sync_group(
+    ui: &mut Ui,
+    t: &Theme,
+    tab: &Tab,
+    busy: bool,
+    (left, right): (f32, f32),
+    cy: f32,
+    compact: bool,
+    out: &mut Vec<Intent>,
+) -> Rect {
+    let outer = if compact { 36.0 } else { 28.0 };
+    let pad = 2.0;
+    let h = outer - pad * 2.0;
+    let can = tab.can_write() && !busy;
+    let remote_ok = can && !tab.remotes.is_empty();
+    let recovering = Integration::in_progress(tab.status.operation.as_deref()).is_some()
+        || tab.status.files.iter().any(|f| f.conflict);
+    let ahead = tab.status.ahead;
+
+    let fetch = if compact {
+        Button::icon(Icon::Fetch)
+    } else {
+        Button::new("Fetch").with_icon(Icon::Fetch)
+    }
+    .height(h)
+    .enabled(remote_ok)
+    .primary(tab.new_remote_commits);
+    let fetch_tip = if tab.new_remote_commits {
+        "New remote commits fetched"
+    } else {
+        "Fetch from remote"
+    };
+
+    let mut pull = match (recovering, compact) {
+        (true, true) => Button::icon(Icon::Alert),
+        (true, false) => Button::new("Review").with_icon(Icon::Alert),
+        (false, true) => Button::icon(Icon::Down),
+        (false, false) => Button::new("Pull").with_icon(Icon::Down),
+    }
+    .height(h)
+    .enabled(if recovering {
+        can
+    } else {
+        remote_ok && tab.status.upstream.is_some()
+    });
+    if !recovering && tab.status.behind > 0 && !compact {
+        pull = pull.count(tab.status.behind);
+    }
+    let pull_tip = if recovering {
+        "Review operation"
+    } else {
+        "Pull (fast-forward only)"
+    };
+
+    let mut push = if compact {
+        Button::icon(Icon::Up)
+    } else {
+        Button::new("Push").with_icon(Icon::Up)
+    }
+    .height(h)
+    .primary(
+        remote_ok
+            && (ahead > 0
+                || tab.status.upstream.is_none() && !tab.status.branch.is_empty() && !tab.status.head.is_empty()),
+    )
+    .enabled(remote_ok && !recovering);
+    if ahead > 0 && !compact {
+        push = push.count(ahead);
+    }
+    let push_tip = if tab.status.upstream.is_none() {
+        "Publish branch"
+    } else {
+        "Push"
+    };
+
+    let sizes = [fetch.measure(ui), pull.measure(ui), push.measure(ui)];
+    let inner_w: f32 = sizes.iter().map(|s| s.x).sum::<f32>() + 2.0 * 2.0;
+    let group_w = inner_w + pad * 2.0;
+    let x = (left + (right - left - group_w) / 2.0).max(left);
+    let group = Rect::from_min_size(pos2(x, cy - outer / 2.0), vec2(group_w, outer));
+    ui.painter().rect_filled(group, 8, t.sunken);
+    let mut bx = group.left() + pad;
+    let mut place = |w: f32| {
+        let r = Rect::from_min_size(pos2(bx, cy - h / 2.0), vec2(w, h));
+        bx += w + 2.0;
+        r
+    };
+    let (rf, rp, ru) = (place(sizes[0].x), place(sizes[1].x), place(sizes[2].x));
+    if fetch
+        .show_at(ui, t, rf, Id::unique("title-fetch"))
+        .on_hover_text(fetch_tip)
+        .clicked()
+    {
+        out.push(Intent::Fetch);
+    }
+    if pull
+        .show_at(ui, t, rp, Id::unique("title-pull"))
+        .on_hover_text(pull_tip)
+        .clicked()
+    {
+        out.push(if recovering { Intent::Integrate } else { Intent::Pull });
+    }
+    if push
+        .show_at(ui, t, ru, Id::unique("title-push"))
+        .on_hover_text(push_tip)
+        .clicked()
+    {
+        out.push(Intent::Push);
+    }
+    group
 }
 
 // ── Repository tabs ──────────────────────────────────────────────────
@@ -1090,7 +1241,7 @@ fn ref_row(
 
 fn compact_history_height(viewport_h: f32, commit_count: usize) -> f32 {
     let list_h = 28.0 + commit_count.max(2) as f32 * 34.0;
-    list_h.min((viewport_h + 48.0 + GAP) * 0.56) + 92.0
+    list_h.min((viewport_h + 48.0 + GAP) * 0.56) + 16.0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1113,6 +1264,7 @@ fn history_view(
     detail_panel(&mut c, bottom, t, tab, prefs, panes, busy, out);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn history_panel(
     ui: &mut Ui,
     rect: Rect,
@@ -1122,190 +1274,9 @@ fn history_panel(
     busy: bool,
     out: &mut Vec<Intent>,
 ) {
-    let can = tab.can_write() && !busy;
     let compact = compact(ui);
-    let control = if compact { 36.0 } else { 28.0 };
-    // Toolbar
-    let bar = Rect::from_min_size(rect.min + vec2(INSET, 0.0), vec2(rect.width() - INSET * 2.0, 40.0));
-    let bar = if compact { bar.translate(vec2(0.0, 4.0)) } else { bar };
-    let mut bui = ui.new_child(
-        UiBuilder::new()
-            .max_rect(bar)
-            .layout(egui::Layout::left_to_right(Align::Center)),
-    );
-    bui.spacing_mut().item_spacing.x = 4.0;
-    let branch = if tab.status.branch.is_empty() {
-        "…"
-    } else {
-        tab.status.branch.as_str()
-    };
-    if Button::new(branch)
-        .with_icon(Icon::Branch)
-        .strong()
-        .trailing(Icon::ChevDown)
-        .max_label_width(if compact {
-            (bar.width() - 205.0).clamp(20.0, 150.0)
-        } else {
-            (bar.width() * 0.29).min(224.0)
-        })
-        .enabled(!tab.info.bare)
-        .show(&mut bui, t)
-        .on_hover_text("Switch branch")
-        .clicked()
-    {
-        out.push(Intent::Palette(Scope::Branches));
-    }
-    if !compact {
-        bui.add_space(12.0);
-    }
-    let remote_ok = can && !tab.remotes.is_empty();
-    let mut fetch = Button::icon(Icon::Fetch).enabled(remote_ok);
-    if !compact {
-        fetch = Button::new("Fetch").with_icon(Icon::Fetch).enabled(remote_ok);
-    } else {
-        fetch = fetch.height(control);
-    }
-    let fetch_tip = if tab.new_remote_commits {
-        "New remote commits fetched"
-    } else {
-        "Fetch from remote"
-    };
-    if fetch
-        .primary(tab.new_remote_commits)
-        .show(&mut bui, t)
-        .on_hover_text(fetch_tip)
-        .clicked()
-    {
-        out.push(Intent::Fetch);
-    }
-    let recovering = Integration::in_progress(tab.status.operation.as_deref()).is_some()
-        || tab.status.files.iter().any(|f| f.conflict);
-    let mut pull = if recovering && compact {
-        Button::icon(Icon::Alert).height(control)
-    } else if recovering {
-        Button::new("Review").with_icon(Icon::Alert)
-    } else if compact {
-        Button::icon(Icon::Down).height(control)
-    } else {
-        Button::new("Pull").with_icon(Icon::Down)
-    }
-    .enabled(if recovering {
-        can
-    } else {
-        remote_ok && tab.status.upstream.is_some()
-    });
-    if !recovering && tab.status.behind > 0 && !compact {
-        pull = pull.count(tab.status.behind);
-    }
-    if pull
-        .show(&mut bui, t)
-        .on_hover_text(if recovering {
-            "Review operation"
-        } else {
-            "Pull (fast-forward only)"
-        })
-        .clicked()
-    {
-        out.push(if recovering { Intent::Integrate } else { Intent::Pull });
-    }
-    let ahead = tab.status.ahead;
-    let mut push = if compact {
-        Button::icon(Icon::Up).height(control)
-    } else {
-        Button::new("Push").with_icon(Icon::Up)
-    }
-    .primary(
-        remote_ok
-            && (ahead > 0
-                || tab.status.upstream.is_none() && !tab.status.branch.is_empty() && !tab.status.head.is_empty()),
-    )
-    .enabled(remote_ok && !recovering);
-    if ahead > 0 && !compact {
-        push = push.count(ahead);
-    }
-    let tip = if tab.status.upstream.is_none() {
-        "Publish branch"
-    } else {
-        "Push"
-    };
-    if push.show(&mut bui, t).on_hover_text(tip).clicked() {
-        out.push(Intent::Push);
-    }
-    // Right side: filter + terminal.
-    let search_w = if ui.ctx().content_rect().width() <= SIDEBAR_BREAKPOINT {
-        200.0
-    } else {
-        220.0
-    };
-    let tr = Rect::from_min_size(
-        pos2(bar.right() - control, bar.center().y - control / 2.0),
-        Vec2::splat(control),
-    );
-    if Button::icon(Icon::Terminal)
-        .enabled(tab.can_write())
-        .show_at(ui, t, tr, Id::unique("toolbar-terminal"))
-        .on_hover_text("Terminal · Ctrl `")
-        .clicked()
-    {
-        out.push(Intent::ToggleTerminal);
-    }
-    let mut sr = if compact {
-        Rect::from_min_size(pos2(bar.left(), bar.bottom() + 6.0), vec2(bar.width(), 36.0))
-    } else {
-        Rect::from_min_size(
-            pos2(tr.left() - 4.0 - search_w, bar.center().y - 14.0),
-            vec2(search_w, 28.0),
-        )
-    };
-    if let Some(oid) = &tab.history_anchor {
-        let button_rect = Rect::from_min_size(sr.min, vec2(control, sr.height()));
-        if Button::icon(Icon::History)
-            .show_at(ui, t, button_rect, Id::unique("show-all-commits"))
-            .on_hover_text(format!("History from {}. Show all commits", &oid[..8]))
-            .clicked()
-        {
-            out.push(Intent::AllHistory);
-        }
-        sr.min.x += control + 4.0;
-    }
-    let before = tab.query.clone();
-    let response = widgets::field_at(
-        ui,
-        t,
-        sr,
-        Id::unique(("history-search", &tab.info.id)),
-        &mut tab.query,
-        "Filter commits",
-        Some(Icon::Search),
-        false,
-        theme::sans(if compact { 16.0 } else { 12.0 }),
-        0.0,
-    );
-    if tab.query != before {
-        tab.query_changed = Some(std::time::Instant::now());
-    }
-    if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        tab.query.clear();
-        tab.query_changed = Some(std::time::Instant::now());
-    }
-    if tab.loading {
-        widgets::spinner(
-            ui.painter(),
-            pos2(
-                if compact { sr.right() - 14.0 } else { sr.left() - 14.0 },
-                sr.center().y,
-            ),
-            5.0,
-            t.text3,
-            ui.input(|i| i.time),
-        );
-    }
-    // List
     let list = Rect::from_min_max(
-        pos2(
-            rect.left() + INSET,
-            if compact { sr.bottom() + INSET } else { bar.bottom() },
-        ),
+        pos2(rect.left() + INSET, rect.top() + 6.0),
         pos2(rect.right() - INSET, rect.bottom() - INSET),
     );
     let row_h = if compact {
@@ -1349,6 +1320,28 @@ fn history_panel(
         Sense::hover(),
     )
     .on_hover_text("Diamonds mark remote-tracking branch tips.");
+    let mut spin_x = head.right() - 10.0;
+    if let Some(oid) = &tab.history_anchor {
+        let r = Rect::from_min_size(pos2(head.right() - 22.0, head.top()), Vec2::splat(22.0));
+        if Button::icon(Icon::History)
+            .small()
+            .show_at(ui, t, r, Id::unique("show-all-commits"))
+            .on_hover_text(format!("History from {}. Show all commits", &oid[..8]))
+            .clicked()
+        {
+            out.push(Intent::AllHistory);
+        }
+        spin_x = r.left() - 12.0;
+    }
+    if tab.loading {
+        widgets::spinner(
+            ui.painter(),
+            pos2(spin_x, head.center().y),
+            5.0,
+            t.text3,
+            ui.input(|i| i.time),
+        );
+    }
     let body = Rect::from_min_max(pos2(list.left(), head.bottom()), list.max);
     if tab.commits.is_empty() {
         let mut c = child(ui, body);
