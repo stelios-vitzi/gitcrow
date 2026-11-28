@@ -327,7 +327,11 @@ pub enum Intent {
     StageHunk(u32),
     DiscardFile(String, DiscardTarget),
     DiscardHunk(u32),
-    Ignore(String, IgnoreTarget),
+    /// Add a .gitignore rule; `true` also stops tracking the matching files.
+    Ignore(String, IgnoreTarget, bool),
+    /// Open the template picker (true when the repository already has a .gitignore).
+    GitignoreDialog(bool),
+    IgnoreTemplates(Vec<String>),
     Commit,
     /// Toggle amending HEAD from the commit composer.
     SetAmend(bool),
@@ -2175,12 +2179,32 @@ Recent log:
                     ));
                 }
             }
-            Intent::Ignore(path, target) => {
+            Intent::Ignore(path, target, untrack) => {
                 if let Some(repo) = self.repo_id() {
                     self.mutate(
                         "Add .gitignore rule",
-                        Request::Ignore { repo, path, target },
-                        Some("Added rule to .gitignore".into()),
+                        Request::Ignore {
+                            repo,
+                            path,
+                            target,
+                            untrack,
+                        },
+                        Some(if untrack {
+                            "Added rule to .gitignore and stopped tracking".into()
+                        } else {
+                            "Added rule to .gitignore".into()
+                        }),
+                        Then::Refresh,
+                    );
+                }
+            }
+            Intent::GitignoreDialog(exists) => self.overlay = overlays::Overlay::gitignore(exists),
+            Intent::IgnoreTemplates(templates) => {
+                if let Some(repo) = self.repo_id() {
+                    self.mutate(
+                        "Add .gitignore templates",
+                        Request::IgnoreTemplates { repo, templates },
+                        Some("Updated .gitignore".into()),
                         Then::Refresh,
                     );
                 }

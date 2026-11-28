@@ -241,6 +241,7 @@ impl Workspace {
                         | Request::PreviewDiscard { .. }
                         | Request::Discard { .. }
                         | Request::Ignore { .. }
+                        | Request::IgnoreTemplates { .. }
                         | Request::Reset { .. }
                         | Request::Fetch { .. }
                         | Request::Commit { .. }
@@ -414,9 +415,14 @@ impl Workspace {
                         operations::discard(&git, &path, target, &fingerprint)?;
                         Ok(Value::Null)
                     }
-                    Request::Ignore { path, target, .. } => {
-                        operations::add_ignore(&git, &path, target)?;
+                    Request::Ignore {
+                        path, target, untrack, ..
+                    } => {
+                        operations::ignore_and_untrack(&git, &path, target, untrack)?;
                         Ok(Value::Null)
+                    }
+                    Request::IgnoreTemplates { templates, .. } => {
+                        Ok(json!(operations::add_ignore_templates(&git, &templates)?))
                     }
                     Request::Reset {
                         oid,
@@ -936,6 +942,7 @@ fn request_repo(request: &Request) -> Option<&str> {
         | Request::PreviewDiscard { repo, .. }
         | Request::Discard { repo, .. }
         | Request::Ignore { repo, .. }
+        | Request::IgnoreTemplates { repo, .. }
         | Request::Reset { repo, .. }
         | Request::Fetch { repo, .. }
         | Request::Commit { repo, .. }

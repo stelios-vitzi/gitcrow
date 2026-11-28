@@ -3069,19 +3069,55 @@ fn unstaged_file_menu(ui: &mut Ui, file: &FileChange, enabled: bool, out: &mut V
         out.push(Intent::DiscardFile(file.path.clone(), target));
         ui.close();
     }
-    if file.worktree == "?" {
-        if ui.add_enabled(enabled, egui::Button::new("Ignore this path")).clicked() {
-            out.push(Intent::Ignore(file.path.clone(), IgnoreTarget::Path));
-            ui.close();
-        }
-        if let Some(extension) = IgnoreTarget::extension(&file.path)
-            && ui
-                .add_enabled(enabled, egui::Button::new(format!("Ignore .{extension} files")))
-                .clicked()
-        {
-            out.push(Intent::Ignore(file.path.clone(), IgnoreTarget::Extension));
-            ui.close();
-        }
+}
+
+/// "Add to .gitignore" submenu for any changed file. A tracked file is also removed
+/// from the index, since a rule alone never stops Git tracking it; the file stays on disk.
+fn ignore_menu(ui: &mut Ui, file: &FileChange, enabled: bool, out: &mut Vec<Intent>) {
+    let tracked = file.index != "?";
+    let enabled = enabled && !file.conflict && !file.submodule;
+    let hint = if tracked {
+        "Adds a rule and stops tracking the matching files. They stay on disk; commit to record the removal."
+    } else {
+        "Adds a rule to the root .gitignore."
+    };
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.menu_button("Add to .gitignore", |ui| {
+            let mut item = |ui: &mut Ui, text: String, path: &str, target: IgnoreTarget| {
+                if ui.button(text).on_hover_text(hint).clicked() {
+                    out.push(Intent::Ignore(path.to_owned(), target, tracked));
+                    ui.close();
+                }
+            };
+            let (dir, base) = widgets::split_path(&file.path);
+            item(ui, format!("This file ({base})"), &file.path, IgnoreTarget::Path);
+            if let Some(extension) = IgnoreTarget::extension(&file.path) {
+                item(
+                    ui,
+                    format!("All .{extension} files"),
+                    &file.path,
+                    IgnoreTarget::Extension,
+                );
+            }
+            if !dir.is_empty() {
+                item(ui, format!("Folder {dir}/"), dir, IgnoreTarget::Path);
+            }
+        });
+    });
+}
+
+/// Right-click menu for the empty space of the changes lists: create or extend the
+/// root .gitignore from the built-in templates.
+fn changes_background_menu(ui: &mut Ui, tab: &Tab, can: bool, out: &mut Vec<Intent>) {
+    let exists = std::path::Path::new(&tab.info.path).join(".gitignore").is_file();
+    let label = if exists {
+        "Add .gitignore templates…"
+    } else {
+        "Create .gitignore…"
+    };
+    if ui.add_enabled(can, egui::Button::new(label)).clicked() {
+        out.push(Intent::GitignoreDialog(exists));
+        ui.close();
     }
 }
 
@@ -3115,6 +3151,9 @@ fn diff_well(
         widgets::context_menu(&path_response, |ui| {
             if !staged && let Some(file) = tab.unstaged_files().find(|file| file.path == path) {
                 unstaged_file_menu(ui, file, enabled, out);
+            }
+            if let Some(file) = tab.status.files.iter().find(|file| file.path == path) {
+                ignore_menu(ui, file, enabled, out);
             }
             for (label, intent) in [
                 ("Unified diff", Intent::SetLayout(DiffLayout::Unified)),
@@ -3557,6 +3596,9 @@ fn change_group(
         ));
     }
     let list = Rect::from_min_max(pos2(rect.left(), hr.bottom() + 2.0), rect.max);
+    // Registered before the rows, so rows stay on top and keep their own menus.
+    let background = ui.interact(list, Id::unique(("changes-background", staged_group)), Sense::click());
+    widgets::context_menu(&background, |ui| changes_background_menu(ui, tab, can, out));
     let mut c = child(ui, list);
     if files.is_empty() {
         empty_row(
@@ -3668,6 +3710,7 @@ fn change_group(
                             if !staged_group {
                                 unstaged_file_menu(ui, f, can, out);
                             }
+                            ignore_menu(ui, f, can, out);
                             if ui
                                 .add_enabled(can && !f.conflict, egui::Button::new(stage_label))
                                 .clicked()

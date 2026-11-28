@@ -1167,6 +1167,7 @@ fn everyday_ignore_appends_literal_rules_and_preserves_the_index() {
         repo: f.repo.id.clone(),
         path: path.into(),
         target,
+        untrack: false,
     };
     f.run(ignore(literal, IgnoreTarget::Path)).unwrap();
     f.run(ignore("one.log", IgnoreTarget::Extension)).unwrap();
@@ -1189,6 +1190,59 @@ fn everyday_ignore_appends_literal_rules_and_preserves_the_index() {
         f.run(ignore("line\nbreak", IgnoreTarget::Path)).unwrap_err().code,
         "ignore"
     );
+}
+
+#[test]
+fn everyday_ignore_can_stop_tracking_files_but_keeps_them_on_disk() {
+    let f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    fs::create_dir(git.cwd.join("logs")).unwrap();
+    f.write("secret.env", "token");
+    f.write("top.log", "a");
+    f.write("logs/deep.log", "b");
+    f.write("keep.txt", "c");
+    f.commit("Initial");
+    let ignore = |path: &str, target| Request::Ignore {
+        repo: f.repo.id.clone(),
+        path: path.into(),
+        target,
+        untrack: true,
+    };
+    f.run(ignore("secret.env", IgnoreTarget::Path)).unwrap();
+    f.run(ignore("top.log", IgnoreTarget::Extension)).unwrap();
+    let tracked = git.text(&["ls-files"], false).unwrap();
+    assert_eq!(tracked.lines().collect::<Vec<_>>(), ["keep.txt"]);
+    for path in ["secret.env", "top.log", "logs/deep.log"] {
+        assert!(git.cwd.join(path).is_file(), "{path} must stay on disk");
+    }
+    assert_eq!(
+        fs::read_to_string(git.cwd.join(".gitignore")).unwrap(),
+        "/secret.env\n*.log\n"
+    );
+}
+
+#[test]
+fn everyday_ignore_templates_create_and_extend_without_duplicates() {
+    let f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    let add = |names: &[&str]| Request::IgnoreTemplates {
+        repo: f.repo.id.clone(),
+        templates: names.iter().map(|s| (*s).to_owned()).collect(),
+    };
+    f.run(add(&["Rust", "macOS"])).unwrap();
+    let first = fs::read_to_string(git.cwd.join(".gitignore")).unwrap();
+    assert!(first.starts_with("# Rust\n/target/\n"), "{first}");
+    assert!(first.contains("\n\n# macOS\n.DS_Store\n"), "{first}");
+    // Rules already present are skipped; a template adding nothing gets no header.
+    assert_eq!(f.run(add(&["Rust"])).unwrap(), 0);
+    f.run(add(&["Node", "React / Vite"])).unwrap();
+    let text = fs::read_to_string(git.cwd.join(".gitignore")).unwrap();
+    assert_eq!(text.matches("\nnode_modules/\n").count(), 1);
+    assert_eq!(text.matches("# Rust").count(), 1);
+    assert_eq!(f.run(add(&["Nope"])).unwrap_err().code, "ignore");
+    assert_eq!(f.run(add(&[])).unwrap_err().code, "ignore");
 }
 
 #[test]

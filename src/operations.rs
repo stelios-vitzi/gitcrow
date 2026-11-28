@@ -40,6 +40,129 @@ pub fn reset(git: &Git, oid: &str, head: &str, branch: &str, mode: ResetMode) ->
     Ok(())
 }
 
+/// The root .gitignore opened for appending (created when missing), with its bytes.
+fn open_ignore(git: &Git) -> Result<(fs::File, Vec<u8>)> {
+    let ignore = git.cwd.join(".gitignore");
+    match ignore.symlink_metadata() {
+        Ok(meta) if meta.is_file() => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+        Ok(_) => return Err(AppError::new("ignore", "The root .gitignore must be a regular file.")),
+    }
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(ignore)?;
+    let mut contents = Vec::new();
+    file.read_to_end(&mut contents)?;
+    if contents.contains(&0) {
+        return Err(AppError::new(
+            "ignore",
+            "The root .gitignore contains NUL bytes. Open it in an editor.",
+        ));
+    }
+    Ok((file, contents))
+}
+
+/// The file's line ending (CRLF when it already uses one) and the separator needed
+/// before appending, so new lines never join the last existing one.
+fn ignore_layout(contents: &[u8]) -> (&'static str, &'static str) {
+    let rules = contents.strip_prefix(b"\xef\xbb\xbf").unwrap_or(contents);
+    let newline = if contents
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .is_some_and(|i| i > 0 && contents[i - 1] == b'\r')
+    {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let separator = if rules.is_empty() || contents.ends_with(b"\n") {
+        ""
+    } else {
+        newline
+    };
+    (newline, separator)
+}
+
+/// Append the named built-in templates to the root .gitignore, skipping rules it
+/// already has. Returns how many rules were added.
+pub fn add_ignore_templates(git: &Git, names: &[String]) -> Result<usize> {
+    let templates = names
+        .iter()
+        .map(|name| {
+            crate::ignore_templates::find(name)
+                .ok_or_else(|| AppError::new("ignore", format!("Unknown .gitignore template \"{name}\".")))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if templates.is_empty() {
+        return Err(AppError::new("ignore", "Select at least one template."));
+    }
+    let (mut file, contents) = open_ignore(git)?;
+    let text = String::from_utf8_lossy(contents.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&contents)).into_owned();
+    let mut seen: HashSet<String> = text.lines().map(|line| line.trim_end().to_owned()).collect();
+    let (newline, separator) = ignore_layout(&contents);
+    let mut out = String::new();
+    let mut added = 0;
+    for template in templates {
+        let rules: Vec<&str> = template
+            .rules
+            .lines()
+            .filter(|rule| seen.insert((*rule).to_owned()))
+            .collect();
+        if rules.is_empty() {
+            continue;
+        }
+        if !(out.is_empty() && text.trim().is_empty()) {
+            out.push_str(newline);
+        }
+        out.push_str(&format!("# {}{newline}", template.name));
+        for rule in &rules {
+            out.push_str(rule);
+            out.push_str(newline);
+        }
+        added += rules.len();
+    }
+    if added > 0 {
+        file.write_all(format!("{separator}{out}").as_bytes())?;
+    }
+    Ok(added)
+}
+
+/// Add a rule for `path` (or its extension) and, with `untrack`, remove the files it
+/// now covers from the index so Git stops tracking them. Working files are kept.
+pub fn ignore_and_untrack(git: &Git, path: &str, target: IgnoreTarget, untrack: bool) -> Result<()> {
+    add_ignore(git, path, target)?;
+    if !untrack {
+        return Ok(());
+    }
+    // Pathspec magic is off by default; enable it to say exactly literal or glob.
+    let spec = match target {
+        IgnoreTarget::Path => format!(":(literal){path}"),
+        IgnoreTarget::Extension => {
+            let extension =
+                IgnoreTarget::extension(path).ok_or_else(|| AppError::new("ignore", "This file has no extension."))?;
+            format!(":(glob)**/*.{extension}")
+        }
+    };
+    git.run(
+        &[
+            "--no-literal-pathspecs",
+            "rm",
+            "--cached",
+            "-r",
+            "--quiet",
+            "--ignore-unmatch",
+            "--",
+            &spec,
+        ],
+        true,
+        None,
+    )?;
+    Ok(())
+}
+
 pub fn add_ignore(git: &Git, path: &str, target: IgnoreTarget) -> Result<()> {
     validate_path(path)?;
     if path.contains(['\r', '\n']) {
@@ -64,26 +187,7 @@ pub fn add_ignore(git: &Git, path: &str, target: IgnoreTarget) -> Result<()> {
         rule.push(ch);
     }
 
-    let ignore = git.cwd.join(".gitignore");
-    match ignore.symlink_metadata() {
-        Ok(meta) if meta.is_file() => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => return Err(err.into()),
-        Ok(_) => return Err(AppError::new("ignore", "The root .gitignore must be a regular file.")),
-    }
-    let mut file = fs::OpenOptions::new()
-        .read(true)
-        .append(true)
-        .create(true)
-        .open(ignore)?;
-    let mut contents = Vec::new();
-    file.read_to_end(&mut contents)?;
-    if contents.contains(&0) {
-        return Err(AppError::new(
-            "ignore",
-            "The root .gitignore contains NUL bytes. Open it in an editor.",
-        ));
-    }
+    let (mut file, contents) = open_ignore(git)?;
     let rules = contents.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&contents);
     // A later negation can override an identical rule earlier in the file.
     let last_rule = rules
@@ -93,20 +197,7 @@ pub fn add_ignore(git: &Git, path: &str, target: IgnoreTarget) -> Result<()> {
     if last_rule == Some(rule.as_bytes()) {
         return Ok(());
     }
-    let newline = if contents
-        .iter()
-        .rposition(|b| *b == b'\n')
-        .is_some_and(|i| i > 0 && contents[i - 1] == b'\r')
-    {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let separator = if rules.is_empty() || contents.ends_with(b"\n") {
-        ""
-    } else {
-        newline
-    };
+    let (newline, separator) = ignore_layout(&contents);
     file.write_all(format!("{separator}{rule}{newline}").as_bytes())?;
     Ok(())
 }
