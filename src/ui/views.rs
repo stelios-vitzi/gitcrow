@@ -11,7 +11,8 @@ use super::{
     workflows,
 };
 use crate::model::{
-    DiscardTarget, FileChange, FlowKind, GitRef, IgnoreTarget, Integration, Preferences, Request, StashAction,
+    DiscardTarget, FileChange, FlowKind, GitRef, IgnoreTarget, Integration, Preferences, Repository, Request,
+    StashAction,
 };
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, ResizeDirection, Sense, Shape, Stroke, Ui,
@@ -70,7 +71,10 @@ pub fn frame(app: &mut App, root: &mut Ui) {
             let narrow = false;
             let title_h = if compact(ui) { 48.0 } else { TITLE_H };
             let title = Rect::from_min_size(full.min, vec2(full.width(), title_h));
-            let tabs_h = if app.tabs.is_empty() {
+            // Last session's tabs are reopening: lay out the repository shell from the first
+            // frame so it does not jump in once they arrive.
+            let pending = app.active.is_none() && app.restoring.is_some();
+            let tabs_h = if app.tabs.is_empty() && !pending {
                 0.0
             } else if compact(ui) {
                 44.0
@@ -84,11 +88,13 @@ pub fn frame(app: &mut App, root: &mut Ui) {
                 pos2(full.left() + GAP, tabs.bottom()),
                 pos2(
                     full.right() - GAP,
-                    full.bottom() - if app.active.is_some() { GAP } else { FOOTER_H },
+                    full.bottom() - if app.active.is_some() || pending { GAP } else { FOOTER_H },
                 ),
             );
             titlebar(app, ui, title, &t, narrow);
-            if !app.tabs.is_empty() {
+            if pending && app.tabs.is_empty() {
+                pending_tabbar(app, ui, tabs, &t);
+            } else if !app.tabs.is_empty() {
                 tabbar(app, ui, tabs, &t);
             }
             if app.active.is_some() {
@@ -135,7 +141,9 @@ pub fn frame(app: &mut App, root: &mut Ui) {
                 if narrow && app.sidebar_sheet {
                     sidebar_sheet(app, ui, shell, &t);
                 }
-            } else if !app.restoring {
+            } else if pending {
+                pending_workspace(app, ui, shell, &t);
+            } else {
                 welcome(app, ui, shell, &t);
             }
             footer(app, ui, full, &t);
@@ -324,11 +332,13 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         }
         right -= 4.0;
     }
-    if let Some(index) = app.active {
+    // While last session's tabs reopen, the repository controls show disabled in place.
+    let pending = app.active.is_none() && app.restoring.is_some();
+    if app.active.is_some() || pending {
         right -= control;
         let r = Rect::from_min_size(pos2(right, cy - control / 2.0), Vec2::splat(control));
         if Button::icon(Icon::Terminal)
-            .enabled(app.tabs[index].can_write())
+            .enabled(app.tab().is_some_and(Tab::can_write))
             .show_at(&mut ui, t, r, Id::unique("title-terminal"))
             .on_hover_text("Terminal · Ctrl `")
             .clicked()
@@ -340,12 +350,12 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
     // Sync actions sit at the centre of the window; the command palette field is centred in
     // the space between the logo and them.
     let mut sync = None;
-    if let Some(index) = app.active {
+    if app.active.is_some() || pending {
         let cx = rect.center().x;
         sync = Some(sync_group(
             &mut ui,
             t,
-            &app.tabs[index],
+            app.active.and_then(|i| app.tabs.get(i)),
             app.busy.is_some(),
             if compact { (x, x) } else { (x, 2.0 * cx - x) },
             cy,
@@ -413,17 +423,32 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
 
 /// Fetch, pull and push for the active repository, grouped in one sunken container centred
 /// between `left` and `right` (never starting left of `left`). Returns the group rect.
+/// Without a tab (its repository is still opening) every button shows disabled.
 #[allow(clippy::too_many_arguments)]
 fn sync_group(
     ui: &mut Ui,
     t: &Theme,
-    tab: &Tab,
+    tab: Option<&Tab>,
     busy: bool,
     (left, right): (f32, f32),
     cy: f32,
     compact: bool,
     out: &mut Vec<Intent>,
 ) -> Rect {
+    let placeholder;
+    let (tab, opening) = match tab {
+        Some(tab) => (tab, false),
+        None => {
+            placeholder = Tab::new(Repository {
+                id: String::new(),
+                name: String::new(),
+                path: String::new(),
+                trusted: false,
+                bare: false,
+            });
+            (&placeholder, true)
+        }
+    };
     let outer = if compact { 38.0 } else { 30.0 };
     let pad = 4.0;
     let gap = 5.0;
@@ -484,7 +509,7 @@ fn sync_group(
     if ahead > 0 && !compact {
         push = push.count(ahead);
     }
-    let push_tip = if tab.status.upstream.is_none() {
+    let push_tip = if tab.status.upstream.is_none() && !opening {
         "Publish branch"
     } else {
         "Push"
@@ -677,6 +702,89 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
     {
         app.intents.push(Intent::OpenDialog);
     }
+}
+
+/// The tab row while last session's repositories reopen: their names, inert, with the one
+/// that was active raised, then the working open-repository button.
+fn pending_tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
+    let Some((names, active)) = &app.restoring else {
+        return;
+    };
+    let compact = compact(ui);
+    let cy = rect.center().y;
+    let mut x = rect.left() + GAP;
+    let mut ui = child(ui, rect);
+    let tab_h = if compact { 36.0 } else { 22.0 };
+    let plus = if compact { 36.0 } else { 24.0 };
+    let limit = rect.right() - GAP - plus - 4.0;
+    for (i, name) in names.iter().enumerate() {
+        let current = *active == Some(i) || (active.is_none() && i == 0);
+        let g = widgets::elided(ui.painter(), name, theme::medium(10.5), t.text2, 160.0);
+        let w = g.size().x + 10.0 + 6.0 + 20.0;
+        if x + w > limit {
+            break;
+        }
+        let r = Rect::from_min_size(pos2(x, cy - tab_h / 2.0), vec2(w, tab_h));
+        let color = if current {
+            t.surface(ui.painter(), r, 6, 1, t.surface1);
+            t.accent_text
+        } else {
+            t.text3
+        };
+        ui.painter()
+            .galley(pos2(r.left() + 10.0, cy - g.size().y / 2.0), g, color);
+        x += w + 4.0;
+    }
+    let r = Rect::from_center_size(pos2(x + plus / 2.0, cy), Vec2::splat(plus));
+    if Button::icon(Icon::Plus)
+        .show_at(&mut ui, t, r, Id::unique("open-repo"))
+        .on_hover_text("Open repository · Ctrl O")
+        .clicked()
+    {
+        app.intents.push(Intent::OpenDialog);
+    }
+}
+
+/// The repository shell, empty, while last session's tabs reopen: the sidebar at its saved
+/// width and the main panel with a quiet progress line.
+fn pending_workspace(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
+    let (side, main) = Splitter {
+        side: SplitSide::Left,
+        label: "Repository sidebar",
+        default: 216.0,
+        min: 180.0_f32.min(shell.width() * 0.35),
+        max: 360.0_f32.min(shell.width() * 0.45),
+    }
+    .show(ui, t, shell, &mut app.panes.sidebar_width);
+    t.surface(ui.painter(), side, 12, 1, t.surface1);
+    let foot_h = 36.0;
+    let body_bottom = side.bottom() - foot_h;
+    ui.painter().hline(
+        (side.left() + 10.0)..=(side.right() - 10.0),
+        body_bottom,
+        egui::Stroke::new(1.0, t.hairline),
+    );
+    let mut fc = child(ui, side);
+    let cy = body_bottom + foot_h / 2.0;
+    credit(app, &mut fc, side.left() + 12.0, cy, t);
+    fc.painter().text(
+        pos2(side.right() - 12.0, cy),
+        Align2::RIGHT_CENTER,
+        concat!("v", env!("CARGO_PKG_VERSION")),
+        theme::sans(11.0),
+        t.text3,
+    );
+    t.surface(ui.painter(), main, 12, 1, t.surface1);
+    let g = ui
+        .painter()
+        .layout_no_wrap("Opening repositories…".into(), theme::sans(11.5), t.text3);
+    let w = 11.0 + 10.0 + g.size().x;
+    let left = main.center().x - w / 2.0;
+    let time = ui.input(|i| i.time);
+    widgets::spinner(ui.painter(), pos2(left + 5.5, main.center().y), 5.5, t.text3, time);
+    ui.painter()
+        .galley(pos2(left + 21.0, main.center().y - g.size().y / 2.0), g, t.text3);
+    ui.ctx().request_repaint();
 }
 
 // ── Workspace shell ──────────────────────────────────────────────────
@@ -3978,7 +4086,7 @@ fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
 /// Bottom strip of the welcome screen: the credit and the Git version. With a repository
 /// open the credit lives at the foot of the sidebar instead.
 fn footer(app: &App, ui: &mut Ui, full: Rect, t: &Theme) {
-    if app.active.is_some() {
+    if app.active.is_some() || app.restoring.is_some() {
         return;
     }
     let cy = full.bottom() - FOOTER_H / 2.0;

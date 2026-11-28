@@ -372,8 +372,9 @@ pub struct App {
     runner: Runner,
     logo: Option<egui::TextureHandle>,
     vijitek_logo: Option<egui::TextureHandle>,
-    /// Last session's tabs are still reopening; the welcome page waits for them.
-    restoring: bool,
+    /// Names of last session's tabs while they reopen, and which one was active; the
+    /// repository layout is shown as a placeholder meanwhile instead of the welcome page.
+    restoring: Option<(Vec<String>, Option<usize>)>,
     t: Theme,
     dark: Option<bool>,
     zoom: f32,
@@ -528,7 +529,7 @@ impl App {
             runner,
             logo,
             vijitek_logo,
-            restoring: false,
+            restoring: None,
             t: Theme::light(),
             dark: None,
             zoom: 0.0,
@@ -702,7 +703,7 @@ impl App {
                 _ => {}
             },
             Tag::Restore => {
-                self.restoring = false;
+                self.restoring = None;
                 if let Ok(Payload::Restore(repos, active)) = result {
                     self.restore_tabs(repos, active);
                     self.poll_background();
@@ -1031,7 +1032,20 @@ impl App {
         if session.open.is_empty() {
             return;
         }
-        self.restoring = true;
+        let names = session
+            .open
+            .iter()
+            .map(|path| {
+                std::path::Path::new(path)
+                    .file_name()
+                    .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned())
+            })
+            .collect();
+        let active = session
+            .active
+            .as_ref()
+            .and_then(|a| session.open.iter().position(|p| p == a));
+        self.restoring = Some((names, active));
         self.runner.spawn(
             Tag::Restore,
             Arc::new(AtomicBool::new(false)),
