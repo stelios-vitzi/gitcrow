@@ -133,6 +133,11 @@ pub enum Tag {
     DraftLoaded {
         repo: String,
     },
+    /// HEAD's message, loaded into the composer when amend is switched on.
+    AmendMessage {
+        repo: String,
+        head: String,
+    },
     Trust {
         repo: String,
     },

@@ -274,9 +274,107 @@ impl Theme {
         }
     }
 
+    /// Fill for a carved (inset) well: a shade darker than the canvas it is cut into.
+    pub fn carved_fill(&self) -> Color32 {
+        let k = if self.dark { 0.16 } else { 0.045 };
+        super::widgets::lerp(self.canvas, Color32::BLACK, k)
+    }
+
+    /// Neumorphic inset: a well cut into the surface, shaded along its top-left inner edge
+    /// and catching light along its bottom-right lip.
+    pub fn carved(&self, painter: &Painter, rect: Rect, radius: u8, fill: Color32) {
+        let cr = CornerRadius::same(radius);
+        painter.rect_filled(rect, cr, fill);
+        let (dark_a, light_a) = if self.dark { (0.45, 0.07) } else { (0.13, 0.75) };
+        let shade = oklch(self.shadow_color.0, self.shadow_color.1, H, dark_a);
+        // Shadow along the top-left inner edge, light along the bottom-right lip. Both bands
+        // follow the same rounded outline as the fill, fading to nothing inward.
+        inner_band(painter, rect, radius as f32, [3.0, 5.0, 0.0, 0.0], shade);
+        inner_band(
+            painter,
+            rect,
+            radius as f32,
+            [0.0, 0.0, 1.5, 2.0],
+            Color32::from_white_alpha((255.0 * light_a) as u8),
+        );
+    }
+
+    /// Neumorphic raised pad: a dark shadow falling bottom-right and a light one top-left.
+    pub fn raised(&self, painter: &Painter, rect: Rect, radius: u8) {
+        let cr = CornerRadius::same(radius);
+        let (dark_a, light_a) = if self.dark { (0.45, 0.05) } else { (0.16, 0.9) };
+        let light = Color32::from_white_alpha((255.0 * light_a) as u8);
+        painter.add(
+            Shadow {
+                offset: [-1, -1],
+                blur: 4,
+                spread: 0,
+                color: light,
+            }
+            .as_shape(rect, cr),
+        );
+        painter.add(
+            Shadow {
+                offset: [1, 1],
+                blur: 4,
+                spread: 0,
+                color: oklch(self.shadow_color.0, self.shadow_color.1, H, dark_a),
+            }
+            .as_shape(rect, cr),
+        );
+        painter.rect_filled(rect, cr, self.surface2);
+    }
+
     pub fn focus_outline(&self, painter: &Painter, rect: Rect, radius: u8) {
         painter.rect_stroke(rect, radius, Stroke::new(2.0, self.focus_ring), StrokeKind::Outside);
     }
+}
+
+/// Points around a rounded rectangle, a fixed number per corner, starting at the
+/// top-left corner and going clockwise. Equal counts let two outlines be stitched together.
+fn rounded_outline(rect: Rect, radius: f32) -> Vec<egui::Pos2> {
+    const SEG: usize = 10;
+    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0).max(0.0);
+    let centers = [
+        egui::pos2(rect.left() + r, rect.top() + r),
+        egui::pos2(rect.right() - r, rect.top() + r),
+        egui::pos2(rect.right() - r, rect.bottom() - r),
+        egui::pos2(rect.left() + r, rect.bottom() - r),
+    ];
+    let mut points = Vec::with_capacity(4 * (SEG + 1));
+    for (corner, c) in centers.iter().enumerate() {
+        let start = std::f32::consts::PI * (1.0 + corner as f32 * 0.5);
+        for i in 0..=SEG {
+            let a = start + std::f32::consts::FRAC_PI_2 * i as f32 / SEG as f32;
+            points.push(egui::pos2(c.x + r * a.cos(), c.y + r * a.sin()));
+        }
+    }
+    points
+}
+
+/// A gradient band just inside a rounded rect: `color` at the edge, fading to transparent
+/// at an inset of `[left, top, right, bottom]` pixels. Sides with zero inset get nothing.
+fn inner_band(painter: &Painter, rect: Rect, radius: f32, [l, t, r, b]: [f32; 4], color: Color32) {
+    let inset = Rect::from_min_max(rect.min + Vec2::new(l, t), rect.max - Vec2::new(r, b));
+    if inset.width() <= 0.0 || inset.height() <= 0.0 {
+        return;
+    }
+    let outer = rounded_outline(rect, radius);
+    let inner = rounded_outline(inset, (radius - l.min(t).min(r).min(b)).max(0.0));
+    let mut mesh = egui::epaint::Mesh::default();
+    let clear = with_alpha(color, 0.0);
+    for (o, i) in outer.iter().zip(&inner) {
+        mesh.colored_vertex(*o, color);
+        mesh.colored_vertex(*i, clear);
+    }
+    let n = outer.len() as u32;
+    for k in 0..n {
+        let next = (k + 1) % n;
+        let (o0, i0, o1, i1) = (2 * k, 2 * k + 1, 2 * next, 2 * next + 1);
+        mesh.add_triangle(o0, i0, o1);
+        mesh.add_triangle(i0, i1, o1);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 // Each tier is one weight lighter than its name: body text is Inter Light,

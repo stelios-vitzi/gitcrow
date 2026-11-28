@@ -535,25 +535,6 @@ impl Doc {
                             theme::mono(10.5),
                             t.text3,
                         );
-                        if let Some(actions) = &actions {
-                            let mut right = origin.x + viewport.max.x - 8.0;
-                            for (label, discard) in [(actions.stage_label, false), ("Discard hunk", true)] {
-                                if discard && !actions.discard {
-                                    continue;
-                                }
-                                let btn = Button::new(label).small().enabled(actions.enabled);
-                                let size = btn.measure(ui);
-                                let r = Rect::from_min_size(pos2(right - size.x, y + (h - size.y) / 2.0), size);
-                                right = r.left() - 6.0;
-                                if btn.show_at(ui, t, r, id.with(("hunk", line.hunk, discard))).clicked() {
-                                    action = Some(if discard {
-                                        Action::DiscardHunk(line.hunk)
-                                    } else {
-                                        Action::StageHunk(line.hunk)
-                                    });
-                                }
-                            }
-                        }
                         continue;
                     }
                     let half = content_w / 2.0;
@@ -643,6 +624,81 @@ impl Doc {
                             galley,
                             t.text1,
                         );
+                    }
+                }
+                // Hunk actions appear only while the pointer is over a hunk: the whole
+                // hunk is outlined and its buttons float at the top-right corner.
+                if let Some(actions) = &actions
+                    && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
+                    && ui.rect_contains_pointer(rect)
+                {
+                    let row_hunk = |r: usize| {
+                        let index = if split {
+                            self.split[r].left.or(self.split[r].right).unwrap_or(0)
+                        } else {
+                            r as u32
+                        };
+                        self.lines[index as usize].hunk
+                    };
+                    let rel = pointer.y - origin.y;
+                    let row = offsets.partition_point(|&y| y <= rel).saturating_sub(1).min(rows - 1);
+                    let hunk = row_hunk(row);
+                    // Rows are ordered by hunk, so its extent is two binary searches.
+                    let lower = |pred: &dyn Fn(usize) -> bool| {
+                        let (mut lo, mut hi) = (0, rows);
+                        while lo < hi {
+                            let mid = (lo + hi) / 2;
+                            if pred(mid) {
+                                lo = mid + 1;
+                            } else {
+                                hi = mid;
+                            }
+                        }
+                        lo
+                    };
+                    let start = lower(&|r| row_hunk(r) < hunk);
+                    let end = lower(&|r| row_hunk(r) <= hunk);
+                    let left = origin.x + viewport.min.x;
+                    let right = origin.x + viewport.max.x;
+                    let area = Rect::from_min_max(
+                        pos2(left + 1.0, origin.y + offsets[start]),
+                        pos2(right - 1.0, origin.y + offsets[end]),
+                    );
+                    painter.rect(
+                        area,
+                        4.0,
+                        with_alpha(t.accent_tint, 0.35),
+                        egui::Stroke::new(1.0, with_alpha(t.accent, 0.55)),
+                        egui::StrokeKind::Inside,
+                    );
+                    // Keep the buttons visible when the hunk's top has scrolled away.
+                    let top = area.top().max(origin.y + viewport.min.y) + 4.0;
+                    let mut x = right - 8.0;
+                    for (label, discard) in [(actions.stage_label, false), ("Discard hunk", true)] {
+                        if discard && !actions.discard {
+                            continue;
+                        }
+                        let btn = Button::new(label)
+                            .small()
+                            .enabled(actions.enabled)
+                            .color(Color32::WHITE);
+                        let size = btn.measure(ui);
+                        let r = Rect::from_min_size(pos2(x - size.x, top), size);
+                        x = r.left() - 6.0;
+                        painter.rect(
+                            r,
+                            4.0,
+                            with_alpha(t.accent, 0.82),
+                            egui::Stroke::new(1.0, t.accent_hover),
+                            egui::StrokeKind::Inside,
+                        );
+                        if btn.show_at(ui, t, r, id.with(("hunk", hunk, discard))).clicked() {
+                            action = Some(if discard {
+                                Action::DiscardHunk(hunk)
+                            } else {
+                                Action::StageHunk(hunk)
+                            });
+                        }
                     }
                 }
                 if response.secondary_clicked()

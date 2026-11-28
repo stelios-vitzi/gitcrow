@@ -132,6 +132,8 @@ pub struct Tab {
     pub draft: Draft,
     draft_ready: bool,
     pub draft_dirty: Option<Instant>,
+    /// The composer amends HEAD instead of creating a commit.
+    pub amend: bool,
     pub loading: bool,
     pub detail_loading: bool,
     pub file_loading: bool,
@@ -197,6 +199,7 @@ impl Tab {
             },
             draft_ready: false,
             draft_dirty: None,
+            amend: false,
             loading: false,
             detail_loading: false,
             file_loading: false,
@@ -320,6 +323,8 @@ pub enum Intent {
     DiscardHunk(u32),
     Ignore(String, IgnoreTarget),
     Commit,
+    /// Toggle amending HEAD from the commit composer.
+    SetAmend(bool),
     BranchDialog(&'static str, String, String),
     CreateTag(String),
     DeleteTag(GitRef),
@@ -820,6 +825,24 @@ impl App {
                     }
                 }
             }
+            Tag::AmendMessage { repo, head } => {
+                if let Some(tab) = self.tab_by_id(&repo) {
+                    match result {
+                        // Fill the composer only if it is still amending the same, untouched HEAD.
+                        Ok(Payload::Draft(draft))
+                            if tab.amend
+                                && tab.status.head == head
+                                && tab.draft.subject.trim().is_empty()
+                                && tab.draft.body.trim().is_empty() =>
+                        {
+                            tab.draft = draft;
+                            tab.draft_dirty = Some(Instant::now());
+                        }
+                        Err(e) => self.fail(e),
+                        _ => {}
+                    }
+                }
+            }
             Tag::Trust { repo } => match result {
                 Ok(Payload::Repo(info)) => {
                     if let Some(tab) = self.tab_by_id(&repo) {
@@ -875,7 +898,9 @@ impl App {
                                         subject: String::new(),
                                         body: String::new(),
                                     };
-                                    tab.draft_dirty = None;
+                                    // An amend leaves the saved draft in place; save the cleared one.
+                                    tab.draft_dirty = tab.amend.then(Instant::now);
+                                    tab.amend = false;
                                 }
                                 self.refresh(true);
                             }
@@ -1524,11 +1549,50 @@ impl App {
         );
     }
 
+    /// Turn amend mode on or off; turning it on loads HEAD's message into an empty composer.
+    fn set_amend(&mut self, on: bool) {
+        let Some(index) = self.active else {
+            return;
+        };
+        let tab = &mut self.tabs[index];
+        tab.amend = on;
+        if !on
+            || tab.status.head.is_empty()
+            || !tab.draft.subject.trim().is_empty()
+            || !tab.draft.body.trim().is_empty()
+        {
+            return;
+        }
+        let repo = tab.info.id.clone();
+        let head = tab.status.head.clone();
+        self.runner.request(
+            Tag::AmendMessage {
+                repo: repo.clone(),
+                head: head.clone(),
+            },
+            Request::CommitMessage { repo, oid: head },
+            Arc::new(AtomicBool::new(false)),
+            |v| {
+                let message: String = backend::decode(v)?;
+                let message = message.trim_end();
+                let (subject, body) = message.split_once('\n').unwrap_or((message, ""));
+                Ok(Payload::Draft(Draft {
+                    subject: subject.trim().to_owned(),
+                    body: body.trim_start_matches(['\n', '\r']).to_owned(),
+                }))
+            },
+        );
+    }
+
     pub fn can_commit(&self) -> bool {
         self.tab().is_some_and(|t| {
             t.can_write()
                 && self.busy.is_none()
-                && t.staged_files().next().is_some()
+                && if t.amend {
+                    !t.status.head.is_empty()
+                } else {
+                    t.staged_files().next().is_some()
+                }
                 && !t.draft.subject.trim().is_empty()
                 && t.status.operation.is_none()
                 && !t.status.files.iter().any(|f| f.conflict)
@@ -1544,6 +1608,29 @@ impl App {
         };
         self.save_draft(index);
         let tab = &self.tabs[index];
+        let then = Then::Committed {
+            repo: tab.info.id.clone(),
+            subject: tab.draft.subject.clone(),
+        };
+        if tab.amend {
+            let body = tab.draft.body.trim_end();
+            let mut message = tab.draft.subject.trim().to_owned();
+            if !body.is_empty() {
+                message.push_str("\n\n");
+                message.push_str(body);
+            }
+            message.push('\n');
+            let head = tab.status.head.clone();
+            let toast = format!("Amended {}", &head[..7.min(head.len())]);
+            let request = Request::Amend {
+                repo: tab.info.id.clone(),
+                head,
+                branch: tab.status.branch.clone(),
+                message,
+            };
+            self.mutate("Amend", request, Some(toast), then);
+            return;
+        }
         let count = tab.staged_files().count();
         let toast = format!(
             "Committed {count} file{} to {}",
@@ -1554,10 +1641,6 @@ impl App {
             repo: tab.info.id.clone(),
             subject: tab.draft.subject.clone(),
             body: tab.draft.body.clone(),
-        };
-        let then = Then::Committed {
-            repo: tab.info.id.clone(),
-            subject: tab.draft.subject.clone(),
         };
         self.mutate("Commit", request, Some(toast), then);
     }
@@ -1941,6 +2024,7 @@ impl App {
                 }
             }
             Intent::Commit => self.commit(),
+            Intent::SetAmend(on) => self.set_amend(on),
             Intent::BranchDialog(action, name, target) => {
                 self.overlay = overlays::Overlay::branch(action, name, target)
             }

@@ -23,7 +23,6 @@ const INSET: f32 = 6.0;
 const TITLE_H: f32 = 40.0;
 const TABS_H: f32 = 30.0;
 const FOOTER_H: f32 = 24.0;
-const SIDEBAR_BREAKPOINT: f32 = 1040.0;
 pub(super) const COMPACT_BREAKPOINT: f32 = 760.0;
 const FILES_BREAKPOINT: f32 = 1280.0;
 const LANE: f32 = 14.0;
@@ -67,7 +66,8 @@ pub fn frame(app: &mut App, root: &mut Ui) {
         .show(root, |ui| {
             let full = ui.max_rect();
             ambient(ui, full, &t);
-            let narrow = full.width() <= SIDEBAR_BREAKPOINT;
+            // The sidebar is always shown now; no window width hides it behind a toggle.
+            let narrow = false;
             let title_h = if compact(ui) { 48.0 } else { TITLE_H };
             let title = Rect::from_min_size(full.min, vec2(full.width(), title_h));
             let tabs_h = if app.tabs.is_empty() {
@@ -78,9 +78,14 @@ pub fn frame(app: &mut App, root: &mut Ui) {
                 TABS_H
             };
             let tabs = Rect::from_min_size(title.left_bottom(), vec2(full.width(), tabs_h));
+            // With a repository open the panels reach the window's bottom edge; the welcome
+            // screen keeps a footer strip for the credit and Git version.
             let shell = Rect::from_min_max(
                 pos2(full.left() + GAP, tabs.bottom()),
-                pos2(full.right() - GAP, full.bottom() - FOOTER_H),
+                pos2(
+                    full.right() - GAP,
+                    full.bottom() - if app.active.is_some() { GAP } else { FOOTER_H },
+                ),
             );
             titlebar(app, ui, title, &t, narrow);
             if !app.tabs.is_empty() {
@@ -88,6 +93,8 @@ pub fn frame(app: &mut App, root: &mut Ui) {
             }
             if app.active.is_some() {
                 if compact(ui) {
+                    // Sidebar pinned at the left; the stacked workspace scrolls beside it.
+                    let shell = side_panel(app, ui, shell, &t);
                     let mut scroll = child(ui, shell);
                     scroll.spacing_mut().scroll.floating = false;
                     let viewport_h = shell.height();
@@ -372,11 +379,11 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         let r = Rect::from_min_size(pos2(left, cy - 14.0), vec2(w, 28.0));
         let response = ui.interact(r, Id::unique("palette-trigger"), Sense::click());
         let fill = if response.hovered() {
-            widgets::lerp(t.sunken, t.press, 0.35)
+            widgets::lerp(t.carved_fill(), t.press, 0.35)
         } else {
-            t.sunken
+            t.carved_fill()
         };
-        ui.painter().rect_filled(r, 6, fill);
+        t.carved(ui.painter(), r, 8, fill);
         if response.has_focus() {
             t.focus_outline(ui.painter(), r, 6);
         }
@@ -417,8 +424,9 @@ fn sync_group(
     compact: bool,
     out: &mut Vec<Intent>,
 ) -> Rect {
-    let outer = if compact { 36.0 } else { 28.0 };
-    let pad = 2.0;
+    let outer = if compact { 38.0 } else { 30.0 };
+    let pad = 4.0;
+    let gap = 5.0;
     let h = outer - pad * 2.0;
     let can = tab.can_write() && !busy;
     let remote_ok = can && !tab.remotes.is_empty();
@@ -483,18 +491,23 @@ fn sync_group(
     };
 
     let sizes = [fetch.measure(ui), pull.measure(ui), push.measure(ui)];
-    let inner_w: f32 = sizes.iter().map(|s| s.x).sum::<f32>() + 2.0 * 2.0;
+    let inner_w: f32 = sizes.iter().map(|s| s.x).sum::<f32>() + gap * 2.0;
     let group_w = inner_w + pad * 2.0;
     let x = (left + (right - left - group_w) / 2.0).max(left);
     let group = Rect::from_min_size(pos2(x, cy - outer / 2.0), vec2(group_w, outer));
-    ui.painter().rect_filled(group, 8, t.sunken);
+    // Raised buttons sitting in a carved tray.
+    t.carved(ui.painter(), group, 9, t.carved_fill());
     let mut bx = group.left() + pad;
     let mut place = |w: f32| {
-        let r = Rect::from_min_size(pos2(bx, cy - h / 2.0), vec2(w, h));
-        bx += w + 2.0;
+        // Lifted 1px: the buttons' shadow falls downward and visually eats the bottom gap.
+        let r = Rect::from_min_size(pos2(bx, cy - h / 2.0 - 1.0), vec2(w, h));
+        bx += w + gap;
         r
     };
     let (rf, rp, ru) = (place(sizes[0].x), place(sizes[1].x), place(sizes[2].x));
+    for r in [rf, rp, ru] {
+        t.raised(ui.painter(), r, 6);
+    }
     if fetch
         .show_at(ui, t, rf, Id::unique("title-fetch"))
         .on_hover_text(fetch_tip)
@@ -716,29 +729,57 @@ fn notices(app: &App, tab: &Tab) -> Vec<Notice> {
     list
 }
 
+/// The repository sidebar at the left of `shell`; returns the space to its right.
+/// It stays at every window width, giving up width (down to ~35% of the shell) before hiding.
+fn side_panel(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) -> Rect {
+    let Some(index) = app.active else {
+        return shell;
+    };
+    let notices = notices(app, &app.tabs[index]);
+    let (side, rest) = Splitter {
+        side: SplitSide::Left,
+        label: "Repository sidebar",
+        default: 216.0,
+        min: 180.0_f32.min(shell.width() * 0.35),
+        max: 360.0_f32.min(shell.width() * 0.45),
+    }
+    .show(ui, t, shell, &mut app.panes.sidebar_width);
+    t.surface(ui.painter(), side, 12, 1, t.surface1);
+    // Credit at the foot of the sidebar, under a hairline.
+    let foot_h = 36.0;
+    let body = Rect::from_min_max(side.min, pos2(side.right(), side.bottom() - foot_h));
+    let mut c = child(ui, body);
+    sidebar(&mut c, body, t, &mut app.tabs[index], &notices, &mut app.intents);
+    ui.painter().hline(
+        (side.left() + 10.0)..=(side.right() - 10.0),
+        body.bottom(),
+        egui::Stroke::new(1.0, t.hairline),
+    );
+    let mut fc = child(ui, side);
+    let cy = body.bottom() + foot_h / 2.0;
+    credit(app, &mut fc, side.left() + 12.0, cy, t);
+    fc.painter().text(
+        pos2(side.right() - 12.0, cy),
+        Align2::RIGHT_CENTER,
+        concat!("v", env!("CARGO_PKG_VERSION")),
+        theme::sans(11.0),
+        t.text3,
+    );
+    rest
+}
+
+/// `narrow`: the sidebar is drawn by the caller, so the workspace takes all of `shell`.
 fn workspace(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme, narrow: bool, viewport_h: f32) {
     let Some(index) = app.active else {
         return;
     };
-    let notices = notices(app, &app.tabs[index]);
     let busy = app.busy.is_some();
     let can_commit = app.can_commit();
     let prefs = app.prefs.clone();
     let main = if narrow {
         shell
     } else {
-        let (side, rest) = Splitter {
-            side: SplitSide::Left,
-            label: "Repository sidebar",
-            default: 216.0,
-            min: 180.0,
-            max: 360.0,
-        }
-        .show(ui, t, shell, &mut app.panes.sidebar_width);
-        t.surface(ui.painter(), side, 12, 1, t.surface1);
-        let mut c = child(ui, side);
-        sidebar(&mut c, side, t, &mut app.tabs[index], &notices, &mut app.intents);
-        rest
+        side_panel(app, ui, shell, t)
     };
     let (content, bottom) = if app.terminal_open {
         let max_h = if compact(ui) {
@@ -2906,7 +2947,8 @@ fn diff_well(
 // ── Local changes ────────────────────────────────────────────────────
 
 /// Fixed parts of the commit composer: top pad, summary, gaps, button, bottom pad.
-const COMPOSER_CHROME: f32 = 10.0 + 32.0 + 6.0 + 8.0 + 32.0 + 10.0;
+const SUBJECT_H: f32 = 26.0;
+const COMPOSER_CHROME: f32 = 10.0 + SUBJECT_H + 6.0 + 8.0 + 28.0 + 10.0;
 pub(super) const COMPOSER_DEFAULT: f32 = COMPOSER_CHROME + 72.0;
 const COMPOSER_MIN: f32 = COMPOSER_CHROME + 40.0;
 const TREE_INDENT: f32 = 14.0;
@@ -3460,7 +3502,7 @@ fn commit_composer(
     let cx = rect.left() + 10.0;
     let cw = rect.width() - 20.0;
     let mut y = rect.top() + 10.0;
-    let subject_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, 32.0));
+    let subject_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, SUBJECT_H));
     let subject_id = Id::unique(("subject", &tab.info.id));
     let before = (tab.draft.subject.clone(), tab.draft.body.clone());
     let focused = ui.memory(|m| m.has_focus(subject_id));
@@ -3478,8 +3520,10 @@ fn commit_composer(
                 "Summary",
                 None,
                 false,
-                theme::medium(if compact { 16.0 } else { 12.0 }),
+                theme::sans(if compact { 15.0 } else { 11.5 }),
                 counter_w,
+                7.0,
+                false,
             );
         });
     }
@@ -3496,7 +3540,7 @@ fn commit_composer(
             },
         );
     }
-    y += 32.0 + 6.0;
+    y += SUBJECT_H + 6.0;
     let body_h = (rect.height() - COMPOSER_CHROME).max(24.0);
     let body_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, body_h));
     widgets::text_area(
@@ -3507,7 +3551,7 @@ fn commit_composer(
         &mut tab.draft.body,
         "Description",
         can,
-        theme::sans(if compact { 16.0 } else { 12.0 }),
+        theme::sans(if compact { 15.0 } else { 11.5 }),
     );
     if (tab.draft.subject.clone(), tab.draft.body.clone()) != before {
         tab.draft_dirty = Some(std::time::Instant::now());
@@ -3519,30 +3563,91 @@ fn commit_composer(
     } else {
         &tab.status.branch
     };
-    let label = if staged_n == 0 {
-        "Nothing staged".to_owned()
-    } else {
-        format!(
-            "Commit {staged_n} file{} to {branch}",
-            if staged_n == 1 { "" } else { "s" }
+    let files = |n: usize| format!("{n} file{}", if n == 1 { "" } else { "s" });
+    let (label, tip) = if tab.amend {
+        let head = &tab.status.head;
+        (
+            "Amend",
+            format!(
+                "Amend {} on {branch}{}",
+                &head[..7.min(head.len())],
+                if staged_n == 0 {
+                    String::new()
+                } else {
+                    format!(", adding {}", files(staged_n))
+                }
+            ),
         )
+    } else if staged_n == 0 {
+        ("Commit", "Nothing staged".to_owned())
+    } else {
+        ("Commit", format!("Commit {} to {branch}", files(staged_n)))
     };
     let kbd = if cfg!(target_os = "macos") {
         "⌘ ↵"
     } else {
         "Ctrl ↵"
     };
-    let commit_rect = Rect::from_min_size(pos2(cx, y), vec2(cw, 32.0));
-    if Button::new(&label)
-        .primary(true)
-        .kbd(kbd)
-        .width(cw)
-        .height(32.0)
-        .enabled(can_commit)
+    let row_h = 28.0;
+    let button = Button::new(label).primary(true).kbd(kbd).height(row_h).enabled(can_commit);
+    let button = if !tab.amend && staged_n > 0 {
+        button.count(staged_n)
+    } else {
+        button
+    };
+    let bw = button.measure(ui).x.max(96.0).min(cw);
+    let commit_rect = Rect::from_min_size(pos2(cx + cw - bw, y), vec2(bw, row_h));
+    if button
         .show_at(ui, t, commit_rect, Id::unique("commit"))
+        .on_hover_text(tip)
         .clicked()
     {
         out.push(Intent::Commit);
+    }
+    // Amend toggle, left of the commit button.
+    let enabled = can && !tab.status.head.is_empty();
+    let painter = ui.painter().clone();
+    let text = painter.layout_no_wrap(
+        "Amend".to_owned(),
+        theme::sans(if compact { 15.0 } else { 11.5 }),
+        t.text2,
+    );
+    let box_size = 14.0;
+    let cy = y + row_h / 2.0;
+    let hit_w = (box_size + 6.0 + text.size().x + 4.0).min((commit_rect.left() - 8.0 - cx).max(0.0));
+    let hit = Rect::from_min_size(pos2(cx, y), vec2(hit_w, row_h));
+    let response = ui.interact(
+        hit,
+        Id::unique("amend-toggle"),
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
+    let alpha = if enabled { 1.0 } else { 0.42 };
+    let check = Rect::from_min_size(pos2(cx, cy - box_size / 2.0), Vec2::splat(box_size));
+    if tab.amend {
+        painter.rect_filled(check, 3, with_alpha(t.accent, alpha));
+        icons::paint(&painter, check.shrink(1.5), Icon::Check, with_alpha(t.on_accent, alpha));
+    } else {
+        let hovered = enabled && response.hovered();
+        if hovered {
+            painter.rect_filled(check, 3, t.hover);
+        }
+        painter.rect_stroke(
+            check,
+            3,
+            egui::Stroke::new(1.0, with_alpha(if hovered { t.text2 } else { t.text3 }, alpha)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    painter.galley(
+        pos2(check.right() + 6.0, cy - text.size().y / 2.0),
+        text,
+        with_alpha(t.text2, alpha),
+    );
+    if response
+        .on_hover_text("Rewrite the latest commit with this message and any staged changes")
+        .clicked()
+    {
+        out.push(Intent::SetAmend(!tab.amend));
     }
 }
 
@@ -3765,16 +3870,50 @@ fn welcome(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
     }
 }
 
+/// Bottom strip of the welcome screen: the credit and the Git version. With a repository
+/// open the credit lives at the foot of the sidebar instead.
 fn footer(app: &App, ui: &mut Ui, full: Rect, t: &Theme) {
-    let painter = ui.painter().clone();
+    if app.active.is_some() {
+        return;
+    }
     let cy = full.bottom() - FOOTER_H / 2.0;
-    let credit = painter.layout_no_wrap("by".into(), theme::sans(10.5), t.text3);
-    let name = painter.layout_no_wrap("VijiTek".into(), theme::medium(10.5), t.text2);
-    let left = full.left() + GAP + 6.0;
-    let logo = Rect::from_min_size(pos2(left + credit.size().x + 5.0, cy - 7.0), Vec2::splat(14.0));
+    credit(app, ui, full.left() + GAP + 6.0, cy, t);
+    if !app.git_version.is_empty() {
+        ui.painter().text(
+            pos2(full.right() - GAP - 6.0, cy),
+            Align2::RIGHT_CENTER,
+            &app.git_version,
+            theme::sans(10.5),
+            t.text3,
+        );
+    }
+}
+
+/// Open `url` in the default browser. eframe is built without its link support, so egui's
+/// `open_url` is a no-op here; hand the URL to the OS instead.
+fn open_in_browser(url: &str) {
+    use std::process::Command;
+    let result = if cfg!(target_os = "windows") {
+        Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn()
+    } else if cfg!(target_os = "macos") {
+        Command::new("open").arg(url).spawn()
+    } else {
+        Command::new("xdg-open").arg(url).spawn()
+    };
+    if let Err(e) = result {
+        eprintln!("could not open {url}: {e}");
+    }
+}
+
+/// "by [logo] VijiTek", a link to vijitek.com, starting at `left` and centred on `cy`.
+fn credit(app: &App, ui: &mut Ui, left: f32, cy: f32, t: &Theme) {
+    let painter = ui.painter().clone();
+    let credit = painter.layout_no_wrap("by".into(), theme::sans(12.0), t.text3);
+    let name = painter.layout_no_wrap("VijiTek".into(), theme::medium(12.0), t.text2);
+    let logo = Rect::from_min_size(pos2(left + credit.size().x + 6.0, cy - 8.5), Vec2::splat(17.0));
     let link = Rect::from_min_max(
-        pos2(logo.left(), cy - 10.0),
-        pos2(logo.right() + 5.0 + name.size().x, cy + 10.0),
+        pos2(logo.left(), cy - 11.0),
+        pos2(logo.right() + 6.0 + name.size().x, cy + 11.0),
     );
     let response = ui.interact(link, Id::unique("vijitek-credit"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, "VijiTek"));
@@ -3782,7 +3921,7 @@ fn footer(app: &App, ui: &mut Ui, full: Rect, t: &Theme) {
         t.focus_outline(&painter, link.expand(2.0), 4);
     }
     if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-        ui.ctx().open_url(egui::OpenUrl::new_tab("https://vijitek.com"));
+        open_in_browser("https://vijitek.com");
     }
     if let Some(texture) = &app.vijitek_logo {
         painter.image(
@@ -3795,16 +3934,7 @@ fn footer(app: &App, ui: &mut Ui, full: Rect, t: &Theme) {
     let credit_top = cy - credit.size().y / 2.0;
     let name_top = cy - name.size().y / 2.0;
     painter.galley(pos2(left, credit_top), credit, t.text3);
-    painter.galley(pos2(logo.right() + 5.0, name_top), name, t.text2);
-    if app.active.is_none() && !app.git_version.is_empty() {
-        painter.text(
-            pos2(full.right() - GAP - 6.0, cy),
-            Align2::RIGHT_CENTER,
-            &app.git_version,
-            theme::sans(10.5),
-            t.text3,
-        );
-    }
+    painter.galley(pos2(logo.right() + 6.0, name_top), name, t.text2);
 }
 
 // ── Progress pill and toast ──────────────────────────────────────────

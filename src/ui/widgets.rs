@@ -194,6 +194,7 @@ pub struct Button<'a> {
     enabled: bool,
     width: Option<f32>,
     height: Option<f32>,
+    color: Option<Color32>,
 }
 impl<'a> Button<'a> {
     pub fn new(label: &'a str) -> Self {
@@ -207,6 +208,7 @@ impl<'a> Button<'a> {
             enabled: true,
             width: None,
             height: None,
+            color: None,
         }
     }
     pub fn icon(icon: Icon) -> Self {
@@ -232,6 +234,11 @@ impl<'a> Button<'a> {
         if primary {
             self.kind = Kind::Primary;
         }
+        self
+    }
+    /// Overrides the label colour of a ghost button.
+    pub fn color(mut self, color: Color32) -> Self {
+        self.color = Some(color);
         self
     }
     pub fn small(mut self) -> Self {
@@ -309,9 +316,10 @@ impl<'a> Button<'a> {
             .animate_bool_with_time(response.id.with("hover"), hovered, 0.14);
         let painter = ui.painter_at(rect.expand(8.0));
         let radius = CornerRadius::same(if self.small { 4 } else { 6 });
-        let mut fg = match self.kind {
-            _ if hovered => t.text1,
-            _ => t.text2,
+        let mut fg = match self.color {
+            Some(color) => color,
+            None if hovered => t.text1,
+            None => t.text2,
         };
         match self.kind {
             Kind::Primary => {
@@ -484,7 +492,7 @@ pub fn field(
     password: bool,
 ) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    field_at(ui, t, rect, id, text, hint, icon, password, theme::sans(11.5), 0.0)
+    field_at(ui, t, rect, id, text, hint, icon, password, theme::sans(11.5), 0.0, 10.0, true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -499,16 +507,20 @@ pub fn field_at(
     password: bool,
     font: FontId,
     trailing_space: f32,
+    pad_x: f32,
+    focus_ring: bool,
 ) -> Response {
     let focused = ui.memory(|m| m.has_focus(id));
     let painter = ui.painter_at(rect.expand(3.0));
     if focused {
         painter.rect_filled(rect, 6, t.surface1);
-        painter.rect_stroke(rect, 6, Stroke::new(2.0_f32, t.focus_ring), StrokeKind::Outside);
+        if focus_ring {
+            painter.rect_stroke(rect, 6, Stroke::new(2.0_f32, t.focus_ring), StrokeKind::Outside);
+        }
     } else {
         painter.rect_filled(rect, 6, t.sunken);
     }
-    let mut inner = rect.shrink2(vec2(10.0, 0.0));
+    let mut inner = rect.shrink2(vec2(pad_x, 0.0));
     inner.max.x -= trailing_space;
     if let Some(icon) = icon {
         icons::paint(
@@ -557,18 +569,22 @@ pub fn text_area(
     let focused = ui.memory(|m| m.has_focus(id));
     let painter = ui.painter_at(rect.expand(3.0));
     if focused {
+        // No focus ring: the lighter fill alone marks the focused field.
         painter.rect_filled(rect, 6, t.surface2);
-        painter.rect_stroke(rect, 6, Stroke::new(2.0_f32, t.focus_ring), StrokeKind::Outside);
     } else {
         painter.rect_filled(rect, 6, t.sunken);
     }
-    let inner = rect.shrink2(vec2(10.0, 7.0));
+    let inner = rect.shrink2(vec2(7.0, 4.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+    child.set_clip_rect(inner.intersect(ui.clip_rect()));
     child
         .add_enabled_ui(enabled, |ui| {
+            // ScrollArea is at least 64px tall by default; keep it inside the field.
             egui::ScrollArea::vertical()
                 .id_salt(id.with("scroll"))
                 .auto_shrink([false, false])
+                .min_scrolled_height(0.0)
+                .max_height(inner.height())
                 .show(ui, |ui| {
                     ui.add(
                         TextEdit::multiline(text)
