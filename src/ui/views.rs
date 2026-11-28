@@ -689,10 +689,10 @@ fn tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
     let r = Rect::from_center_size(pos2(x + plus / 2.0, cy), Vec2::splat(plus));
     if Button::icon(Icon::Plus)
         .show_at(&mut ui, t, r, Id::unique("open-repo"))
-        .on_hover_text("Open repository · Ctrl O")
+        .on_hover_text("Add repository")
         .clicked()
     {
-        app.intents.push(Intent::OpenDialog);
+        app.intents.push(Intent::AddRepository);
     }
 }
 
@@ -730,10 +730,10 @@ fn pending_tabbar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme) {
     let r = Rect::from_center_size(pos2(x + plus / 2.0, cy), Vec2::splat(plus));
     if Button::icon(Icon::Plus)
         .show_at(&mut ui, t, r, Id::unique("open-repo"))
-        .on_hover_text("Open repository · Ctrl O")
+        .on_hover_text("Add repository")
         .clicked()
     {
-        app.intents.push(Intent::OpenDialog);
+        app.intents.push(Intent::AddRepository);
     }
 }
 

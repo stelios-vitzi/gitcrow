@@ -19,6 +19,8 @@ pub enum Overlay {
     Branch(BranchForm),
     Workflow(super::workflows::Workflow),
     Identity(IdentityForm),
+    /// The tab bar's + button: open, clone or initialize a repository.
+    AddRepository,
 }
 
 pub struct Palette {
@@ -180,6 +182,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Overlay::Branch(form) => branch_dialog(app, ctx, &t, form),
         Overlay::Workflow(workflow) => super::workflows::show(app, ctx, &t, workflow),
         Overlay::Identity(form) => identity_dialog(app, ctx, &t, form),
+        Overlay::AddRepository => add_repository_dialog(app, ctx, &t),
     }
     if matches!(app.overlay, Overlay::None)
         && let Some(error) = app.error.clone()
@@ -979,6 +982,133 @@ fn palette(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Palette) {
 }
 
 // ── Dialogs ──────────────────────────────────────────────────────────
+
+/// Chooser behind the tab bar's + button: open a folder, clone a URL, initialize a new
+/// repository, or reopen a recent one that isn't already in a tab.
+fn add_repository_dialog(app: &mut App, ctx: &egui::Context, t: &Theme) {
+    let mut chosen: Option<Intent> = None;
+    let mut close = false;
+    let recent: Vec<String> = app
+        .recent
+        .iter()
+        .filter(|path| !app.tabs.iter().any(|tab| &tab.info.path == *path))
+        .take(5)
+        .cloned()
+        .collect();
+    let cmd_o = if cfg!(target_os = "macos") { "⌘ O" } else { "Ctrl O" };
+    let can_init = app.busy.is_none();
+    let dismissed = dialog(ctx, t, "add-repository", "", 440.0, |ui| {
+        close = hero(
+            ui,
+            t,
+            Icon::Plus,
+            "Add a repository",
+            "Open one from disk, clone it from a remote, or start a new one.",
+        );
+        let options = [
+            (
+                Icon::Folder,
+                "Open repository…",
+                "Choose a folder that contains a Git repository",
+                Some(cmd_o),
+                true,
+                Intent::OpenDialog,
+            ),
+            (
+                Icon::Clone,
+                "Clone repository…",
+                "Copy a remote repository to this computer",
+                None,
+                true,
+                Intent::CloneDialog,
+            ),
+            (
+                Icon::Plus,
+                "Initialize repository…",
+                "Turn a folder into a new, empty repository",
+                None,
+                can_init,
+                Intent::Init,
+            ),
+        ];
+        for (i, (icon, title, subtitle, hint, enabled, intent)) in options.into_iter().enumerate() {
+            if option_row(ui, t, ("add-repo", i), icon, title, subtitle, hint, enabled) {
+                chosen = Some(intent);
+            }
+        }
+        if !recent.is_empty() {
+            ui.add_space(8.0);
+            label(ui, t, "Recent");
+            for path in &recent {
+                let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+                if option_row(ui, t, ("add-repo-recent", path), Icon::Folder, name, path, None, true) {
+                    chosen = Some(Intent::OpenPath(path.clone()));
+                }
+            }
+        }
+    });
+    match chosen {
+        Some(intent) => app.intents.push(intent),
+        None if close || dismissed => {}
+        None => app.overlay = Overlay::AddRepository,
+    }
+}
+
+/// One clickable choice: an icon, a title over a muted subtitle, and a key hint or a
+/// chevron on the right. Returns true when clicked.
+#[allow(clippy::too_many_arguments)]
+fn option_row(
+    ui: &mut Ui,
+    t: &Theme,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    icon: Icon,
+    title: &str,
+    subtitle: &str,
+    hint: Option<&str>,
+    enabled: bool,
+) -> bool {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(r, Id::unique(id), sense);
+    if enabled {
+        widgets::row_bg(ui, t, r, &response, false, Color32::TRANSPARENT);
+    }
+    let painter = ui.painter();
+    let (fg, sub) = if enabled {
+        (t.text1, t.text3)
+    } else {
+        (t.text3, t.text3)
+    };
+    icons::paint(
+        painter,
+        Rect::from_min_size(pos2(r.left() + 12.0, r.center().y - 8.0), Vec2::splat(16.0)),
+        icon,
+        if enabled { t.accent_text } else { t.text3 },
+    );
+    let right = match hint {
+        Some(hint) => {
+            let g = painter.layout_no_wrap(hint.to_owned(), theme::sans(10.5), t.text3);
+            let w = g.size().x;
+            painter.galley(pos2(r.right() - 12.0 - w, r.center().y - g.size().y / 2.0), g, t.text3);
+            r.right() - 24.0 - w
+        }
+        None => {
+            icons::paint(
+                painter,
+                Rect::from_min_size(pos2(r.right() - 26.0, r.center().y - 7.0), Vec2::splat(14.0)),
+                Icon::ChevRight,
+                t.text3,
+            );
+            r.right() - 34.0
+        }
+    };
+    let text_w = (right - (r.left() + 40.0)).max(0.0);
+    let g = widgets::elided(painter, title, theme::medium(11.5), fg, text_w);
+    painter.galley(pos2(r.left() + 40.0, r.top() + 8.0), g, fg);
+    let g = widgets::elided(painter, subtitle, theme::sans(10.5), sub, text_w);
+    painter.galley(pos2(r.left() + 40.0, r.top() + 26.0), g, sub);
+    response.clicked()
+}
 
 fn clone_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: CloneForm) {
     let mut result = None;

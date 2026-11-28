@@ -289,6 +289,8 @@ pub enum Intent {
     /// Show an error raised while building a dialog.
     Fail(AppError),
     OpenDialog,
+    /// The tab bar's + chooser: open, clone or initialize.
+    AddRepository,
     CloneDialog,
     OpenPath(String),
     Activate(usize),
@@ -1918,6 +1920,7 @@ impl App {
     fn apply(&mut self, ctx: &egui::Context, intent: Intent) {
         match intent {
             Intent::OpenDialog => self.open_dialog(),
+            Intent::AddRepository => self.overlay = overlays::Overlay::AddRepository,
             Intent::CloneDialog => self.overlay = overlays::Overlay::clone_form(),
             Intent::OpenPath(path) => self.open_path(path),
             Intent::Activate(i) => self.activate(i),
