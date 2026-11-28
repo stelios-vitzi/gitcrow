@@ -36,6 +36,7 @@ pub enum Icon {
     Alert,
     Code,
     Filter,
+    Cloud,
 }
 
 enum P {
@@ -127,6 +128,7 @@ fn parts(icon: Icon) -> &'static [P] {
         ],
         Icon::Code => &[Path("m8.5 7-5 5 5 5M15.5 7l5 5-5 5")],
         Icon::Filter => &[Path("M4 5h16l-6 7.5V18l-4 2v-7.5z")],
+        Icon::Cloud => &[Path("M17.5 19H8a6 6 0 1 1 5.7-8h3.8a4 4 0 0 1 0 8z")],
     }
 }
 

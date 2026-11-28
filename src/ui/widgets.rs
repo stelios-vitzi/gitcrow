@@ -466,7 +466,7 @@ pub fn paint_kbd(painter: &Painter, t: &Theme, left_center: Pos2, text: &str, on
         rect,
         4,
         if on_accent {
-            Color32::from_white_alpha(40)
+            with_alpha(t.on_accent, 0.14)
         } else {
             t.hover
         },
@@ -492,7 +492,20 @@ pub fn field(
     password: bool,
 ) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    field_at(ui, t, rect, id, text, hint, icon, password, theme::sans(11.5), 0.0, 10.0, true)
+    field_at(
+        ui,
+        t,
+        rect,
+        id,
+        text,
+        hint,
+        icon,
+        password,
+        theme::sans(11.5),
+        0.0,
+        10.0,
+        true,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -650,12 +663,20 @@ pub fn segmented(ui: &mut Ui, t: &Theme, id: Id, options: &[&str], selected: usi
     chosen
 }
 
+/// The remote a local branch also sits on at this commit: its host's logo when known,
+/// otherwise a plain cloud.
+#[derive(Clone, Copy)]
+pub enum OnRemote {
+    Host(logos::Host),
+    Unknown,
+}
+
 #[derive(Clone, Copy)]
 pub enum ChipKind {
-    /// The checked-out branch, in its lane colour.
-    Head(Color32),
-    /// A local branch, in its lane colour.
-    Lane(Color32),
+    /// The checked-out branch, in its lane colour; marked when its remote copy is here too.
+    Head(Color32, Option<OnRemote>),
+    /// A local branch, in its lane colour; marked when its remote copy is here too.
+    Lane(Color32, Option<OnRemote>),
     /// A remote-tracking branch, in its lane colour, with its host's logo when known.
     Remote(Color32, Option<logos::Host>),
     Tag,
@@ -673,8 +694,8 @@ fn chip_text(t: &Theme, c: Color32) -> Color32 {
 /// Paint a ref chip with its left edge at `x`; returns its width.
 pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kind: ChipKind) -> f32 {
     let (bg, fg, outline, font) = match kind {
-        ChipKind::Head(c) => (c, t.on_lane, None, theme::semibold(10.0)),
-        ChipKind::Lane(c) => (with_alpha(c, 0.26), chip_text(t, c), None, theme::medium(10.0)),
+        ChipKind::Head(c, _) => (c, t.ink_on(c), None, theme::semibold(10.0)),
+        ChipKind::Lane(c, _) => (with_alpha(c, 0.26), chip_text(t, c), None, theme::medium(10.0)),
         ChipKind::Remote(c, _) => (
             with_alpha(c, 0.10),
             chip_text(t, c),
@@ -684,7 +705,10 @@ pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kin
         ChipKind::Tag => (with_alpha(t.tag, 0.24), chip_text(t, t.tag), None, theme::medium(10.0)),
     };
     let g = painter.layout_no_wrap(text.to_owned(), font, fg);
-    let icon_w = if matches!(kind, ChipKind::Tag | ChipKind::Remote(_, Some(_))) {
+    let icon_w = if matches!(
+        kind,
+        ChipKind::Tag | ChipKind::Remote(_, Some(_)) | ChipKind::Head(_, Some(_)) | ChipKind::Lane(_, Some(_))
+    ) {
         14.0
     } else {
         0.0
@@ -698,7 +722,12 @@ pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kin
     match kind {
         ChipKind::Tag => icons::paint(painter, icon_rect, icons::Icon::Tag, fg),
         // The mark takes the chip's text colour so it sits inside the lane colour scheme.
-        ChipKind::Remote(_, Some(host)) => logos::paint_host(painter, icon_rect, host, Some(fg), t),
+        ChipKind::Remote(_, Some(host))
+        | ChipKind::Head(_, Some(OnRemote::Host(host)))
+        | ChipKind::Lane(_, Some(OnRemote::Host(host))) => logos::paint_host(painter, icon_rect, host, Some(fg), t),
+        ChipKind::Head(_, Some(OnRemote::Unknown)) | ChipKind::Lane(_, Some(OnRemote::Unknown)) => {
+            icons::paint(painter, icon_rect, icons::Icon::Cloud, fg)
+        }
         _ => {}
     }
     painter.galley(pos2(rect.left() + 6.0 + icon_w, cy - g.size().y / 2.0), g, fg);

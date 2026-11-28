@@ -678,10 +678,7 @@ impl Doc {
                         if discard && !actions.discard {
                             continue;
                         }
-                        let btn = Button::new(label)
-                            .small()
-                            .enabled(actions.enabled)
-                            .color(Color32::WHITE);
+                        let btn = Button::new(label).small().enabled(actions.enabled).color(t.on_accent);
                         let size = btn.measure(ui);
                         let r = Rect::from_min_size(pos2(x - size.x, top), size);
                         x = r.left() - 6.0;

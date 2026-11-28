@@ -43,6 +43,7 @@ eframe = { version = "0.37", optional = true, default-features = false, features
   "wayland",
   "x11",
   "accesskit",
+  "clipboard",
 ] }
 rfd = { version = "0.18", optional = true }
 arboard = { version = "3", optional = true, default-features = false }

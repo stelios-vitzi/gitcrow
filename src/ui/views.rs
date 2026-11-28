@@ -776,11 +776,7 @@ fn workspace(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme, narrow: bool, v
     let busy = app.busy.is_some();
     let can_commit = app.can_commit();
     let prefs = app.prefs.clone();
-    let main = if narrow {
-        shell
-    } else {
-        side_panel(app, ui, shell, t)
-    };
+    let main = if narrow { shell } else { side_panel(app, ui, shell, t) };
     let (content, bottom) = if app.terminal_open {
         let max_h = if compact(ui) {
             viewport_h * 0.7
@@ -1329,10 +1325,12 @@ fn merge_item(ui: &mut Ui, tab: &Tab, r: &GitRef, out: &mut Vec<Intent>) {
     if r.current || !on_branch || !has_head || !tab.can_write() || r.oid == status.head {
         return;
     }
-    let enabled =
-        status.operation.is_none() && tab.flow.pending.is_none() && !status.files.iter().any(|f| f.conflict);
+    let enabled = status.operation.is_none() && tab.flow.pending.is_none() && !status.files.iter().any(|f| f.conflict);
     let button = ui
-        .add_enabled(enabled, egui::Button::new(format!("Merge {} into {}", r.name, status.branch)))
+        .add_enabled(
+            enabled,
+            egui::Button::new(format!("Merge {} into {}", r.name, status.branch)),
+        )
         .on_disabled_hover_text("Finish the operation in progress first");
     if button.clicked() {
         out.push(if tab.has_tracked_changes() {
@@ -1587,7 +1585,7 @@ fn history_panel(
     } else if prefs.density == "comfortable" {
         26.0
     } else {
-        22.0
+        23.0
     };
     let mut scroll_style = ui.spacing().scroll;
     scroll_style.floating = false;
@@ -1759,7 +1757,7 @@ fn history_panel(
             let g = widgets::elided(
                 &msg_painter,
                 &commit.subject,
-                theme::sans(11.5),
+                theme::sans(10.0),
                 if merge { t.text3 } else { t.text1 },
                 msg_end - x,
             );
@@ -1780,7 +1778,7 @@ fn history_panel(
                 pos2(r.left() + cols.hash_right, cy),
                 Align2::RIGHT_CENTER,
                 &commit.oid[..7.min(commit.oid.len())],
-                theme::mono(10.0),
+                theme::mono(10.5),
                 if selected || response.hovered() {
                     t.accent_text
                 } else {
@@ -1788,7 +1786,7 @@ fn history_panel(
                 },
             );
             let date = time::relative(tab.times[i], &now);
-            let g = widgets::elided(painter, &date, theme::sans(10.5), t.text3, cols.date_w);
+            let g = widgets::elided(painter, &date, theme::sans(11.0), t.text3, cols.date_w);
             painter.galley(pos2(r.left() + cols.date, cy - g.size().y / 2.0), g, t.text3);
             let branches_here: Vec<&GitRef> = tab
                 .refs
@@ -1802,8 +1800,9 @@ fn history_panel(
                         if !r.current {
                             out.push(Intent::Switch(r.name.clone()));
                         }
-                    } else if let Some((r, short)) =
-                        branches_here.iter().find_map(|r| tab.remote_branch(r).map(|(_, s)| (*r, s)))
+                    } else if let Some((r, short)) = branches_here
+                        .iter()
+                        .find_map(|r| tab.remote_branch(r).map(|(_, s)| (*r, s)))
                     {
                         out.push(tab.tracking_checkout(r, short));
                     }
@@ -1953,13 +1952,23 @@ impl Columns {
     }
 }
 
+/// Ref chips for one commit. A remote branch that sits on the same commit as the local
+/// branch of the same name isn't shown on its own: the local chip carries the remote's
+/// logo instead, so an in-sync branch reads as one chip.
 fn chips(refs: &str, tab: &Tab, lane: Color32) -> Vec<(String, ChipKind)> {
+    let parts: Vec<&str> = refs.split(", ").filter(|p| !p.is_empty()).collect();
+    let local = |name: &str| {
+        parts
+            .iter()
+            .any(|p| p.strip_prefix("HEAD -> ").unwrap_or(p) == name && !p.starts_with("tag: "))
+    };
+    let mut synced: Vec<(&str, Option<logos::Host>)> = Vec::new();
     let mut out = Vec::new();
-    for part in refs.split(", ").filter(|p| !p.is_empty()) {
+    for &part in &parts {
         if let Some(name) = part.strip_prefix("HEAD -> ") {
-            out.insert(0, (name.to_owned(), ChipKind::Head(lane)));
+            out.insert(0, (name.to_owned(), ChipKind::Head(lane, None)));
         } else if part == "HEAD" {
-            out.insert(0, ("HEAD".into(), ChipKind::Head(lane)));
+            out.insert(0, ("HEAD".into(), ChipKind::Head(lane, None)));
         } else if let Some(tag) = part.strip_prefix("tag: ") {
             out.push((tag.to_owned(), ChipKind::Tag));
         } else if part.ends_with("/HEAD") {
@@ -1970,9 +1979,23 @@ fn chips(refs: &str, tab: &Tab, lane: Color32) -> Vec<(String, ChipKind)> {
             .filter(|r| part.strip_prefix(r.as_str()).is_some_and(|rest| rest.starts_with('/')))
             .max_by_key(|r| r.len())
         {
-            out.push((part.to_owned(), ChipKind::Remote(lane, tab.remote_logo(remote))));
+            let branch = &part[remote.len() + 1..];
+            if local(branch) {
+                if !synced.iter().any(|(b, _)| *b == branch) {
+                    synced.push((branch, tab.remote_logo(remote)));
+                }
+            } else {
+                out.push((part.to_owned(), ChipKind::Remote(lane, tab.remote_logo(remote))));
+            }
         } else {
-            out.push((part.to_owned(), ChipKind::Lane(lane)));
+            out.push((part.to_owned(), ChipKind::Lane(lane, None)));
+        }
+    }
+    for (name, kind) in &mut out {
+        if let ChipKind::Head(_, mark) | ChipKind::Lane(_, mark) = kind
+            && let Some((_, host)) = synced.iter().find(|(b, _)| *b == name.as_str())
+        {
+            *mark = Some(host.map_or(widgets::OnRemote::Unknown, widgets::OnRemote::Host));
         }
     }
     out
@@ -2103,7 +2126,7 @@ fn avatar(painter: &egui::Painter, t: &Theme, center: Pos2, radius: f32, name: &
         Align2::CENTER_CENTER,
         if initials.is_empty() { "?".to_owned() } else { initials },
         theme::semibold((radius * 0.8).max(6.0)),
-        t.on_lane,
+        t.ink_on(color),
     );
 }
 
@@ -3667,7 +3690,11 @@ fn commit_composer(
         "Ctrl ↵"
     };
     let row_h = 28.0;
-    let button = Button::new(label).primary(true).kbd(kbd).height(row_h).enabled(can_commit);
+    let button = Button::new(label)
+        .primary(true)
+        .kbd(kbd)
+        .height(row_h)
+        .enabled(can_commit);
     let button = if !tab.amend && staged_n > 0 {
         button.count(staged_n)
     } else {
@@ -3972,7 +3999,9 @@ fn footer(app: &App, ui: &mut Ui, full: Rect, t: &Theme) {
 fn open_in_browser(url: &str) {
     use std::process::Command;
     let result = if cfg!(target_os = "windows") {
-        Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn()
+        Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn()
     } else if cfg!(target_os = "macos") {
         Command::new("open").arg(url).spawn()
     } else {
