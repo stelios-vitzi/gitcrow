@@ -1927,7 +1927,7 @@ fn history_panel(
                     t.hash
                 },
             );
-            let date = time::relative(tab.times[i], &now);
+            let date = time::stamp(tab.times[i], &now);
             let g = widgets::elided(painter, &date, theme::sans(11.0), t.text3, cols.date_w);
             painter.galley(pos2(r.left() + cols.date, cy - g.size().y / 2.0), g, t.text3);
             let branches_here: Vec<&GitRef> = tab
@@ -2118,7 +2118,7 @@ struct Columns {
 impl Columns {
     fn new(width: f32, graph_w: f32) -> Self {
         let author_w = (width * 0.17).clamp(84.0, 140.0);
-        let date_w = (width * 0.14).clamp(72.0, 100.0);
+        let date_w = (width * 0.14).clamp(112.0, 124.0);
         let date = width - INSET - date_w;
         let hash_right = date - 12.0;
         let author = hash_right - 56.0 - 12.0 - author_w;
