@@ -130,7 +130,13 @@ impl Git {
         while invocation.first() == Some(&"-c") && invocation.len() > 2 {
             invocation = &invocation[2..];
         }
-        let network = trusted && matches!(invocation.first(), Some(&("fetch" | "pull" | "push" | "clone")));
+        let network = trusted
+            && match invocation.first() {
+                Some(&("fetch" | "pull" | "push" | "clone")) => true,
+                Some(&"submodule") => matches!(invocation.get(1), Some(&("update" | "add"))),
+                Some(&"lfs") => matches!(invocation.get(1), Some(&("fetch" | "pull" | "push"))),
+                _ => false,
+            };
         if network {
             self.configure_credentials(&mut command)?;
             if !interactive {
@@ -314,6 +320,7 @@ impl Git {
             ("CHERRY_PICK_HEAD", "Cherry-pick in progress"),
             ("REVERT_HEAD", "Revert in progress"),
             ("sequencer", "Commit sequence in progress"),
+            ("BISECT_LOG", "Bisect in progress"),
         ];
         let args = ["rev-parse"]
             .into_iter()
@@ -641,7 +648,9 @@ pub fn validate_path(path: &str) -> Result<()> {
     Ok(())
 }
 
-/// Patch floors from Git's July 2025 advisories; this is a diagnostic, not a guarantee.
+/// Patch floors from Git's November 10, 2026 security release (six CVEs, including
+/// code execution on recursive clone; every version back to 2.27 was affected). Only
+/// 2.50 and newer received fixes. This is a diagnostic, not a guarantee.
 pub fn version_warning(version: &str) -> Option<String> {
     let numbers: Vec<u32> = version
         .trim_start_matches("git version ")
@@ -655,13 +664,11 @@ pub fn version_warning(version: &str) -> Option<String> {
     let (major, minor, patch) = (numbers[0], numbers[1], numbers[2]);
     let patched = major > 2
         || (major == 2
-            && (minor > 50
+            && (minor > 56
                 || match minor {
-                    50 | 49 => patch >= 1,
-                    48 => patch >= 2,
-                    47 => patch >= 3,
-                    44..=46 => patch >= 4,
-                    43 => patch >= 7,
+                    52..=56 => patch >= 1,
+                    51 => patch >= 3,
+                    50 => patch >= 2,
                     _ => false,
                 }));
     if patched {
@@ -715,13 +722,17 @@ pub fn remote_host(url: &str) -> Option<String> {
 }
 
 pub fn read_worktree(root: &Path, path: &str) -> Result<Vec<u8>> {
+    read_worktree_limited(root, path, 4 * 1024 * 1024)
+}
+/// [`read_worktree`] with an explicit size limit.
+pub fn read_worktree_limited(root: &Path, path: &str, limit: usize) -> Result<Vec<u8>> {
     validate_path(path)?;
     let resolved = root.join(path).canonicalize()?;
     if !resolved.starts_with(root.canonicalize()?) {
         return Err(AppError::new("invalidPath", "File resolves outside the repository."));
     }
     let file = std::fs::File::open(resolved)?;
-    read_bounded(file, 4 * 1024 * 1024)
+    read_bounded(file, limit)
 }
 pub fn parse_status(data: &[u8]) -> Result<Status> {
     let mut s = Status {

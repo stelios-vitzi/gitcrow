@@ -58,6 +58,8 @@ pub struct Doc {
     pub source: bool,
     /// Offer "History of selected lines" (source of a committed file).
     pub line_history: bool,
+    /// Both versions of a binary image, shown instead of the binary note.
+    pub image: Option<Box<super::images::Pair>>,
     max_cols: usize,
     max_number: u32,
     lang: &'static highlight::Lang,
@@ -184,6 +186,7 @@ impl Doc {
             hunks,
             source: false,
             line_history: false,
+            image: None,
             max_cols: 0,
             max_number: 0,
             lang: highlight::language(path),
@@ -225,6 +228,7 @@ impl Doc {
             hunks: 0,
             source: true,
             line_history: false,
+            image: None,
             max_cols: 0,
             max_number: 0,
             lang: highlight::language(path),
@@ -435,6 +439,10 @@ impl Doc {
         layout: Layout,
         actions: Option<HunkActions<'_>>,
     ) -> Option<Action> {
+        if let Some(pair) = &self.image {
+            super::images::show(ui, t, pair);
+            return None;
+        }
         if self.binary {
             centered_note(ui, t, "Binary file — not shown");
             return None;

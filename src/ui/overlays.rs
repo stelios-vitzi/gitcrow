@@ -21,6 +21,7 @@ pub enum Overlay {
     Identity(IdentityForm),
     /// The tab bar's + button: open, clone or initialize a repository.
     AddRepository,
+    Update,
 }
 
 pub struct Palette {
@@ -182,6 +183,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Overlay::Branch(form) => branch_dialog(app, ctx, &t, form),
         Overlay::Workflow(workflow) => super::workflows::show(app, ctx, &t, workflow),
         Overlay::Identity(form) => identity_dialog(app, ctx, &t, form),
+        Overlay::Update => super::updates::show(app, ctx, &t),
         Overlay::AddRepository => add_repository_dialog(app, ctx, &t),
     }
     if matches!(app.overlay, Overlay::None)
@@ -405,6 +407,70 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
             None,
             power::Load::Worktrees.intent(),
         );
+        if !tab.info.bare {
+            use super::tools;
+            push(
+                "Tools",
+                Icon::Folder,
+                "Submodules…".into(),
+                None,
+                tools::Load::Submodules(None).intent(),
+            );
+            push(
+                "Tools",
+                Icon::Folder,
+                "Git LFS…".into(),
+                None,
+                tools::Load::Lfs(None).intent(),
+            );
+            if can {
+                push(
+                    "Tools",
+                    Icon::History,
+                    if tab.status.operation.as_deref() == Some("Bisect in progress") {
+                        "Continue bisect…".into()
+                    } else {
+                        "Bisect to find a bad commit…".into()
+                    },
+                    None,
+                    tools::Load::Bisect(None).intent(),
+                );
+                push(
+                    "Tools",
+                    Icon::Code,
+                    "Apply patch…".into(),
+                    None,
+                    tools::Dialog::apply().intent(),
+                );
+            }
+            if tab.staged_files().next().is_some() {
+                push(
+                    "Tools",
+                    Icon::Code,
+                    "Save staged changes as a patch…".into(),
+                    None,
+                    tools::Dialog::save_diff(true).intent(),
+                );
+            }
+            if tab.unstaged_files().any(|f| f.index != "?") {
+                push(
+                    "Tools",
+                    Icon::Code,
+                    "Save unstaged changes as a patch…".into(),
+                    None,
+                    tools::Dialog::save_diff(false).intent(),
+                );
+            }
+        }
+        if let Some(commit) = tab.selected_commit() {
+            push(
+                "Tools",
+                Icon::Code,
+                "Save selected commit as a patch…".into(),
+                None,
+                super::tools::Dialog::export(commit).intent(),
+            );
+        }
         if tab.history_anchor.is_some() {
             push(
                 "Actions",
@@ -648,6 +714,21 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
             Some((format!("{cmd} ,"), false)),
             Intent::Settings,
         );
+        push("Help", Icon::Down, "Check for updates…".into(), None, Intent::Updates);
+        push(
+            "Help",
+            Icon::Code,
+            "Copy diagnostics".into(),
+            None,
+            Intent::CopyDiagnostics,
+        );
+        push(
+            "Help",
+            Icon::Folder,
+            "Open log folder".into(),
+            None,
+            Intent::OpenLogFolder,
+        );
     }
     if let Some(tab) = tab {
         if scope == Scope::Branches && can {
@@ -672,18 +753,16 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
                 },
             );
         }
-        if scope == Scope::Branches || !q.is_empty() {
-            if can {
-                for r in &tab.refs {
-                    if let Some((_, local)) = tab.remote_branch(r) {
-                        push(
-                            "Remote branches",
-                            Icon::Clone,
-                            format!("Check out {}", r.name),
-                            None,
-                            tab.tracking_checkout(r, local),
-                        );
-                    }
+        if (scope == Scope::Branches || !q.is_empty()) && can {
+            for r in &tab.refs {
+                if let Some((_, local)) = tab.remote_branch(r) {
+                    push(
+                        "Remote branches",
+                        Icon::Clone,
+                        format!("Check out {}", r.name),
+                        None,
+                        tab.tracking_checkout(r, local),
+                    );
                 }
             }
         }
@@ -1207,6 +1286,7 @@ fn clone_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: CloneForm)
 fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Preferences>) {
     let mut result = None;
     let mut git_settings = false;
+    let mut check_now = false;
     let closed = dialog(ctx, t, "settings", "Preferences", 480.0, |ui| {
         let w = ui.available_width();
         let row = |ui: &mut Ui, text: &str, add: &mut dyn FnMut(&mut Ui)| {
@@ -1259,6 +1339,21 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Pre
                 ui.label("Off");
             }
         });
+        let file_manager = if cfg!(windows) {
+            "Explorer"
+        } else if cfg!(target_os = "macos") {
+            "Finder"
+        } else {
+            "the file manager"
+        };
+        widgets::check(
+            ui,
+            t,
+            &mut p.open_in_file_manager,
+            &format!("Show “{}” in {file_manager}", crate::shell::MENU_LABEL),
+        );
+        widgets::check(ui, t, &mut p.avatars, "Show author pictures from Gravatar and GitHub")
+            .on_hover_text("Sends a SHA-256 hash of each author's email address to gravatar.com.");
         ui.add_space(8.0);
         label(ui, t, "Git executable");
         widgets::field(
@@ -1290,6 +1385,50 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Pre
             30.0,
             false,
         );
+        ui.add_space(8.0);
+        label(ui, t, "Updates");
+        row(ui, "Channel", &mut |ui| {
+            use crate::updater::Channel;
+            widgets::choice(
+                ui,
+                t,
+                Id::unique("pref-channel"),
+                &mut p.updates.channel,
+                &[(Channel::Stable, "Stable"), (Channel::Prerelease, "Pre-release")],
+            );
+        });
+        row(ui, "When an update is found", &mut |ui| {
+            use crate::updater::Mode;
+            widgets::choice(
+                ui,
+                t,
+                Id::unique("pref-update-mode"),
+                &mut p.updates.mode,
+                &[(Mode::Notify, "Notify me"), (Mode::Download, "Download it")],
+            );
+        });
+        row(ui, "Check every", &mut |ui| {
+            ui.add(
+                egui::DragValue::new(&mut p.updates.interval_hours)
+                    .range(0..=720)
+                    .suffix(" h"),
+            )
+            .on_hover_text("Set to 0 to check only when asked.");
+            if p.updates.interval_hours == 0 {
+                ui.label("Manual");
+            }
+        });
+        if !p.updates.skipped.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(format!("Skipping version {}", p.updates.skipped)).color(t.text2));
+                if Button::new("Stop skipping").small().show(ui, t).clicked() {
+                    p.updates.skipped.clear();
+                }
+            });
+        }
+        if Button::new("Check for updates now").small().show(ui, t).clicked() {
+            check_now = true;
+        }
         if !p.hidden_warnings.is_empty() {
             ui.add_space(8.0);
             if Button::new(&format!(
@@ -1312,9 +1451,18 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Pre
         app.overlay = Overlay::GitSettings(Box::new(super::git_settings::Form::new(*p)));
         return;
     }
+    if check_now {
+        app.check_updates(true);
+        return;
+    }
     match result {
         Some(true) => {
             let reload = p.git_path != app.prefs.git_path;
+            if p.open_in_file_manager != crate::shell::enabled()
+                && let Err(error) = crate::shell::set_enabled(p.open_in_file_manager)
+            {
+                app.fail(error);
+            }
             if app.save_preferences(*p) {
                 app.sync_theme(ctx);
                 if reload {

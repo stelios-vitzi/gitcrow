@@ -1,5 +1,6 @@
 //! Native desktop UI (egui on OpenGL). One process, no webview: the UI calls the
 //! workspace directly on worker threads and repaints only on input or new data.
+mod avatars;
 mod backend;
 mod diff;
 mod flow;
@@ -7,12 +8,15 @@ mod git_settings;
 mod graph;
 mod highlight;
 mod icons;
+mod images;
 mod logos;
 mod overlays;
 mod power;
 mod terminal;
 mod theme;
 mod time;
+mod tools;
+mod updates;
 mod views;
 mod widgets;
 mod workflows;
@@ -347,6 +351,10 @@ pub enum Intent {
     External(bool, Option<String>),
     Palette(Scope),
     Settings,
+    CopyDiagnostics,
+    OpenLogFolder,
+    /// Open the update dialog, checking first when nothing is known yet.
+    Updates,
     ToggleTheme,
     ToggleTerminal,
     Refresh,
@@ -402,11 +410,23 @@ pub struct App {
     focused: bool,
     window: WindowState,
     intents: Vec<Intent>,
+    /// Keeps this window registered as the running instance.
+    _instance: Option<crate::instance::Guard>,
+    updates: updates::Updates,
 }
 
 pub fn run() {
     let dir = crate::data_dir();
+    // `vijigit <path>` from a terminal or the file manager opens a tab in the running window.
+    let target = std::env::args_os()
+        .nth(1)
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_dir());
+    if crate::instance::forward(&dir, target.as_deref()) {
+        return;
+    }
     let workspace = crate::store::private_data_dir(&dir).and_then(|()| Workspace::new(&dir.join("vijigit.sqlite")));
+    crate::log::init(&crate::log::dir());
     let workspace = match workspace {
         Ok(w) => Arc::new(w),
         Err(e) => {
@@ -519,6 +539,17 @@ impl App {
         let vijitek_logo = texture("vijitek-logo", include_bytes!("../../assets/icons/vijitek.png"));
         let runner = Runner::new(workspace.clone(), ctx.clone());
         install_prompt(&workspace, &runner);
+        let instance = {
+            let (tx, ctx) = (runner.tx.clone(), ctx.clone());
+            crate::instance::listen(&crate::data_dir(), move |request| {
+                if let crate::instance::Request::Open(path) = request {
+                    let _ = tx.send(Msg::OpenPath(path));
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                ctx.request_repaint();
+            })
+        };
         let (prefs, panes) = {
             let store = workspace.store.lock().unwrap();
             (store.preferences(), store.ui_state(None, "panes"))
@@ -557,6 +588,8 @@ impl App {
             focused: true,
             window,
             intents: Vec::new(),
+            _instance: instance,
+            updates: Default::default(),
         };
         app.sync_theme(&ctx);
         app.runner.request(
@@ -619,6 +652,56 @@ impl App {
         self.tabs.iter_mut().find(|t| t.info.id == id)
     }
 
+    /// Version, platform, Git and recent log lines, for pasting into a bug report.
+    /// Repository paths are left out; log lines may still name files.
+    fn diagnostics(&self) -> String {
+        let mut text = format!(
+            "VijiGit {}
+Platform: {} {} ({})
+Git: {}
+",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            std::env::consts::FAMILY,
+            if self.git_version.is_empty() {
+                "not found"
+            } else {
+                &self.git_version
+            },
+        );
+        if let Some(warning) = &self.git_warning {
+            text.push_str(&format!(
+                "Git warning: {warning}
+"
+            ));
+        }
+        let trusted = self.tabs.iter().filter(|t| t.info.trusted).count();
+        text.push_str(&format!(
+            "Open repositories: {} ({trusted} trusted)
+Theme: {}, interface size {} px
+",
+            self.tabs.len(),
+            self.prefs.theme,
+            self.prefs.font_size
+        ));
+        if let Some(tab) = self.tab() {
+            text.push_str(&format!(
+                "Active repository: bare={} operation={}
+",
+                tab.info.bare,
+                tab.status.operation.as_deref().unwrap_or("none")
+            ));
+        }
+        text.push_str(
+            "
+Recent log:
+",
+        );
+        text.push_str(&crate::log::tail(16 * 1024));
+        text
+    }
+
     pub fn toast(&mut self, text: impl Into<String>) {
         self.toast = Some(Toast {
             text: text.into(),
@@ -630,6 +713,7 @@ impl App {
         if error.code == "cancelled" {
             return;
         }
+        crate::log::error(&format!("[{}] {}", error.code, error.message));
         if error.code == "identity" {
             self.overlay = overlays::Overlay::identity();
         }
@@ -667,12 +751,14 @@ impl App {
                     }
                 }
                 Msg::Done { tag, result } => self.done(tag, result),
+                Msg::OpenPath(path) => self.open_path(path),
             }
         }
     }
 
     fn done(&mut self, tag: Tag, result: Result<Payload>) {
         match tag {
+            Tag::UpdateCheck { .. } | Tag::UpdateDownload | Tag::UpdateInstall => self.update_done(tag, result),
             Tag::Workflow(ticket) => {
                 if matches!(self.overlay, overlays::Overlay::Workflow(workflows::Workflow::Loading(id, _)) if id == ticket)
                 {
@@ -689,6 +775,8 @@ impl App {
             Tag::Bootstrap => match result {
                 Ok(Payload::Bootstrap(b)) => {
                     self.prefs = b.preferences;
+                    avatars::set_enabled(self.prefs.avatars);
+                    self.start_updates();
                     self.recent = b.recent;
                     self.git_version = b.git_version.unwrap_or_default().trim().to_owned();
                     self.git_warning = b.git_warning;
@@ -801,6 +889,11 @@ impl App {
                             tab.doc = Some(diff::Doc::from_diff(&path, *diff));
                         }
                     }
+                    Ok(Payload::ImageDiff(diff, pair)) => {
+                        let mut doc = diff::Doc::from_diff(&path, *diff);
+                        doc.image = Some(pair);
+                        tab.doc = Some(doc);
+                    }
                     Ok(Payload::Source(source)) => {
                         let mut doc = diff::Doc::from_source(&path, source.text, source.binary);
                         doc.line_history = tab.view == View::History;
@@ -867,6 +960,7 @@ impl App {
                 match result {
                     Ok(payload) => {
                         self.log.push(format!("{label} completed"));
+                        crate::log::info(&format!("{label} completed"));
                         if let Some(text) = toast {
                             self.toast(text);
                         }
@@ -887,6 +981,14 @@ impl App {
                             }
                             (Then::Stashes, _) => {
                                 self.load_workflow(workflows::Load::Stashes(Vec::new()));
+                                self.refresh(true);
+                            }
+                            (Then::Tool(load), payload) => {
+                                let note = match payload {
+                                    Payload::Text(text) => Some(text),
+                                    _ => None,
+                                };
+                                self.load_workflow(workflows::Load::Tools(Box::new(load.noted(note))));
                                 self.refresh(true);
                             }
                             (Then::Worktrees, _) => {
@@ -912,9 +1014,16 @@ impl App {
                     }
                     Err(e) => {
                         self.log.push(format!("{label} failed: {}", e.message));
+                        crate::log::warn(&format!("{label} failed: [{}] {}", e.code, e.message));
                         match then {
                             Then::Fetch { automatic: true, .. } => {}
-                            Then::Integration | Then::Stashes if e.code == "conflict" => {
+                            Then::Tool(load) if e.code != "conflict" => {
+                                self.fail(e);
+                                if !matches!(*load, tools::Load::Patch(_)) {
+                                    self.load_workflow(workflows::Load::Tools(load));
+                                }
+                            }
+                            Then::Integration | Then::Stashes | Then::Tool(_) if e.code == "conflict" => {
                                 self.toast(e.message);
                                 self.overlay = overlays::Overlay::Workflow(workflows::Workflow::integration());
                             }
@@ -1390,6 +1499,37 @@ impl App {
                 cancel.clone(),
                 |v| Ok(Payload::Source(Box::new(backend::decode(v)?))),
             );
+        } else if images::is_image(&path) {
+            // Decode both versions only when the diff changed; polling reloads keep the textures.
+            let previous = tab
+                .doc
+                .as_ref()
+                .filter(|d| d.image.is_some() && d.path == path)
+                .map(|d| d.fingerprint.clone());
+            let ctx = self.runner.ctx.clone();
+            self.runner.spawn(
+                tag,
+                cancel,
+                false,
+                Box::new(move |ws, cancel, _| {
+                    let diff: Diff = backend::call(
+                        ws,
+                        Request::Diff {
+                            repo: repo.clone(),
+                            path: path.clone(),
+                            staged,
+                            oid: oid.clone(),
+                        },
+                        &cancel,
+                    )?;
+                    if !diff.binary || previous.as_deref() == Some(diff.fingerprint.as_str()) {
+                        return Ok(Payload::Diff(Box::new(diff)));
+                    }
+                    let (old, new) = ws.file_versions(&repo, &path, staged, oid.as_deref(), cancel)?;
+                    let pair = images::Pair::decode(&ctx, &path, old, new);
+                    Ok(Payload::ImageDiff(Box::new(diff), Box::new(pair)))
+                }),
+            );
         } else {
             self.runner.request(
                 tag,
@@ -1453,8 +1593,10 @@ impl App {
         });
         self.error = None;
         self.log.push(format!("{label}…"));
+        crate::log::info(&format!("{label} started"));
         let activate = matches!(then, Then::Activate);
         let fetch = matches!(then, Then::Fetch { .. });
+        let text = matches!(then, Then::Tool(_));
         self.runner.spawn(
             Tag::Mutation {
                 label: label.to_owned(),
@@ -1469,6 +1611,8 @@ impl App {
                     Ok(Payload::Repo(backend::decode(value)?))
                 } else if fetch {
                     Ok(Payload::Fetched(backend::decode(value)?))
+                } else if text {
+                    Ok(Payload::Text(value.as_str().unwrap_or_default().to_owned()))
                 } else {
                     Ok(Payload::Unit)
                 }
@@ -1842,6 +1986,7 @@ impl App {
         let result = self.runner.workspace.store.lock().unwrap().save_preferences(&prefs);
         match result {
             Ok(()) => {
+                avatars::set_enabled(prefs.avatars);
                 self.prefs = prefs;
                 true
             }
@@ -2096,7 +2241,27 @@ impl App {
             Intent::Trust(trusted) => self.trust(trusted),
             Intent::External(editor, path) => self.external(editor, path),
             Intent::Palette(scope) => self.overlay = overlays::Overlay::palette(scope),
-            Intent::Settings => self.overlay = overlays::Overlay::settings(self.prefs.clone()),
+            Intent::Settings => {
+                let mut prefs = self.prefs.clone();
+                prefs.open_in_file_manager = crate::shell::enabled();
+                self.overlay = overlays::Overlay::settings(prefs);
+            }
+            Intent::Updates => {
+                if matches!(self.updates.phase, updates::Phase::Idle) {
+                    self.check_updates(true);
+                } else {
+                    self.overlay = overlays::Overlay::Update;
+                }
+            }
+            Intent::CopyDiagnostics => {
+                let text = self.diagnostics();
+                self.apply(ctx, Intent::Copy(text, "Copied diagnostics".into()));
+            }
+            Intent::OpenLogFolder => {
+                if let Err(e) = open_folder(&crate::log::dir()) {
+                    self.fail(e);
+                }
+            }
             Intent::ToggleTheme => {
                 let mut prefs = self.prefs.clone();
                 prefs.theme = if self.t.dark { "light" } else { "dark" }.into();
@@ -2130,6 +2295,7 @@ impl App {
     // ── Per-frame housekeeping ─────────────────────────────────────
 
     fn tick(&mut self, ctx: &egui::Context) {
+        self.tick_updates(ctx);
         let now = Instant::now();
         // Debounced history search and draft autosave.
         if let Some(index) = self.active {
@@ -2396,4 +2562,23 @@ fn install_prompt(workspace: &Arc<Workspace>, runner: &Runner) {
         ctx.request_repaint();
         result
     }));
+}
+
+/// Show a folder in the platform file manager.
+fn open_folder(path: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(path)?;
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut command = std::process::Command::new(program);
+    command.arg(path);
+    crate::git::hidden(&mut command);
+    command
+        .spawn()
+        .map_err(|e| AppError::new("io", format!("Could not open {}: {e}", path.display())))?;
+    Ok(())
 }

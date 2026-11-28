@@ -6,7 +6,9 @@ VijiGit is one native executable and one process. The UI uses egui 0.37 through 
 
 glow was chosen over wgpu because it uses the least memory. On a Windows machine with an NVIDIA GPU, the release build sits at about 92 MB private memory with glow and about 570 MB with wgpu/DX12; DX12 loads several user-mode drivers, WARP and shader caches. Most of glow's figure is the vendor OpenGL driver, not the app.
 
-`main.rs` first checks whether it was launched as Git's askpass helper and, if so, handles that request and exits. Otherwise it calls `ui::run`.
+`main.rs` first checks whether it was launched as Git's askpass helper and, if so, handles that request and exits. `--version` and `--smoke-test` (used by the packaged-install checks in CI) also exit straight away. Otherwise it calls `ui::run`.
+
+`ui::run` first tries to hand its path argument to an already running VijiGit (`instance.rs`). The first instance listens on an ephemeral loopback port and writes `{port, token}` to `instance.json` in the data directory, readable only by the owner. A second launch connects, presents the token (compared in constant time), sends `Focus` or `Open(path)`, and exits. The running window opens the path in a tab and brings itself forward. The file is removed on exit.
 
 ## Backend boundary
 
@@ -52,6 +54,48 @@ Git uses existing credential helpers and SSH agents. When it needs input, it run
 - The UI shows a one-time prompt, which times out after 240 s or can be cancelled.
 
 Responses are never logged or saved, and responses containing newlines are rejected. The loopback listener exists only for the duration of the network operation.
+
+## Tools
+
+`tools.rs` holds the less common Git features, each as plain argument arrays over the same runner:
+
+- **Submodules:** `submodule status` joined with `.gitmodules`; init, update (optionally recursive), sync, deinit and add. Submodule commands run with `protocol.ext.allow=never`.
+- **LFS:** `.gitattributes` patterns and `git lfs ls-files`; install, track, untrack, fetch, pull and prune.
+- **Bisect:** state read from `BISECT_LOG` and `refs/bisect/*`; start, mark and reset.
+- **Patches:** `format-patch` for commits, `diff --binary` for staged or unstaged changes, an `apply --numstat` preview, then apply to the working tree, the index, with `--3way`, or with `git am --3way`. A paused `am` is an integration like merge and rebase, so **Review** continues or aborts it.
+- **External tools:** `difftool` / `mergetool --no-prompt`, started detached, only when `diff.tool` / `merge.tool` is configured.
+- **Image diffs:** `file_versions` reads both sides of a change (at most 16 MiB each), and `ui/images.rs` decodes raster formats into textures only when the diff fingerprint changes.
+
+## Diagnostics
+
+`log.rs` writes `logs/vijigit.log` in the data directory. It rotates at 1 MiB and keeps two older files. Each line is passed through `git::redact`, and a panic hook records panics before the default handler runs. **Copy diagnostics** puts the version, OS, Git version, install kind and the log tail on the clipboard.
+
+## Updates and network access
+
+`http.rs` runs the system `curl` with `--proto =https --proto-redir =https`, size limits and timeouts. On Windows it prefers `System32\curl.exe`. No TLS stack is compiled into the app. Two features use it: the updater, and author avatars when the user turns them on.
+
+`updater.rs` lists GitHub Releases (`/releases`, so pre-releases are visible) and picks the newest release for the chosen channel. It reads the `install-source` marker each installer writes to decide what to download: the MSI or `.pkg` for installed copies, the zip or tarball for portable ones. Before anything runs, it downloads `SHA256SUMS` and `SHA256SUMS.minisig`, verifies the signature with the minisign public key compiled in from `VIJIGIT_UPDATE_PUBLIC_KEY`, and checks the asset's hash against the signed list. Builds without a key only notify.
+
+- **MSI:** handed to `msiexec /passive` in the same scope as the original install. The app exits so files can be replaced.
+- **pkg:** opened in Installer.app.
+- **Portable Windows:** the running exe is renamed to `.old` (removed at the next start) and the new one is extracted in its place.
+- **Portable macOS:** the whole `.app` bundle is swapped.
+
+- **Linux `--user`:** the binary under `~/.local/lib` is replaced like a portable copy.
+
+A Linux `--system` install only notifies, because replacing it needs root.
+
+Avatars (`ui/avatars.rs`) are off by default. When on, a single worker fetches Gravatar by SHA-256 of the normalised e-mail with `d=404`, or the GitHub avatar for `users.noreply.github.com` addresses. Results, including misses, are cached on disk for seven days.
+
+## Packaging
+
+`xtask/` is a workspace member that is never a dependency of the app. `cargo xtask installer` builds the host OS installer and `cargo xtask package` the portable archive, both into `dist/`. `cargo xtask checksums` writes and optionally signs `SHA256SUMS`. All metadata comes from `[package.metadata.installer]` in `Cargo.toml`. Every installer lets the user choose "just me" or "all users", and that choice decides every location written:
+
+- **Windows:** WiX v5 MSI with `WixUI_Advanced`, registry under `HKMU`.
+- **macOS:** `productbuild` with the current-user and local-system domains.
+- **Linux:** `install.sh --user` or `--system`.
+
+"Open in VijiGit" (`shell.rs`) is a per-user registration made from Preferences: `HKCU\Software\Classes\Directory[\Background]\shell\VijiGit` on Windows, a Quick Action in `~/Library/Services` on macOS, and a desktop entry in `~/.local/share/applications` on Linux. The MSI removes the Explorer verb on uninstall.
 
 ## Terminal
 

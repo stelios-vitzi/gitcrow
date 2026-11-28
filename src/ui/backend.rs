@@ -74,10 +74,17 @@ pub enum Payload {
     History(Vec<Commit>),
     Details(Box<Details>),
     Diff(Box<Diff>),
+    /// A binary image's diff with both versions decoded.
+    ImageDiff(Box<Diff>, Box<super::images::Pair>),
     Source(Box<Source>),
     Draft(Draft),
     Workflow(Box<super::workflows::Workflow>),
     Fetched(bool),
+    UpdateFound(Option<Box<crate::updater::Update>>),
+    UpdateFile(std::path::PathBuf),
+    UpdateAfter(crate::updater::After),
+    /// What Git printed, for actions that report a result.
+    Text(String),
     /// Whether a background tab has uncommitted changes.
     Dirty(bool),
     Unit,
@@ -96,6 +103,8 @@ pub enum Then {
     Resolve(Box<super::workflows::ConflictForm>),
     Stashes,
     Worktrees,
+    /// Reopen a tools dialog, showing Git's output.
+    Tool(Box<super::tools::Load>),
     /// Clear the composer if it still holds the committed subject.
     Committed {
         repo: String,
@@ -147,6 +156,11 @@ pub enum Tag {
         then: Then,
     },
     Quiet,
+    UpdateCheck {
+        manual: bool,
+    },
+    UpdateDownload,
+    UpdateInstall,
 }
 
 pub enum Msg {
@@ -165,6 +179,8 @@ pub enum Msg {
     Dismiss {
         id: String,
     },
+    /// Another launch asked this window to open a repository.
+    OpenPath(String),
 }
 
 pub struct Runner {

@@ -25,6 +25,7 @@ pub enum Load {
     StashFile(Box<StashView>, String, bool),
     Reflog,
     Power(Box<power::Load>),
+    Tools(Box<super::tools::Load>),
 }
 
 /// A switch, checkout or pull that can stash local changes around itself.
@@ -81,6 +82,7 @@ pub enum Workflow {
     DeleteTag(GitRef),
     PushTag(GitRef, String),
     Power(Box<power::Dialog>),
+    Tools(Box<super::tools::Dialog>),
 }
 
 impl Load {
@@ -163,6 +165,7 @@ impl Load {
             }
             Self::Reflog => Workflow::Reflog(backend::call(ws, Request::Reflog { repo }, cancel)?),
             Self::Power(load) => Workflow::Power(Box::new(load.run(ws, repo, cancel)?)),
+            Self::Tools(load) => load.run(ws, repo, cancel)?,
         })
     }
 }
@@ -272,6 +275,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
         Workflow::DeleteTag(_) => ("Delete local tag", 440.0),
         Workflow::PushTag(..) => ("Push tag", 440.0),
         Workflow::Power(form) => form.size(),
+        Workflow::Tools(form) => form.size(),
     };
     let mut action = None;
     // The push form draws its own header.
@@ -291,6 +295,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                 Workflow::Integrate(target, autostash) => integration(ui, t, tab, target, autostash),
                 Workflow::Power(form) => form.show(ui, t, tab, &app.prefs.diff_layout),
                 Workflow::Flow(form) => form.show(ui, t, tab),
+                Workflow::Tools(form) => form.show(ui, t, tab),
                 Workflow::Stash(view) => stash_view(ui, t, tab, view, &app.prefs.diff_layout),
                 Workflow::StashBranch(entry, name) => {
                     ui.label(format!(
@@ -593,9 +598,28 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String, autostash
             let mut action = None;
             ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
                 for file in &conflicts {
-                    if ui.add_enabled(tab.can_write(), egui::Button::new(&file.path)).clicked() {
-                        action = Some(Action::Intent(Intent::ResolveConflict(file.path.clone())));
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(tab.can_write(), egui::Button::new(&file.path)).clicked() {
+                            action = Some(Action::Intent(Intent::ResolveConflict(file.path.clone())));
+                        }
+                        if ui
+                            .add_enabled(tab.can_write() && !file.submodule, egui::Button::new("Merge tool"))
+                            .on_hover_text("Open in the merge tool configured in Git settings")
+                            .clicked()
+                        {
+                            action = Some(Action::Mutate(
+                                "Open merge tool",
+                                Request::ExternalTool {
+                                    repo: repo.clone(),
+                                    merge: true,
+                                    path: file.path.clone(),
+                                    staged: false,
+                                    oid: None,
+                                },
+                                Then::Integration,
+                            ));
+                        }
+                    });
                 }
             });
             if action.is_some() {

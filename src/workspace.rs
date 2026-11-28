@@ -1,4 +1,4 @@
-use crate::{flow, git::*, history_tools, model::*, operations, rewrite, stash, store::Store, worktrees};
+use crate::{flow, git::*, history_tools, model::*, operations, rewrite, stash, store::Store, tools, worktrees};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -119,6 +119,23 @@ impl Workspace {
             key.write(&git, scope, value)?;
         }
         crate::settings::read(&git, scope, key.name())
+    }
+
+    /// Both versions of a file for an image comparison, read without filters.
+    pub fn file_versions(
+        &self,
+        repo: &str,
+        path: &str,
+        staged: bool,
+        oid: Option<&str>,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<tools::Versions> {
+        let session = self.session(repo)?;
+        let git = self.git(&session.path, cancel, Arc::new(|_| {}));
+        if oid.is_none() && session.info.lock().unwrap().bare {
+            return Err(AppError::new("bare", "Bare repositories have no working tree."));
+        }
+        tools::file_versions(&git, path, staged, oid)
     }
 
     pub fn apply_identity_profile(&self, repo: &str, profile: &IdentityProfile) -> Result<()> {
@@ -250,6 +267,12 @@ impl Workspace {
                         | Request::FlowResume { .. }
                         | Request::Identity { .. }
                         | Request::OpenExternal { .. }
+                        | Request::Submodule { .. }
+                        | Request::AddSubmodule { .. }
+                        | Request::LfsAction { .. }
+                        | Request::BisectAction { .. }
+                        | Request::ApplyPatch { .. }
+                        | Request::ExternalTool { .. }
                 );
                 if mutating && !info.trusted {
                     return Err(AppError::new(
@@ -805,6 +828,44 @@ impl Workspace {
                         }
                         Ok(Value::Null)
                     }
+                    Request::Submodules { .. } => Ok(json!(tools::submodules(&git)?)),
+                    Request::Submodule { action, paths, .. } => {
+                        tools::submodule_action(&git, action, &paths)?;
+                        Ok(Value::Null)
+                    }
+                    Request::AddSubmodule { url, path, .. } => {
+                        validate_remote_url(&url)?;
+                        tools::add_submodule(&git, &url, &path)?;
+                        Ok(Value::Null)
+                    }
+                    Request::Lfs { .. } => Ok(json!(tools::lfs(&git)?)),
+                    Request::LfsAction { action, .. } => Ok(json!(tools::lfs_action(&git, &action)?)),
+                    Request::Bisect { .. } => Ok(json!(tools::bisect(&git)?)),
+                    Request::BisectAction { action, .. } => Ok(json!(tools::bisect_action(&git, &action)?)),
+                    Request::FormatPatch {
+                        oid, count, directory, ..
+                    } => Ok(json!(tools::format_patch(&git, &oid, count, &directory)?)),
+                    Request::DiffPatch { staged, file, .. } => {
+                        if info.bare {
+                            return Err(AppError::new("bare", "Bare repositories have no working tree."));
+                        }
+                        Ok(json!(tools::diff_patch(&git, staged, &file)?))
+                    }
+                    Request::PreviewPatch { file, .. } => Ok(json!(tools::preview_patch(&git, &file)?)),
+                    Request::ApplyPatch { file, mode, .. } => {
+                        tools::apply_patch(&git, &file, mode)?;
+                        Ok(Value::Null)
+                    }
+                    Request::ExternalTool {
+                        merge,
+                        path,
+                        staged,
+                        oid,
+                        ..
+                    } => {
+                        tools::external_tool(&git, merge, &path, staged, oid.as_deref())?;
+                        Ok(Value::Null)
+                    }
                     _ => Err(AppError::new("request", "Unsupported request.")),
                 }
             }
@@ -893,7 +954,19 @@ fn request_repo(request: &Request) -> Option<&str> {
         | Request::Reflog { repo }
         | Request::Identity { repo, .. }
         | Request::Draft { repo, .. }
-        | Request::OpenExternal { repo, .. } => Some(repo),
+        | Request::OpenExternal { repo, .. }
+        | Request::Submodules { repo }
+        | Request::Submodule { repo, .. }
+        | Request::AddSubmodule { repo, .. }
+        | Request::Lfs { repo }
+        | Request::LfsAction { repo, .. }
+        | Request::Bisect { repo }
+        | Request::BisectAction { repo, .. }
+        | Request::FormatPatch { repo, .. }
+        | Request::DiffPatch { repo, .. }
+        | Request::PreviewPatch { repo, .. }
+        | Request::ApplyPatch { repo, .. }
+        | Request::ExternalTool { repo, .. } => Some(repo),
         _ => None,
     }
 }

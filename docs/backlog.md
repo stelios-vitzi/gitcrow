@@ -78,35 +78,35 @@ Items are listed in the suggested build order. Earlier sections provide storage 
 
 ## 7. Built-in updater
 
-- [ ] Check GitHub Releases on startup and every N hours, plus a manual "Check for updates" in Preferences and the command palette. The release workflow publishes with `--prerelease --latest=false`, so `/releases/latest` never returns these builds: list `/releases` and filter, or change the workflow.
-- [ ] Stable and pre-release channels, auto-download or notify-only, and "skip this version". Settings and last-check time stored in SQLite.
-- [ ] Select the asset by OS and architecture, and verify it against `SHA256SUMS`.
-- [ ] Sign release assets (minisign/ed25519) and verify with a public key compiled into the binary, so a compromised release cannot ship a matching checksum.
-- [ ] Replace the running executable (`self_replace` on Windows) or the whole `.app` bundle on macOS, then offer a restart.
-- [ ] Settle the update format together with installer packaging: self-replace for zip/tarball builds, or hand off to the MSI/`.pkg` installer.
+- [x] Check GitHub Releases on startup and every N hours, plus a manual "Check for updates" in Preferences and the command palette. `updater.rs` lists `/releases` and filters, so pre-releases are visible to the pre-release channel.
+- [x] Stable and pre-release channels, auto-download or notify-only, and "skip this version". Settings and the last-check time live in the SQLite preferences.
+- [x] Select the asset by OS, architecture and install kind (MSI, `.pkg`, portable zip/tarball, Linux user/system), and verify it against `SHA256SUMS`.
+- [x] `SHA256SUMS` is signed with minisign in the release workflow and verified against `VIJIGIT_UPDATE_PUBLIC_KEY`, compiled in at build time. Builds without a key only notify and never install.
+- [x] Portable Windows builds rename the running exe aside and drop in the new one; portable macOS builds replace the whole `.app`. Both then offer a restart.
+- [x] Update format: installed copies hand off to the MSI (`msiexec /passive`, same scope) or the `.pkg`; portable copies self-replace. Each installer writes an `install-source` marker that tells the updater which path to take.
 
 ## 8. Further client features
 
-- [ ] Submodules (currently only detected).
-- [ ] Git LFS.
-- [ ] Bisect.
-- [ ] Create and apply patches.
-- [ ] Launch an external diff or merge tool.
-- [ ] Image diffs.
-- [ ] Rotating log file and "Copy diagnostics".
-- [ ] Single instance: `vijigit <path>` opens a tab in the running window.
-- [ ] "Open in VijiGit" from Explorer and Finder.
-- [ ] Author avatars.
+- [x] Submodules: list, init, update (recursive), sync, deinit, add (Tools → Submodules).
+- [x] Git LFS: install, track/untrack patterns, list LFS files, fetch, pull, prune.
+- [x] Bisect: start from History, mark good/bad/skip, show the first bad commit, reset.
+- [x] Create patches (`format-patch` for commits, plain diffs for staged/unstaged changes) and apply them to the working tree, the index, with `--3way`, or as mailbox commits (`git am`).
+- [x] Launch the configured `diff.tool` / `merge.tool` from file menus and the conflict list.
+- [x] Image diffs: PNG, JPEG, GIF, WebP, BMP and ICO side by side, with dimensions and sizes. SVG keeps its text diff.
+- [x] Rotating log file (1 MiB × 3, redacted), "Copy diagnostics" and "Open log folder" under Help.
+- [x] Single instance: `vijigit <path>` opens a tab in the running window through a token-authenticated loopback socket.
+- [x] "Open in VijiGit" folder context menu, toggled in Preferences: an Explorer verb on Windows, a Finder Quick Action on macOS, a desktop entry on Linux.
+- [x] Author avatars (opt-in, off by default): Gravatar by e-mail hash or the GitHub noreply avatar, cached on disk for seven days.
 
 ## Release gates
 
 - [x] Remove the npm/Nuxt/webview dependency chain (native egui rewrite); Cargo audit is clean apart from the documented Linux accessibility exceptions in `.cargo/audit.toml`.
-- [ ] Installer packaging for Windows/macOS/Linux (removed with the Tauri bundler).
-- [ ] Upgrade development/verification Git and recheck current upstream advisories.
-- [ ] Packaged smoke tests on macOS Intel/Apple Silicon and Linux; Windows installer test.
-- [ ] Real Git credential-helper/SSH-agent/askpass and commit-signing interoperability on each OS.
-- [ ] Keyboard/screen-reader review and high-contrast OS checks (AccessKit is enabled; not yet reviewed with real screen readers).
-- [ ] Configure signing/notarization and verify installer identity.
+- [x] Installer packaging through `cargo xtask installer` / `package`: a WiX MSI with a per-user/all-users choice, a macOS `.pkg` with current-user/local-system domains, and a Linux `install.sh` with `--user` / `--system`, plus portable archives.
+- [x] Recheck current upstream advisories: the patch floors now follow Git's November 10, 2026 security release (2.50.2, 2.51.3, 2.52.1–2.56.1). Upgrading the development machine's Git (currently 2.46.2) is still to do.
+- [x] Packaged smoke tests: the CI `smoke` job installs and uninstalls both scopes on Windows, Linux and macOS (Apple Silicon and Intel) and runs `--smoke-test`. A local Windows per-user MSI install, smoke test and uninstall passed. The CI job has not run yet.
+- [ ] Real Git credential-helper/SSH-agent/askpass and commit-signing interoperability on each OS (manual).
+- [ ] Keyboard/screen-reader review and high-contrast OS checks (manual; AccessKit is enabled but not yet reviewed with real screen readers).
+- [ ] Signing and notarization: xtask and CI sign with Authenticode, and with Developer ID plus notarization, when the certificate secrets exist (see the README). The certificates still have to be obtained, and installer identity checked on a signed build.
 
 ## Deliberate exclusions
 

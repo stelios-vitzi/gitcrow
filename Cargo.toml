@@ -6,6 +6,23 @@ rust-version = "1.95"
 description = "A quiet, capable desktop Git client"
 license = "MIT"
 
+# Installer metadata for `cargo xtask installer` (xtask/). The upgrade code identifies
+# VijiGit to Windows Installer across versions: never change it.
+[package.metadata.installer]
+product-name = "VijiGit"
+bundle-id = "dev.vijigit.desktop"
+publisher = "VijiTek"
+upgrade-code = "4B2CFA83-1C9A-4DC9-A5D4-CAFBD3A45518"
+default-scope = "user"
+license = "LICENSE"
+icon-ico = "assets/icons/icon.ico"
+icon-icns = "assets/icons/icon.icns"
+icon-png = "assets/icons/128x128@2x.png"
+notices = ["assets/fonts/OFL.txt"]
+
+[workspace]
+members = [".", "xtask"]
+
 [lib]
 name = "vijigit_lib"
 path = "src/lib.rs"
@@ -36,6 +53,8 @@ portable-pty = "0.9.0"
 uuid = { version = "1", features = ["v4", "serde"] }
 sha2 = "0.11"
 dirs = "6"
+# Verifies the minisign signature on release checksums (no dependencies of its own).
+minisign-verify = "0.3"
 
 # Native UI: immediate-mode egui on OpenGL (glow). No webview, no JS runtime, one process.
 eframe = { version = "0.37", optional = true, default-features = false, features = [
@@ -48,7 +67,15 @@ eframe = { version = "0.37", optional = true, default-features = false, features
 rfd = { version = "0.18", optional = true }
 arboard = { version = "3", optional = true, default-features = false }
 vt100 = { version = "0.16", optional = true }
-image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+# PNG for the bundled icons; the rest decode image diffs.
+image = { version = "0.25", optional = true, default-features = false, features = [
+  "png",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+  "ico",
+] }
 jiff = { version = "1", optional = true }
 # Rasterises the bundled file-type and Git host logos (assets/filetypes, assets/hosts).
 resvg = { version = "0.45", optional = true, default-features = false }
@@ -57,7 +84,12 @@ resvg = { version = "0.45", optional = true, default-features = false }
 winresource = "0.1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = [
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Registry",
+  "Win32_UI_WindowsAndMessaging",
+] }
 keyring = { version = "3.6.3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
