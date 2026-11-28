@@ -1,5 +1,6 @@
 pub mod askpass;
 pub mod credentials;
+mod flow;
 pub mod git;
 mod history_tools;
 pub mod model;
@@ -7,6 +8,7 @@ mod operations;
 mod rewrite;
 pub mod settings;
 pub mod ssh;
+mod stash;
 pub mod store;
 pub mod terminal;
 #[cfg(feature = "desktop")]

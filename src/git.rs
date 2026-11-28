@@ -352,55 +352,28 @@ impl Git {
         }
         Ok(status)
     }
-    pub fn history(&self, skip: u32, search: &str) -> Result<Vec<Commit>> {
-        self.log(&["--exclude=refs/vijigit/recovery/*", "--all"], skip, search, None)
+    pub fn history(&self, skip: u32, search: &str, filter: &HistoryFilter) -> Result<Vec<Commit>> {
+        self.log_filtered(&["--exclude=refs/vijigit/recovery/*", "--all"], skip, search, filter)
     }
     pub fn commit_message(&self, oid: &str) -> Result<String> {
         validate_oid(oid)?;
         self.text(&["show", "-s", "--format=%B", oid, "--"], false)
     }
     pub fn log(&self, revisions: &[&str], skip: u32, search: &str, follow: Option<&str>) -> Result<Vec<Commit>> {
-        let skip = format!("--skip={skip}");
-        let mut args = vec![
-            "log",
-            "--topo-order",
-            "--date=iso-strict",
-            "-100",
-            &skip,
-            "--format=%H%x00%P%x00%s%x00%an%x00%ae%x00%aI%x00%D%x00",
-            "-z",
-        ];
-        let search_arg = format!("--grep={search}");
-        if !search.is_empty() {
-            args.extend(["--fixed-strings", "--regexp-ignore-case", &search_arg]);
-        }
-        if follow.is_some() {
-            args.push("--follow");
-        }
-        args.extend(revisions);
-        args.push("--");
-        if let Some(path) = follow {
-            args.push(path);
-        }
-        let bytes = self.run(&args, false, None)?;
-        let fields = bytes.split(|b| *b == 0).collect::<Vec<_>>();
-        let mut commits = Vec::new();
-        for row in fields.chunks(8) {
-            if row.len() < 7 || row[0].is_empty() {
-                continue;
-            }
-            let f = |i: usize| String::from_utf8_lossy(row[i]).to_string();
-            commits.push(Commit {
-                oid: f(0),
-                parents: f(1).split_whitespace().map(str::to_owned).collect(),
-                subject: f(2),
-                author: f(3),
-                email: f(4),
-                date: f(5),
-                refs: f(6),
-            });
-        }
-        Ok(commits)
+        let args = log_args(revisions, skip, search, &HistoryFilter::default(), follow)?;
+        let bytes = self.run(&args.iter().map(String::as_str).collect::<Vec<_>>(), false, None)?;
+        Ok(parse_commits(&bytes))
+    }
+    pub fn log_filtered(
+        &self,
+        revisions: &[&str],
+        skip: u32,
+        search: &str,
+        filter: &HistoryFilter,
+    ) -> Result<Vec<Commit>> {
+        let args = log_args(revisions, skip, search, filter, None)?;
+        let bytes = self.run(&args.iter().map(String::as_str).collect::<Vec<_>>(), false, None)?;
+        Ok(parse_commits(&bytes))
     }
     pub fn refs(&self) -> Result<Vec<GitRef>> {
         let text = self.text(
@@ -516,6 +489,107 @@ impl Git {
         Ok(diff)
     }
 }
+/// Fields of [`Commit`] in `git log --format`, each NUL-terminated.
+pub const COMMIT_FORMAT: &str = "%H%x00%P%x00%s%x00%an%x00%ae%x00%aI%x00%D%x00";
+
+fn log_args(
+    revisions: &[&str],
+    skip: u32,
+    search: &str,
+    filter: &HistoryFilter,
+    follow: Option<&str>,
+) -> Result<Vec<String>> {
+    let invalid = |label: &str| AppError::new("filter", format!("The {label} filter cannot contain line breaks."));
+    for (label, value) in [
+        ("message", search),
+        ("author", &filter.author),
+        ("date", &filter.since),
+        ("date", &filter.until),
+        ("content", &filter.content),
+    ] {
+        if value.contains(['\0', '\r', '\n']) {
+            return Err(invalid(label));
+        }
+    }
+    let mut args: Vec<String> = [
+        "log",
+        "--topo-order",
+        "--date=iso-strict",
+        "-100",
+        &format!("--skip={skip}"),
+        &format!("--format={COMMIT_FORMAT}"),
+        "-z",
+    ]
+    .map(str::to_owned)
+    .into();
+    let (author, search) = (filter.author.trim(), search.trim());
+    if !search.is_empty() || !author.is_empty() {
+        // Fixed strings apply to both --grep and --author.
+        args.extend(["--fixed-strings".into(), "--regexp-ignore-case".into()]);
+    }
+    if !search.is_empty() {
+        args.push(format!("--grep={search}"));
+    }
+    if !author.is_empty() {
+        args.push(format!("--author={author}"));
+    }
+    for (flag, value) in [("--since", &filter.since), ("--until", &filter.until)] {
+        if !value.trim().is_empty() {
+            args.push(format!("{flag}={}", value.trim()));
+        }
+    }
+    if !filter.content.is_empty() {
+        args.push(format!(
+            "{}{}",
+            if filter.content_regex { "-G" } else { "-S" },
+            filter.content
+        ));
+        args.extend(["--no-ext-diff".into(), "--no-textconv".into()]);
+    }
+    if follow.is_some() {
+        args.push("--follow".into());
+    }
+    args.extend(revisions.iter().map(|r| (*r).to_owned()));
+    args.push("--".into());
+    let path = filter.path.trim().trim_matches('/');
+    if !path.is_empty() {
+        validate_path(path)?;
+        args.push(path.into());
+    } else if let Some(path) = follow {
+        args.push(path.into());
+    }
+    Ok(args)
+}
+
+/// Commits from `git log -z --format=COMMIT_FORMAT`.
+pub fn parse_commits(bytes: &[u8]) -> Vec<Commit> {
+    let fields = bytes.split(|b| *b == 0).collect::<Vec<_>>();
+    let mut commits = Vec::new();
+    for row in fields.chunks(8) {
+        if let Some(commit) = commit_fields(row) {
+            commits.push(commit);
+        }
+    }
+    commits
+}
+
+/// One commit from the first seven fields of [`COMMIT_FORMAT`].
+pub fn commit_fields(row: &[&[u8]]) -> Option<Commit> {
+    if row.len() < 7 || row[0].is_empty() {
+        return None;
+    }
+    let f = |i: usize| String::from_utf8_lossy(row[i]).trim_start_matches('\n').to_string();
+    Some(Commit {
+        oid: f(0),
+        parents: f(1).split_whitespace().map(str::to_owned).collect(),
+        subject: f(2),
+        author: f(3),
+        email: f(4),
+        date: f(5),
+        refs: f(6),
+    })
+}
+
 fn read_bounded(mut r: impl Read, limit: usize) -> Result<Vec<u8>> {
     let mut result = Vec::new();
     let mut buffer = [0; 8192];

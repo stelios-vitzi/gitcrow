@@ -17,7 +17,7 @@ Each kind of read (repository refresh, commit details, file/diff) carries its ow
 - Starting a new read cancels the previous one, which kills its Git subprocess tree.
 - A result whose ticket is out of date is dropped, so a late response never overwrites a newer selection.
 
-Writes run one at a time with progress and cancellation. Refresh reads status, refs and the first history page in parallel (`thread::scope`). History is refetched only when the refs fingerprint changes.
+Writes run one at a time with progress and cancellation. Refresh reads status, refs, stashes, Git Flow state and the first history page in parallel (`thread::scope`). History is refetched only when the refs fingerprint changes.
 
 The UI never mutates state while it is being drawn. Views push `Intent`s, and the app applies them after the frame. Status and refs are polled every four seconds while the window is focused; regaining focus and explicit refresh reload the whole view. Polling deliberately avoids recursive filesystem watches over large worktrees.
 
@@ -30,6 +30,9 @@ Sessions expose opaque UUIDs, never caller-chosen working directories.
 - Writes recheck trust after taking the lock, and still respect Git's own external locks.
 - Hunk staging fingerprints the full diff (SHA-256), checks the generated patch, fingerprints again, then lets Git validate context and index during apply.
 - Whole-file operations use literal pathspecs and explicit argument arrays. Commands are never passed through a shell.
+- Git Flow (`flow.rs`) is implemented natively on the `gitflow.*` keys. A finish is a list of idempotent steps (checkout, merge, tag, delete, push) saved to `.git/vijigit-flow.json` before each step, so a conflict pauses it and **Review** continues from the saved step.
+- Autostash uses Git's own `--autostash` for pull, merge and rebase, which survives a conflict. Switches stash, switch and reapply with `--index`; on a conflict the stash is kept.
+- Blame of the working copy reads the file through Git's clean filters, so it requires a trusted repository.
 
 ## Inspection
 

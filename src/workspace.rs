@@ -1,4 +1,4 @@
-use crate::{git::*, history_tools, model::*, operations, rewrite, store::Store, worktrees};
+use crate::{flow, git::*, history_tools, model::*, operations, rewrite, stash, store::Store, worktrees};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -242,6 +242,12 @@ impl Workspace {
                         | Request::Resolve { .. }
                         | Request::SaveStash { .. }
                         | Request::UseStash { .. }
+                        | Request::StashBranch { .. }
+                        | Request::RestoreFile { .. }
+                        | Request::FlowInit { .. }
+                        | Request::FlowStart { .. }
+                        | Request::FlowFinish { .. }
+                        | Request::FlowResume { .. }
                         | Request::Identity { .. }
                         | Request::OpenExternal { .. }
                 );
@@ -278,17 +284,43 @@ impl Workspace {
                         Ok(json!(session.info.lock().unwrap().clone()))
                     }
                     Request::Status { .. } => Ok(json!(git.status(info.bare)?)),
-                    Request::History { skip, search, .. } => Ok(json!(git.history(skip, &search)?)),
-                    Request::HistoryFrom { oid, skip, search, .. } => {
+                    Request::History {
+                        skip, search, filter, ..
+                    } => Ok(json!(git.history(skip, &search, &filter)?)),
+                    Request::HistoryFrom {
+                        oid,
+                        skip,
+                        search,
+                        filter,
+                        ..
+                    } => {
                         validate_oid(&oid)?;
-                        Ok(json!(git.log(&[&oid], skip, &search, None)?))
+                        Ok(json!(git.log_filtered(&[&oid], skip, &search, &filter)?))
                     }
                     Request::FileHistory { oid, path, skip, .. } => {
-                        validate_oid(&oid)?;
-                        validate_path(&path)?;
-                        Ok(json!(git.log(&[&oid], skip, "", Some(&path))?))
+                        Ok(json!(history_tools::file_history(&git, &oid, &path, skip)?))
                     }
-                    Request::Blame { oid, path, .. } => Ok(json!(history_tools::blame(&git, &oid, &path)?)),
+                    Request::LineHistory {
+                        oid, path, start, end, ..
+                    } => Ok(json!(history_tools::line_history(&git, &oid, &path, start, end)?)),
+                    Request::Blame { oid, path, options, .. } => {
+                        if oid.is_empty() && (!info.trusted || info.bare) {
+                            return Err(AppError::new(
+                                "trust",
+                                "Trust this repository to blame its working copy.",
+                            ));
+                        }
+                        Ok(json!(history_tools::blame(&git, &oid, &path, options)?))
+                    }
+                    Request::RestoreFile {
+                        oid,
+                        path,
+                        discard_changes,
+                        ..
+                    } => {
+                        history_tools::restore_file(&git, &oid, &path, discard_changes)?;
+                        Ok(Value::Null)
+                    }
                     Request::Compare { base, target, .. } => Ok(json!(history_tools::compare(&git, &base, &target)?)),
                     Request::CompareDiff { base, target, path, .. } => {
                         Ok(json!(git.compare_diff(&path, &base, &target)?))
@@ -508,12 +540,32 @@ impl Workspace {
                         Ok(Value::Null)
                     }
                     Request::Branch {
-                        action, name, target, ..
+                        action,
+                        name,
+                        target,
+                        autostash,
+                        ..
                     } => {
                         if action == "checkout" {
                             validate_oid(&name)?;
                         } else if action != "track" {
                             validate_ref(&git, &name)?;
+                        }
+                        if autostash && matches!(action.as_str(), "switch" | "checkout" | "track") {
+                            let label = match action.as_str() {
+                                "checkout" => format!("checking out {}", &name[..name.len().min(8)]),
+                                "track" => format!("checking out {target}"),
+                                _ => format!("switching to {name}"),
+                            };
+                            stash::around(&git, &label, || match action.as_str() {
+                                "checkout" => git.run(&["switch", "--detach", &name], true, None).map(drop),
+                                "track" => {
+                                    validate_ref(&git, &target)?;
+                                    operations::checkout_tracking(&git, &name, &target)
+                                }
+                                _ => git.run(&["switch", "--", &name], true, None).map(drop),
+                            })?;
+                            return Ok(Value::Null);
                         }
                         match action.as_str() {
                             "create" => {
@@ -550,7 +602,11 @@ impl Workspace {
                         Ok(Value::Null)
                     }
                     Request::Remote {
-                        action, remote, branch, ..
+                        action,
+                        remote,
+                        branch,
+                        autostash,
+                        ..
                     } => {
                         let remotes = git.text(&["remote"], false)?;
                         if !remotes.lines().any(|r| r == remote) {
@@ -565,14 +621,17 @@ impl Workspace {
                             }
                             "pull" => {
                                 let status = git.status(false)?;
-                                if !status.files.is_empty() {
+                                if autostash {
+                                    operations::require_no_operation(&status)?;
+                                } else if !status.files.is_empty() {
                                     return Err(AppError::new("dirty", "Commit or stash your changes before pulling."));
                                 }
                                 if status.upstream.is_none() {
                                     return Err(AppError::new("upstream", "Set an upstream before pulling."));
                                 }
+                                let stash = if autostash { "--autostash" } else { "--no-autostash" };
                                 git.run(
-                                    &["pull", "--ff-only", "--no-recurse-submodules", "--progress"],
+                                    &["pull", "--ff-only", stash, "--no-recurse-submodules", "--progress"],
                                     true,
                                     None,
                                 )?;
@@ -639,8 +698,14 @@ impl Workspace {
                         operations::tag(&git, &name, action)?;
                         Ok(Value::Null)
                     }
-                    Request::Integrate { kind, target, head, .. } => {
-                        operations::integrate(&git, kind, &target, &head)?;
+                    Request::Integrate {
+                        kind,
+                        target,
+                        head,
+                        autostash,
+                        ..
+                    } => {
+                        operations::integrate(&git, kind, &target, &head, autostash)?;
                         Ok(Value::Null)
                     }
                     Request::IntegrationStep { kind, step, .. } => {
@@ -661,15 +726,51 @@ impl Workspace {
                     Request::SaveStash {
                         message,
                         include_untracked,
+                        mode,
+                        paths,
                         ..
                     } => {
-                        operations::save_stash(&git, &message, include_untracked)?;
+                        stash::save(&git, &message, include_untracked, mode, &paths)?;
                         Ok(Value::Null)
                     }
                     Request::UseStash {
-                        action, selector, oid, ..
+                        action,
+                        selector,
+                        oid,
+                        index,
+                        ..
                     } => {
-                        operations::use_stash(&git, action, &selector, &oid)?;
+                        stash::use_entry(&git, action, &selector, &oid, index)?;
+                        Ok(Value::Null)
+                    }
+                    Request::StashDetails { oid, .. } => Ok(json!(stash::details(&git, &oid)?)),
+                    Request::StashDiff {
+                        oid, path, untracked, ..
+                    } => Ok(json!(stash::diff(&git, &oid, &path, untracked)?)),
+                    Request::StashBranch {
+                        selector, oid, branch, ..
+                    } => {
+                        validate_ref(&git, &branch)?;
+                        stash::branch(&git, &selector, &oid, &branch)?;
+                        Ok(Value::Null)
+                    }
+                    Request::FlowStatus { .. } => Ok(json!(flow::status(&git)?)),
+                    Request::FlowInit { config, .. } => {
+                        flow::init(&git, &config)?;
+                        Ok(Value::Null)
+                    }
+                    Request::FlowStart { kind, name, base, .. } => {
+                        flow::start(&git, kind, &name, &base)?;
+                        Ok(Value::Null)
+                    }
+                    Request::FlowFinish {
+                        kind, name, options, ..
+                    } => {
+                        flow::finish(&git, kind, &name, &options)?;
+                        Ok(Value::Null)
+                    }
+                    Request::FlowResume { abandon, .. } => {
+                        flow::resume(&git, abandon)?;
                         Ok(Value::Null)
                     }
                     Request::Reflog { .. } => Ok(json!(operations::entries(&git, false)?)),
@@ -741,7 +842,17 @@ fn request_repo(request: &Request) -> Option<&str> {
         | Request::History { repo, .. }
         | Request::HistoryFrom { repo, .. }
         | Request::FileHistory { repo, .. }
+        | Request::LineHistory { repo, .. }
         | Request::Blame { repo, .. }
+        | Request::RestoreFile { repo, .. }
+        | Request::StashDetails { repo, .. }
+        | Request::StashDiff { repo, .. }
+        | Request::StashBranch { repo, .. }
+        | Request::FlowStatus { repo }
+        | Request::FlowInit { repo, .. }
+        | Request::FlowStart { repo, .. }
+        | Request::FlowFinish { repo, .. }
+        | Request::FlowResume { repo, .. }
         | Request::Compare { repo, .. }
         | Request::CompareDiff { repo, .. }
         | Request::RebasePlan { repo, .. }

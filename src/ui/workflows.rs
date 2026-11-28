@@ -1,6 +1,6 @@
 //! Dialogs for repository setup, sync, and recovering Git operations.
 use super::{
-    App, Intent, Tab, Theme, Then, backend,
+    App, Intent, Tab, Theme, Then, backend, diff,
     overlays::{Overlay, buttons, dialog, label},
     power,
     widgets::Button,
@@ -16,18 +16,55 @@ use uuid::Uuid;
 pub enum Load {
     Conflict(String),
     Discard(String, DiscardTarget, Option<String>),
-    Stashes,
+    /// The stash list and save form; non-empty paths preselect only those files.
+    Stashes(Vec<String>),
+    /// One stash's files, with the diff of the first file.
+    Stash(RecoveryEntry),
+    /// The diff of one file in an open stash view (`true` for an untracked file).
+    StashFile(Box<StashView>, String, bool),
     Reflog,
     Power(Box<power::Load>),
 }
 
+/// A switch, checkout or pull that can stash local changes around itself.
+#[derive(Clone)]
+pub enum AutostashTarget {
+    Switch(String),
+    Track(String, String),
+    Checkout(String),
+    Pull(String),
+}
+
+pub struct StashForm {
+    message: String,
+    untracked: bool,
+    mode: StashMode,
+    /// Selected paths when stashing only some files; `None` stashes everything.
+    paths: Option<std::collections::BTreeSet<String>>,
+    /// Restore the staged/unstaged split when applying.
+    index: bool,
+}
+
+pub struct StashView {
+    entry: RecoveryEntry,
+    details: StashDetails,
+    file: Option<(String, bool)>,
+    doc: Option<Box<diff::Doc>>,
+    index: bool,
+}
+
 pub enum Workflow {
     Loading(Uuid, Arc<AtomicBool>),
-    Integrate(String),
+    /// Target branch, and whether to stash local changes during the operation.
+    Integrate(String, bool),
     Conflict(Box<ConflictForm>),
     ConfirmStep(Integration, IntegrationStep),
     ConfirmDiscard(String, String, DiscardTarget, String),
-    Stashes(Vec<RecoveryEntry>, String, bool),
+    Stashes(Vec<RecoveryEntry>, StashForm),
+    Stash(Box<StashView>),
+    StashBranch(RecoveryEntry, String),
+    Autostash(AutostashTarget),
+    Flow(Box<super::flow::Dialog>),
     DropStash(RecoveryEntry),
     Reflog(Vec<RecoveryEntry>),
     Remotes(String, String, bool),
@@ -72,11 +109,57 @@ impl Load {
                 )?;
                 Workflow::ConfirmDiscard(repo, path, target, fingerprint)
             }
-            Self::Stashes => Workflow::Stashes(
+            Self::Stashes(paths) => Workflow::Stashes(
                 backend::call(ws, Request::Stashes { repo }, cancel)?,
-                String::new(),
-                true,
+                StashForm {
+                    message: String::new(),
+                    untracked: true,
+                    mode: StashMode::All,
+                    paths: (!paths.is_empty()).then(|| paths.into_iter().collect()),
+                    index: true,
+                },
             ),
+            Self::Stash(entry) => {
+                let details: StashDetails = backend::call(
+                    ws,
+                    Request::StashDetails {
+                        repo: repo.clone(),
+                        oid: entry.oid.clone(),
+                    },
+                    cancel,
+                )?;
+                let first = details
+                    .changes
+                    .first()
+                    .map(|c| (c.path.clone(), false))
+                    .or_else(|| details.untracked.first().map(|c| (c.path.clone(), true)));
+                let view = Box::new(StashView {
+                    entry,
+                    details,
+                    file: None,
+                    doc: None,
+                    index: true,
+                });
+                match first {
+                    Some((path, untracked)) => Self::StashFile(view, path, untracked).run(ws, repo, cancel)?,
+                    None => Workflow::Stash(view),
+                }
+            }
+            Self::StashFile(mut view, path, untracked) => {
+                let patch: Diff = backend::call(
+                    ws,
+                    Request::StashDiff {
+                        repo,
+                        oid: view.entry.oid.clone(),
+                        path: path.clone(),
+                        untracked,
+                    },
+                    cancel,
+                )?;
+                view.doc = Some(Box::new(diff::Doc::from_diff(&path, patch)));
+                view.file = Some((path, untracked));
+                Workflow::Stash(view)
+            }
             Self::Reflog => Workflow::Reflog(backend::call(ws, Request::Reflog { repo }, cancel)?),
             Self::Power(load) => Workflow::Power(Box::new(load.run(ws, repo, cancel)?)),
         })
@@ -113,7 +196,7 @@ impl ConflictForm {
 
 impl Workflow {
     pub fn integration() -> Self {
-        Self::Integrate(String::new())
+        Self::Integrate(String::new(), false)
     }
 
     pub fn remotes() -> Self {
@@ -156,6 +239,8 @@ pub(super) enum Action {
     Navigate(Workflow),
     Intent(Intent),
     Mutate(&'static str, Request, Then),
+    /// Run the switch or pull, stashing local changes around it when `true`.
+    Autostash(AutostashTarget, bool),
     Close,
 }
 
@@ -164,12 +249,16 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
     let busy = app.busy.is_some();
     let (title, width) = match &workflow {
         Workflow::Loading(..) => ("Loading repository data", 400.0),
-        Workflow::Integrate(_) => ("Integrate branches", 520.0),
+        Workflow::Integrate(..) => ("Integrate branches", 520.0),
         Workflow::Conflict(_) => ("Resolve file conflict", 980.0),
         Workflow::ConfirmStep(_, IntegrationStep::Skip) => ("Skip commit", 440.0),
         Workflow::ConfirmStep(_, _) => ("Abort operation", 440.0),
         Workflow::ConfirmDiscard(..) => ("Discard changes", 460.0),
         Workflow::Stashes(..) => ("Stashes", 640.0),
+        Workflow::Stash(_) => ("Stash contents", 1040.0),
+        Workflow::StashBranch(..) => ("Create branch from stash", 460.0),
+        Workflow::Autostash(_) => ("Local changes", 480.0),
+        Workflow::Flow(form) => form.size(),
         Workflow::DropStash(_) => ("Drop stash", 440.0),
         Workflow::Reflog(_) => ("Recovery history", 660.0),
         Workflow::Remotes(..) => ("Manage remotes", 460.0),
@@ -190,8 +279,37 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                     ui.spinner();
                     Button::new("Cancel").show(ui, t).clicked().then_some(Action::Close)
                 }
-                Workflow::Integrate(target) => integration(ui, t, tab, target),
+                Workflow::Integrate(target, autostash) => integration(ui, t, tab, target, autostash),
                 Workflow::Power(form) => form.show(ui, t, tab, &app.prefs.diff_layout),
+                Workflow::Flow(form) => form.show(ui, t, tab),
+                Workflow::Stash(view) => stash_view(ui, t, tab, view, &app.prefs.diff_layout),
+                Workflow::StashBranch(entry, name) => {
+                    ui.label(format!(
+                        "Create a branch at the commit “{}” was saved on, apply it there, and drop it.",
+                        entry.subject
+                    ));
+                    label(ui, t, "Branch name");
+                    ui.add(TextEdit::singleline(name).desired_width(ui.available_width()));
+                    if tab.has_tracked_changes() {
+                        ui.label("Commit or stash local changes first.");
+                    }
+                    let enabled = tab.can_write() && !name.trim().is_empty() && !tab.has_tracked_changes();
+                    match buttons(ui, t, "Cancel", "Create branch", enabled, false) {
+                        Some(true) => Some(Action::Mutate(
+                            "Create branch from stash",
+                            Request::StashBranch {
+                                repo,
+                                selector: entry.selector.clone(),
+                                oid: entry.oid.clone(),
+                                branch: name.trim().into(),
+                            },
+                            Then::Integration,
+                        )),
+                        Some(false) => Some(Action::Close),
+                        None => None,
+                    }
+                }
+                Workflow::Autostash(target) => autostash(ui, t, tab, target),
                 Workflow::Conflict(form) => conflict(ui, t, tab, form),
                 Workflow::ConfirmStep(kind, step) => {
                     let skipping = *step == IntegrationStep::Skip;
@@ -248,7 +366,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                         Then::Refresh,
                     )
                 }
-                Workflow::Stashes(entries, message, untracked) => stashes(ui, t, tab, entries, message, untracked),
+                Workflow::Stashes(entries, form) => stashes(ui, t, tab, entries, form),
                 Workflow::DropStash(entry) => {
                     ui.label(format!("Remove the stash “{}”?", entry.subject));
                     confirm(
@@ -256,7 +374,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                         t,
                         "Drop stash",
                         "Drop stash",
-                        stash_request(repo, entry, StashAction::Drop),
+                        stash_request(repo, entry, StashAction::Drop, true),
                         Then::Stashes,
                     )
                 }
@@ -366,6 +484,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
         Some(Action::Navigate(next)) => app.overlay = Overlay::Workflow(next),
         Some(Action::Intent(intent)) => app.apply(ctx, intent),
         Some(Action::Mutate(label, request, then)) => app.mutate(label, request, None, then),
+        Some(Action::Autostash(target, stash)) => app.run_autostash_target(target, stash),
         Some(Action::Close) => {}
         None if closed => {}
         None => app.overlay = Overlay::Workflow(workflow),
@@ -402,11 +521,63 @@ fn tag_buttons(
     }
 }
 
-fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String) -> Option<Action> {
+fn flow_paused(ui: &mut Ui, t: &Theme, tab: &Tab, progress: &FlowProgress) -> Option<Action> {
+    label(ui, t, "Git Flow");
+    if progress.steps.is_empty() {
+        ui.label("The saved Git Flow finish could not be read.");
+    } else {
+        ui.label(format!(
+            "Finishing {} paused at step {} of {}: {}.",
+            progress.branch,
+            progress.next + 1,
+            progress.steps.len(),
+            progress.steps[progress.next.min(progress.steps.len() - 1)].describe()
+        ));
+    }
+    let blocked = tab.status.operation.is_some() || tab.status.files.iter().any(|f| f.conflict);
+    if blocked {
+        ui.label(RichText::new("Finish the merge above, then continue the Git Flow finish.").color(t.text2));
+    }
+    ui.horizontal_wrapped(|ui| {
+        if Button::new("Continue finish")
+            .primary(true)
+            .enabled(tab.can_write() && !blocked && !progress.steps.is_empty())
+            .show(ui, t)
+            .clicked()
+        {
+            Some(Action::Mutate(
+                "Continue Git Flow finish",
+                Request::FlowResume {
+                    repo: tab.info.id.clone(),
+                    abandon: false,
+                },
+                Then::Integration,
+            ))
+        } else if Button::new("Abandon…").enabled(tab.can_write()).show(ui, t).clicked() {
+            Some(Action::Navigate(Workflow::Flow(Box::new(super::flow::Dialog::Abandon))))
+        } else {
+            None
+        }
+    })
+    .inner
+}
+
+fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String, autostash: &mut bool) -> Option<Action> {
     let status = &tab.status;
     let repo = &tab.info.id;
     let kind = Integration::in_progress(status.operation.as_deref());
     let conflicts = status.files.iter().filter(|f| f.conflict).collect::<Vec<_>>();
+    let flow_action = tab
+        .flow
+        .pending
+        .as_ref()
+        .and_then(|progress| flow_paused(ui, t, tab, progress));
+    if flow_action.is_some() {
+        return flow_action;
+    }
+    if tab.flow.pending.is_some() && status.operation.is_none() && conflicts.is_empty() {
+        return None;
+    }
     if status.operation.is_some() || !conflicts.is_empty() {
         ui.label(status.operation.as_deref().unwrap_or("Unresolved conflicts"));
         if let Some((current, total)) = status.operation_progress {
@@ -468,13 +639,19 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String) -> Option
 
     ui.label(format!("Current branch  {}", status.branch));
     if !status.files.is_empty() {
-        ui.label("Commit or stash local changes first.");
-        if Button::new("Open stashes")
-            .enabled(tab.can_write())
-            .show(ui, t)
-            .clicked()
-        {
-            return Some(Action::Intent(Intent::Stashes));
+        ui.checkbox(autostash, "Stash local changes during the operation")
+            .on_hover_text("Git stashes tracked changes first and restores them when the merge or rebase ends.");
+        if !*autostash {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Commit or stash local changes first, or stash them automatically.");
+            });
+            if Button::new("Open stashes")
+                .enabled(tab.can_write())
+                .show(ui, t)
+                .clicked()
+            {
+                return Some(Action::Intent(Intent::Stashes));
+            }
         }
     }
     let branches = tab
@@ -505,7 +682,7 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String) -> Option
     );
     let enabled = tab.can_write()
         && current.is_some()
-        && status.files.is_empty()
+        && (status.files.is_empty() || *autostash)
         && !status.head.is_empty()
         && status.head != "(initial)"
         && status.branch != "(detached)";
@@ -519,6 +696,7 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String) -> Option
                         kind,
                         target: target.clone(),
                         head: status.head.clone(),
+                        autostash: *autostash && !status.files.is_empty(),
                     },
                     Then::Integration,
                 ));
@@ -647,38 +825,113 @@ fn conflict(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut ConflictForm) -> Optio
     .inner
 }
 
-fn stash_request(repo: String, entry: &RecoveryEntry, action: StashAction) -> Request {
+fn stash_request(repo: String, entry: &RecoveryEntry, action: StashAction, index: bool) -> Request {
     Request::UseStash {
         repo,
         action,
         selector: entry.selector.clone(),
         oid: entry.oid.clone(),
+        index,
     }
 }
 
-fn stashes(
-    ui: &mut Ui,
-    t: &Theme,
-    tab: &Tab,
-    entries: &[RecoveryEntry],
-    message: &mut String,
-    untracked: &mut bool,
-) -> Option<Action> {
+/// Apply / Pop / Create branch / Drop for one stash entry.
+fn stash_actions(ui: &mut Ui, t: &Theme, tab: &Tab, entry: &RecoveryEntry, index: bool) -> Option<Action> {
+    let status = &tab.status;
+    let can_apply = tab.can_write() && status.operation.is_none() && !status.files.iter().any(|f| f.conflict);
+    let repo = tab.info.id.clone();
+    if Button::new("Apply").enabled(can_apply).show(ui, t).clicked() {
+        Some(Action::Mutate(
+            "Apply stash",
+            stash_request(repo, entry, StashAction::Apply, index),
+            Then::Stashes,
+        ))
+    } else if Button::new("Pop").enabled(can_apply).show(ui, t).clicked() {
+        Some(Action::Mutate(
+            "Pop stash",
+            stash_request(repo, entry, StashAction::Pop, index),
+            Then::Stashes,
+        ))
+    } else if Button::new("Branch…")
+        .enabled(can_apply)
+        .show(ui, t)
+        .on_hover_text("Create a branch at the commit this stash was saved on and apply it there")
+        .clicked()
+    {
+        Some(Action::Navigate(Workflow::StashBranch(entry.clone(), String::new())))
+    } else if Button::new("Drop…").enabled(tab.can_write()).show(ui, t).clicked() {
+        Some(Action::Navigate(Workflow::DropStash(entry.clone())))
+    } else {
+        None
+    }
+}
+
+fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry], form: &mut StashForm) -> Option<Action> {
     label(ui, t, "Stash local changes");
     ui.add(
-        TextEdit::singleline(message)
+        TextEdit::singleline(&mut form.message)
             .hint_text("Message (optional)")
             .desired_width(ui.available_width()),
     );
-    ui.checkbox(untracked, "Include untracked files");
-    let repo = &tab.info.id;
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(&mut form.mode, StashMode::All, "All changes")
+            .on_hover_text("Stash staged and unstaged changes");
+        ui.selectable_value(&mut form.mode, StashMode::Staged, "Staged only")
+            .on_hover_text("Stash only staged changes; unstaged changes stay (--staged)");
+        ui.selectable_value(&mut form.mode, StashMode::KeepIndex, "Keep staged")
+            .on_hover_text("Stash everything, but leave staged changes in place too (--keep-index)");
+    });
+    if form.mode == StashMode::Staged {
+        form.untracked = false;
+    }
+    ui.add_enabled_ui(form.mode != StashMode::Staged, |ui| {
+        ui.checkbox(&mut form.untracked, "Include untracked files");
+    });
     let status = &tab.status;
+    let eligible = |f: &&FileChange| {
+        !f.conflict
+            && match form.mode {
+                StashMode::Staged => f.index != "." && f.index != "?",
+                _ => form.untracked || f.index != "?",
+            }
+    };
+    let files = status.files.iter().filter(eligible).collect::<Vec<_>>();
+    let mut only = form.paths.is_some();
+    if ui.checkbox(&mut only, "Only selected files").changed() {
+        form.paths = only.then(|| files.iter().map(|f| f.path.clone()).collect());
+    }
+    if let Some(paths) = &mut form.paths {
+        ScrollArea::vertical()
+            .id_salt("stash-paths")
+            .max_height(150.0)
+            .show(ui, |ui| {
+                if files.is_empty() {
+                    ui.label(RichText::new("No changes match this mode.").color(t.text3));
+                }
+                for file in &files {
+                    let mut on = paths.contains(&file.path);
+                    if ui.checkbox(&mut on, &file.path).changed() {
+                        if on {
+                            paths.insert(file.path.clone());
+                        } else {
+                            paths.remove(&file.path);
+                        }
+                    }
+                }
+            });
+    }
+    let selected = files
+        .iter()
+        .filter(|f| form.paths.as_ref().is_none_or(|p| p.contains(&f.path)))
+        .flat_map(|f| [Some(f.path.clone()), f.old_path.clone()])
+        .flatten()
+        .collect::<Vec<_>>();
     let can_save = tab.can_write()
         && !status.head.is_empty()
         && status.head != "(initial)"
         && status.operation.is_none()
         && !status.files.iter().any(|f| f.conflict)
-        && status.files.iter().any(|f| *untracked || f.index != "?");
+        && !selected.is_empty();
     if Button::new("Save stash")
         .primary(true)
         .enabled(can_save)
@@ -688,9 +941,11 @@ fn stashes(
         return Some(Action::Mutate(
             "Save stash",
             Request::SaveStash {
-                repo: repo.clone(),
-                message: message.clone(),
-                include_untracked: *untracked,
+                repo: tab.info.id.clone(),
+                message: form.message.clone(),
+                include_untracked: form.untracked,
+                mode: form.mode,
+                paths: if form.paths.is_some() { selected } else { Vec::new() },
             },
             Then::Stashes,
         ));
@@ -698,41 +953,192 @@ fn stashes(
     ui.separator();
     if entries.is_empty() {
         ui.label("No saved stashes");
+        return None;
     }
-    let can_apply = tab.can_write() && status.operation.is_none() && !status.files.iter().any(|f| f.conflict);
+    ui.checkbox(&mut form.index, "Restore staged changes when applying")
+        .on_hover_text("git stash apply --index: files staged when the stash was saved are staged again");
+    let index = form.index;
     ScrollArea::vertical()
-        .max_height(240.0)
+        .id_salt("stash-entries")
+        .max_height(260.0)
         .show(ui, |ui| {
+            let mut picked = None;
             for entry in entries {
-                ui.label(RichText::new(format!("{}  {}", entry.selector, entry.subject)).strong());
                 let action = ui
-                    .horizontal(|ui| {
-                        if Button::new("Apply").enabled(can_apply).show(ui, t).clicked() {
-                            Some(Action::Mutate(
-                                "Apply stash",
-                                stash_request(repo.clone(), entry, StashAction::Apply),
-                                Then::Stashes,
-                            ))
-                        } else if Button::new("Pop").enabled(can_apply).show(ui, t).clicked() {
-                            Some(Action::Mutate(
-                                "Pop stash",
-                                stash_request(repo.clone(), entry, StashAction::Pop),
-                                Then::Stashes,
-                            ))
-                        } else if Button::new("Drop").enabled(tab.can_write()).show(ui, t).clicked() {
-                            Some(Action::Navigate(Workflow::DropStash(entry.clone())))
-                        } else {
-                            None
-                        }
+                    .push_id(&entry.oid, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&entry.selector).monospace().color(t.text3));
+                            ui.add(egui::Label::new(RichText::new(&entry.subject).strong()).truncate());
+                        });
+                        ui.horizontal(|ui| {
+                            if Button::new("View").show(ui, t).clicked() {
+                                return Some(Action::Intent(Intent::LoadWorkflow(Box::new(Load::Stash(
+                                    entry.clone(),
+                                )))));
+                            }
+                            stash_actions(ui, t, tab, entry, index)
+                        })
+                        .inner
                     })
                     .inner;
-                if action.is_some() {
-                    return action;
-                }
+                picked = picked.or(action);
             }
-            None
+            picked
         })
         .inner
+}
+
+fn stash_view(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut StashView, layout: &str) -> Option<Action> {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(&view.entry.selector).monospace().color(t.text3));
+        ui.add(egui::Label::new(RichText::new(&view.entry.subject).strong()).truncate());
+    });
+    ui.label(
+        RichText::new(format!(
+            "Saved on {}",
+            &view.details.base[..view.details.base.len().min(8)]
+        ))
+        .color(t.text2),
+    );
+    let height = (ui.ctx().content_rect().height() - 300.0).clamp(140.0, 460.0);
+    let mut picked = None;
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui(egui::vec2(300.0, height), |ui| {
+            ui.set_min_size(egui::vec2(300.0, height));
+            ScrollArea::vertical()
+                .id_salt("stash-files")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let groups = [
+                        ("Changes", &view.details.changes, false),
+                        ("Untracked files", &view.details.untracked, true),
+                    ];
+                    for (title, files, untracked) in groups {
+                        if files.is_empty() {
+                            continue;
+                        }
+                        label(ui, t, title);
+                        for file in files {
+                            let selected = view.file.as_ref() == Some(&(file.path.clone(), untracked));
+                            let staged = view.details.staged.contains(&file.path);
+                            let text = format!(
+                                "{}  {}{}",
+                                file.status,
+                                file.path,
+                                if staged { "  · staged" } else { "" }
+                            );
+                            if ui
+                                .add(egui::Button::selectable(selected, text).truncate())
+                                .on_hover_text(&file.path)
+                                .clicked()
+                                && !selected
+                            {
+                                picked = Some((file.path.clone(), untracked));
+                            }
+                        }
+                    }
+                    if view.details.changes.is_empty() && view.details.untracked.is_empty() {
+                        ui.label("This stash has no file changes.");
+                    }
+                });
+        });
+        ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
+            ui.set_min_size(egui::vec2(ui.available_width(), height));
+            match &view.doc {
+                Some(doc) => {
+                    doc.show(
+                        ui,
+                        t,
+                        egui::Id::unique(("stash-diff", &view.entry.oid, &view.file)),
+                        if layout == "split" {
+                            diff::Layout::Split
+                        } else {
+                            diff::Layout::Unified
+                        },
+                        None,
+                    );
+                }
+                None => diff::centered_note(ui, t, "Select a file"),
+            }
+        });
+    });
+    if let Some((path, untracked)) = picked {
+        let placeholder = Box::new(StashView {
+            entry: view.entry.clone(),
+            details: view.details.clone(),
+            file: None,
+            doc: None,
+            index: view.index,
+        });
+        return Some(Action::Intent(Intent::LoadWorkflow(Box::new(Load::StashFile(
+            placeholder,
+            path,
+            untracked,
+        )))));
+    }
+    ui.add_space(6.0);
+    ui.checkbox(&mut view.index, "Restore staged changes when applying");
+    ui.horizontal_wrapped(|ui| {
+        if Button::new("Back to stashes").show(ui, t).clicked() {
+            return Some(Action::Intent(Intent::Stashes));
+        }
+        stash_actions(ui, t, tab, &view.entry, view.index)
+    })
+    .inner
+}
+
+fn autostash(ui: &mut Ui, t: &Theme, tab: &Tab, target: &AutostashTarget) -> Option<Action> {
+    let (what, verb) = match target {
+        AutostashTarget::Switch(name) => (format!("Switch to {name}"), "switch"),
+        AutostashTarget::Track(reference, _) => (
+            format!("Check out {}", reference.trim_start_matches("refs/remotes/")),
+            "check out",
+        ),
+        AutostashTarget::Checkout(oid) => (format!("Check out {}", &oid[..oid.len().min(8)]), "check out"),
+        AutostashTarget::Pull(remote) => (format!("Pull from {remote}"), "pull"),
+    };
+    let count = tab.status.files.iter().filter(|f| f.index != "?").count();
+    ui.label(RichText::new(what).strong());
+    ui.label(format!(
+        "You have uncommitted changes in {count} file{}. VijiGit can stash them, {verb}, and restore them afterwards. If they conflict, the stash is kept so nothing is lost.",
+        if count == 1 { "" } else { "s" }
+    ));
+    let pull = matches!(target, AutostashTarget::Pull(_));
+    if pull {
+        ui.label(RichText::new("A pull needs a clean working tree, so this uses git pull --autostash.").color(t.text3));
+    } else {
+        ui.label(
+            RichText::new("Or keep them in place: Git carries changes along unless they would be overwritten.")
+                .color(t.text3),
+        );
+    }
+    ui.add_space(14.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 30.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let primary = if pull { "Stash and pull" } else { "Stash and restore" };
+            if Button::new(primary)
+                .primary(true)
+                .enabled(tab.can_write())
+                .show(ui, t)
+                .clicked()
+            {
+                return Some(Action::Autostash(target.clone(), true));
+            }
+            if !pull
+                && Button::new("Keep changes in place")
+                    .enabled(tab.can_write())
+                    .show(ui, t)
+                    .clicked()
+            {
+                return Some(Action::Autostash(target.clone(), false));
+            }
+            Button::new("Cancel").show(ui, t).clicked().then_some(Action::Close)
+        },
+    )
+    .inner
 }
 
 fn reflog(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry]) -> Option<Action> {

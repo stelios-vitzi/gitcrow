@@ -297,7 +297,7 @@ pub fn discard(git: &Git, path: &str, target: DiscardTarget, fingerprint: &str) 
     Ok(())
 }
 
-pub fn integrate(git: &Git, kind: Integration, target: &str, head: &str) -> Result<()> {
+pub fn integrate(git: &Git, kind: Integration, target: &str, head: &str, autostash: bool) -> Result<()> {
     if !matches!(kind, Integration::Merge | Integration::Rebase) {
         return Err(AppError::new("operation", "Select Merge or Rebase for branches."));
     }
@@ -324,16 +324,23 @@ pub fn integrate(git: &Git, kind: Integration, target: &str, head: &str) -> Resu
             "The current branch changed. Refresh before retrying.",
         ));
     }
-    require_clean(&status)?;
+    if autostash {
+        // Git stashes tracked changes and reapplies them when the operation ends,
+        // including after a paused merge or rebase is continued or aborted.
+        require_no_operation(&status)?;
+    } else {
+        require_clean(&status)?;
+    }
     if kind == Integration::Rebase {
         save_recovery_ref(git, "rebase", head)?;
     }
+    let stash = if autostash { "--autostash" } else { "--no-autostash" };
     let args: &[&str] = match kind {
-        Integration::Merge => &["merge", "--ff", "--no-edit", "--no-autostash", "--", target],
+        Integration::Merge => &["merge", "--ff", "--no-edit", stash, "--", target],
         Integration::Rebase => &[
             "rebase",
             "--merge",
-            "--no-autostash",
+            stash,
             "--no-update-refs",
             "--no-rebase-merges",
             "--",
@@ -344,13 +351,18 @@ pub fn integrate(git: &Git, kind: Integration, target: &str, head: &str) -> Resu
     run_integration(git, args)
 }
 
-pub(crate) fn require_clean(status: &Status) -> Result<()> {
+pub(crate) fn require_no_operation(status: &Status) -> Result<()> {
     if status.operation.is_some() || status.files.iter().any(|f| f.conflict) {
         return Err(AppError::new(
             "operation",
             "Finish the current operation and resolve conflicts first.",
         ));
     }
+    Ok(())
+}
+
+pub(crate) fn require_clean(status: &Status) -> Result<()> {
+    require_no_operation(status)?;
     if !status.files.is_empty() {
         return Err(AppError::new(
             "dirty",
@@ -385,7 +397,7 @@ pub fn integration_step(git: &Git, kind: Integration, step: IntegrationStep) -> 
     run_integration(git, &[kind.command(), flag])
 }
 
-fn run_integration(git: &Git, args: &[&str]) -> Result<()> {
+pub(crate) fn run_integration(git: &Git, args: &[&str]) -> Result<()> {
     let mut command = git.command(true);
     command.env("GIT_EDITOR", ":").args(args);
     if args.first() == Some(&"rebase") && matches!(args.get(1), Some(&"--continue" | &"--skip")) {
@@ -583,92 +595,6 @@ pub fn entries(git: &Git, stashes: bool) -> Result<Vec<RecoveryEntry>> {
         entries.splice(0..0, refs);
     }
     Ok(entries)
-}
-
-pub fn save_stash(git: &Git, message: &str, include_untracked: bool) -> Result<()> {
-    let status = git.status(false)?;
-    if status.operation.is_some() || status.files.iter().any(|f| f.conflict) {
-        return Err(AppError::new(
-            "operation",
-            "Finish the current operation and resolve conflicts before stashing.",
-        ));
-    }
-    if status.head == "(initial)" {
-        return Err(AppError::new(
-            "stash",
-            "Create the first commit before stashing changes.",
-        ));
-    }
-    if !status.files.iter().any(|f| include_untracked || f.index != "?") {
-        return Err(AppError::new("stash", "There are no selected changes to stash."));
-    }
-    // Stash uses its own pathspecs when cleaning the untracked files it just saved.
-    let mut args = vec!["--no-literal-pathspecs", "stash", "push"];
-    if include_untracked {
-        args.push("--include-untracked");
-    }
-    if !message.trim().is_empty() {
-        args.extend(["--message", message.trim()]);
-    }
-    let mut command = git.command(true);
-    command.args(args);
-    git.run_command(command, None)?;
-    Ok(())
-}
-
-pub fn use_stash(git: &Git, action: StashAction, selector: &str, oid: &str) -> Result<()> {
-    validate_oid(oid)?;
-    let check = || {
-        let valid = selector
-            .strip_prefix("stash@{")
-            .and_then(|s| s.strip_suffix('}'))
-            .is_some_and(|index| !index.is_empty() && index.bytes().all(|b| b.is_ascii_digit()));
-        valid
-            && git
-                .text(&["rev-parse", "--verify", "--end-of-options", selector], false)
-                .is_ok_and(|current| current.trim() == oid)
-    };
-    if !matches!(action, StashAction::Drop) {
-        let status = git.status(false)?;
-        if status.operation.is_some() || status.files.iter().any(|f| f.conflict) {
-            return Err(AppError::new(
-                "operation",
-                "Finish the current operation before applying a stash.",
-            ));
-        }
-    }
-    if !check() {
-        return Err(AppError::new(
-            "stale",
-            "The stash list changed. Reopen it and select the entry again.",
-        ));
-    }
-    if !matches!(action, StashAction::Drop) {
-        if let Err(error) = git.run(
-            &["--no-literal-pathspecs", "stash", "apply", "--index", oid],
-            true,
-            None,
-        ) {
-            if error.code == "git" && git.status(false).is_ok_and(|s| s.files.iter().any(|f| f.conflict)) {
-                return Err(AppError::new(
-                    "conflict",
-                    "The stash was kept. Resolve the working tree conflicts before continuing.",
-                ));
-            }
-            return Err(error);
-        }
-        if matches!(action, StashAction::Apply) {
-            return Ok(());
-        }
-        if !check() {
-            return Err(AppError::new(
-                "stale",
-                "The stash was applied. The stash list changed, so no entry was dropped.",
-            ));
-        }
-    }
-    git.run(&["stash", "drop", selector], true, None)?;
-    Ok(())
 }
 
 struct StageVersion {

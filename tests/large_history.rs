@@ -29,6 +29,7 @@ fn history_pages_remain_bounded_with_fifty_thousand_commits() {
     let page = workspace
         .dispatch(
             Request::History {
+                filter: Default::default(),
                 repo: repo.id,
                 skip: 40000,
                 search: "".into(),

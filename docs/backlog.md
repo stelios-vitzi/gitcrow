@@ -52,29 +52,29 @@ Items are listed in the suggested build order. Earlier sections provide storage 
 
 ## 4. Stash
 
-- [ ] Stashes section in the sidebar, alongside the existing dialog.
-- [ ] View a stash's file list and diff before applying it.
-- [ ] Partial stashes: selected paths (`stash push -- <paths>`), staged only (`--staged`), and `--keep-index`.
-- [ ] Apply with `--index` to restore the staged/unstaged split.
-- [ ] Create a branch from a stash.
-- [ ] Offer to autostash before switching branches, pulling, or rebasing on a dirty tree.
+- [x] Stashes section in the sidebar, alongside the existing dialog.
+- [x] View a stash's file list and diff before applying it.
+- [x] Partial stashes: selected paths (`stash push -- <paths>`), staged only (`--staged`), and `--keep-index`.
+- [x] Apply with `--index` to restore the staged/unstaged split.
+- [x] Create a branch from a stash.
+- [x] Offer to autostash before switching branches, pulling, or rebasing on a dirty tree.
 
 ## 5. File and line history
 
-- [ ] Line-range history: select lines in the source or blame view and run `git log -L <start>,<end>:<path>`, showing each revision's diff for that range.
-- [ ] Blame the previous revision (re-blame at the commit's parent).
-- [ ] Blame options: ignore whitespace and detect moved or copied lines (`-w -M -C`).
-- [ ] Blame the working copy.
-- [ ] Inline per-revision diff in file history, "Restore file to this version", and "Open file at revision".
-- [ ] History filters for author, date, path, and content (`-S` / `-G`), in addition to the existing message `--grep`.
+- [x] Line-range history: select lines in the source or blame view and run `git log -L <start>,<end>:<path>`, showing each revision's diff for that range.
+- [x] Blame the previous revision (re-blame at the commit's parent).
+- [x] Blame options: ignore whitespace and detect moved or copied lines (`-w -M -C`).
+- [x] Blame the working copy.
+- [x] Inline per-revision diff in file history, "Restore file to this version", and "Open file at revision".
+- [x] History filters for author, date, path, and content (`-S` / `-G`), in addition to the existing message `--grep`.
 
 ## 6. Git Flow
 
-- [ ] Native implementation on the existing merge, tag, and conflict machinery, with no dependency on the `git-flow` CLI. Settings live in the standard `gitflow.*` config keys so the CLI stays compatible.
-- [ ] Init dialog: main and develop branches; feature, bugfix, release, hotfix, and support prefixes; version tag prefix.
-- [ ] Start and finish feature, bugfix, release, and hotfix branches. Release and hotfix finish merges into main, tags, merges back into develop, deletes the branch, and optionally pushes.
-- [ ] Resumable multi-step finish: persist progress so **Review** can continue after a conflict, as it does for merge and rebase.
-- [ ] Group branches by flow prefix in the sidebar; Git Flow actions in the command palette.
+- [x] Native implementation on the existing merge, tag, and conflict machinery, with no dependency on the `git-flow` CLI. Settings live in the standard `gitflow.*` config keys so the CLI stays compatible.
+- [x] Init dialog: main and develop branches; feature, bugfix, release, hotfix, and support prefixes; version tag prefix.
+- [x] Start and finish feature, bugfix, release, and hotfix branches. Release and hotfix finish merges into main, tags, merges back into develop, deletes the branch, and optionally pushes.
+- [x] Resumable multi-step finish: persist progress so **Review** can continue after a conflict, as it does for merge and rebase.
+- [x] Group branches by flow prefix in the sidebar; Git Flow actions in the command palette.
 
 ## 7. Built-in updater
 

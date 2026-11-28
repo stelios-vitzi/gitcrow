@@ -20,7 +20,9 @@ Status and refs refresh while the window is focused and when it regains focus. E
 
 The advanced workflows include repository initialization, remote management, explicit push targets, tags, stashes, and recovery history. Merge, rebase, cherry-pick, and revert can pause for conflict resolution and resume after reopening the repository. The conflict editor displays Base, Ours, Theirs, and an editable text result. It also offers whole-side resolution. Interactive rebase supports reorder, reword, squash, and fixup on a linear range of up to 100 commits. Rebase, amend, and lease-protected pushes save the previous tip as a local recovery ref.
 
-History also supports branch and commit comparisons, rename-following file history, and blame with links to the originating commits. The Worktrees dialog lists checkouts and can create, open, or remove linked worktrees.
+Stashes appear in the sidebar and can be viewed file by file before applying. Saves can be limited to selected paths, staged changes (`--staged`) or keep the index (`--keep-index`). Applying restores the staged split with `--index`, and a stash can become a branch. Switching, pulling and rebasing on a dirty tree offer to autostash. Git Flow (init, then start and a resumable finish for feature, bugfix, release and hotfix branches) groups branches by prefix in the sidebar and is available from the command palette.
+
+History also supports branch and commit comparisons, filters for author, date, path and content (`-S` / `-G`), rename-following file history with per-revision diffs, restore and open-at-revision, line-range history (`git log -L`) from the source or blame view, and blame with `-w -M -C`, re-blame at the previous revision, and blame of the working copy. The Worktrees dialog lists checkouts and can create, open, or remove linked worktrees.
 
 ## History and worktree validation
 

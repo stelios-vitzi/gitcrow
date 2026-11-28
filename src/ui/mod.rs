@@ -2,6 +2,7 @@
 //! workspace directly on worker threads and repaints only on input or new data.
 mod backend;
 mod diff;
+mod flow;
 mod git_settings;
 mod graph;
 mod highlight;
@@ -109,6 +110,8 @@ pub struct Tab {
     dirty_pending: bool,
     pub new_remote_commits: bool,
     last_fetch: Instant,
+    pub stashes: Vec<RecoveryEntry>,
+    pub flow: FlowStatus,
     pub commits: Vec<Commit>,
     pub times: Vec<i64>,
     pub graph: graph::Graph,
@@ -124,7 +127,7 @@ pub struct Tab {
     pub query: String,
     pub history_anchor: Option<String>,
     pub compare_base: Option<String>,
-    search: String,
+    pub history_query: backend::HistoryQuery,
     query_changed: Option<Instant>,
     pub draft: Draft,
     draft_ready: bool,
@@ -169,6 +172,8 @@ impl Tab {
             dirty_pending: false,
             new_remote_commits: false,
             last_fetch: Instant::now(),
+            stashes: Vec::new(),
+            flow: FlowStatus::default(),
             commits: Vec::new(),
             times: Vec::new(),
             graph: graph::layout(&[], None),
@@ -184,7 +189,7 @@ impl Tab {
             query: String::new(),
             history_anchor: None,
             compare_base: None,
-            search: String::new(),
+            history_query: Default::default(),
             query_changed: None,
             draft: Draft {
                 subject: String::new(),
@@ -210,6 +215,14 @@ impl Tab {
     }
     pub fn can_write(&self) -> bool {
         self.info.trusted && !self.info.bare
+    }
+    /// Changes a stash without untracked files would save; these can block a switch or pull.
+    pub fn has_tracked_changes(&self) -> bool {
+        self.status.files.iter().any(|f| f.index != "?")
+    }
+    /// The Git Flow type and short name of the current branch.
+    pub fn current_flow_branch(&self) -> Option<(FlowKind, &str)> {
+        self.flow.config.as_ref()?.classify(&self.status.branch)
     }
     pub fn staged_files(&self) -> impl Iterator<Item = &FileChange> {
         self.status.files.iter().filter(|f| f.index != "." && f.index != "?")
@@ -270,6 +283,8 @@ impl Tab {
 
 /// Everything a view can ask for; applied after the frame's UI is built.
 pub enum Intent {
+    /// Show an error raised while building a dialog.
+    Fail(AppError),
     OpenDialog,
     CloneDialog,
     OpenPath(String),
@@ -285,6 +300,15 @@ pub enum Intent {
     SetCompareBase(String),
     Power(Box<power::Dialog>),
     PowerLoad(Box<power::Load>),
+    /// Open a dialog that needs no repository data first.
+    Workflow(Box<workflows::Workflow>),
+    /// Load repository data, then open the dialog it belongs to.
+    LoadWorkflow(Box<workflows::Load>),
+    SetHistoryQuery(backend::HistoryQuery),
+    /// Open the stash dialog with only these paths selected (all when empty).
+    StashPaths(Vec<String>),
+    /// Run a mutation straight from a menu.
+    Mutate(&'static str, Request, Then),
     LoadFile(String, bool),
     SetDetailTab(DetailTab),
     SetSource(bool),
@@ -770,7 +794,9 @@ impl App {
                         }
                     }
                     Ok(Payload::Source(source)) => {
-                        tab.doc = Some(diff::Doc::from_source(&path, source.text, source.binary));
+                        let mut doc = diff::Doc::from_source(&path, source.text, source.binary);
+                        doc.line_history = tab.view == View::History;
+                        tab.doc = Some(doc);
                     }
                     Err(e) => {
                         tab.doc = None;
@@ -834,7 +860,7 @@ impl App {
                                 self.refresh(true);
                             }
                             (Then::Stashes, _) => {
-                                self.load_workflow(workflows::Load::Stashes);
+                                self.load_workflow(workflows::Load::Stashes(Vec::new()));
                                 self.refresh(true);
                             }
                             (Then::Worktrees, _) => {
@@ -901,6 +927,8 @@ impl App {
             .collect();
         tab.remotes = data.refs.remotes;
         tab.remote_hosts = data.refs.hosts;
+        tab.stashes = data.stashes;
+        tab.flow = data.flow;
         tab.dirty = !tab.status.files.is_empty();
         let mut reselect = None;
         if let Some(history) = data.history {
@@ -1129,7 +1157,7 @@ impl App {
         tab.refresh_cancel = Arc::new(AtomicBool::new(false));
         tab.refresh_ticket += 1;
         tab.loading = true;
-        let (repo, search, previous) = (tab.info.id.clone(), tab.search.clone(), tab.fingerprint.clone());
+        let (repo, query, previous) = (tab.info.id.clone(), tab.history_query.clone(), tab.fingerprint.clone());
         let anchor = tab.history_anchor.clone();
         let ticket = tab.refresh_ticket;
         let cancel = tab.refresh_cancel.clone();
@@ -1144,7 +1172,7 @@ impl App {
                 backend::refresh(
                     ws,
                     &repo,
-                    &search,
+                    &query,
                     anchor.as_deref(),
                     &previous,
                     include_history,
@@ -1186,7 +1214,7 @@ impl App {
         let request = backend::history_request(
             &tab.info.id,
             tab.commits.len() as u32,
-            &tab.search,
+            &tab.history_query,
             tab.history_anchor.as_deref(),
         );
         let tag = Tag::More {
@@ -1227,7 +1255,7 @@ impl App {
         tab.cancel_reads();
         tab.history_anchor = anchor;
         tab.query.clear();
-        tab.search.clear();
+        tab.history_query = Default::default();
         tab.query_changed = None;
         tab.view = View::History;
         tab.selected = None;
@@ -1535,6 +1563,11 @@ impl App {
     }
 
     pub fn branch(&mut self, action: &str, name: String, target: String) {
+        self.branch_with(action, name, target, false);
+    }
+
+    /// Switch, check out or track; with `autostash`, tracked changes are stashed around it.
+    fn branch_with(&mut self, action: &str, name: String, target: String, autostash: bool) {
         let Some(repo) = self.repo_id() else {
             return;
         };
@@ -1564,10 +1597,36 @@ impl App {
                 action: action.into(),
                 name,
                 target,
+                autostash,
             },
             toast,
-            Then::Refresh,
+            // A conflicting restore keeps the stash and lists the conflicted files.
+            if autostash { Then::Integration } else { Then::Refresh },
         );
+    }
+
+    /// Before a switch, checkout or pull on a dirty tree, offer to stash the changes.
+    fn offer_autostash(&mut self, target: workflows::AutostashTarget) {
+        let Some(tab) = self.tab() else { return };
+        if !tab.can_write() {
+            return;
+        }
+        if tab.has_tracked_changes() {
+            self.overlay = overlays::Overlay::Workflow(workflows::Workflow::Autostash(target));
+            return;
+        }
+        self.run_autostash_target(target, false);
+    }
+
+    pub(super) fn run_autostash_target(&mut self, target: workflows::AutostashTarget, autostash: bool) {
+        match target {
+            workflows::AutostashTarget::Switch(name) => self.branch_with("switch", name, String::new(), autostash),
+            workflows::AutostashTarget::Track(reference, local) => {
+                self.branch_with("track", reference, local, autostash)
+            }
+            workflows::AutostashTarget::Checkout(oid) => self.branch_with("checkout", oid, String::new(), autostash),
+            workflows::AutostashTarget::Pull(remote) => self.remote_with("pull", remote, String::new(), autostash),
+        }
     }
 
     fn default_remote(&self) -> Option<String> {
@@ -1585,6 +1644,10 @@ impl App {
     }
 
     pub fn remote(&mut self, action: &str, remote: String, branch: String) {
+        self.remote_with(action, remote, branch, false);
+    }
+
+    fn remote_with(&mut self, action: &str, remote: String, branch: String, autostash: bool) {
         let Some(tab) = self.tab() else {
             return;
         };
@@ -1600,6 +1663,7 @@ impl App {
                 action: action.into(),
                 remote,
                 branch,
+                autostash,
             },
             Some(toast),
             if action == "pull" { Then::Pull } else { Then::Refresh },
@@ -1778,6 +1842,30 @@ impl App {
             }
             Intent::Power(form) => self.overlay = overlays::Overlay::Workflow(workflows::Workflow::Power(form)),
             Intent::PowerLoad(load) => self.load_workflow(workflows::Load::Power(load)),
+            Intent::Workflow(workflow) => self.overlay = overlays::Overlay::Workflow(*workflow),
+            Intent::Fail(error) => self.fail(error),
+            Intent::Mutate(label, request, then) => self.mutate(label, request, None, then),
+            Intent::LoadWorkflow(load) => self.load_workflow(*load),
+            Intent::StashPaths(paths) => self.load_workflow(workflows::Load::Stashes(paths)),
+            Intent::SetHistoryQuery(query) => {
+                if let Some(tab) = self.tab_mut() {
+                    if tab.history_query == query {
+                        return;
+                    }
+                    tab.cancel_reads();
+                    tab.query = query.search.clone();
+                    tab.query_changed = None;
+                    tab.history_query = query;
+                    tab.selected = None;
+                    tab.commits.clear();
+                    tab.details = None;
+                    tab.file = None;
+                    tab.doc = None;
+                    tab.view = View::History;
+                    tab.relayout();
+                    self.refresh(true);
+                }
+            }
             Intent::LoadFile(path, staged) => self.load_file(path, staged, false),
             Intent::SetDetailTab(detail) => {
                 if let Some(tab) = self.tab_mut() {
@@ -1866,13 +1954,11 @@ impl App {
             Intent::PushTag(tag) => {
                 self.overlay = overlays::Overlay::Workflow(workflows::Workflow::PushTag(tag, String::new()));
             }
-            Intent::Switch(name) => {
-                if self.tab().is_some_and(|t| t.can_write()) {
-                    self.branch("switch", name, String::new());
-                }
+            Intent::Switch(name) => self.offer_autostash(workflows::AutostashTarget::Switch(name)),
+            Intent::TrackBranch(reference, local) => {
+                self.offer_autostash(workflows::AutostashTarget::Track(reference, local))
             }
-            Intent::TrackBranch(reference, local) => self.branch("track", reference, local),
-            Intent::Checkout(oid) => self.branch("checkout", oid, String::new()),
+            Intent::Checkout(oid) => self.offer_autostash(workflows::AutostashTarget::Checkout(oid)),
             Intent::Fetch => {
                 if let Some(remote) = self.default_remote() {
                     self.fetch(remote, false);
@@ -1882,13 +1968,13 @@ impl App {
             }
             Intent::Pull => {
                 if let Some(remote) = self.default_remote() {
-                    self.remote("pull", remote, String::new());
+                    self.offer_autostash(workflows::AutostashTarget::Pull(remote));
                 }
             }
             Intent::Push => self.push(),
             Intent::Integrate => self.overlay = overlays::Overlay::Workflow(workflows::Workflow::integration()),
             Intent::ResolveConflict(path) => self.load_workflow(workflows::Load::Conflict(path)),
-            Intent::Stashes => self.load_workflow(workflows::Load::Stashes),
+            Intent::Stashes => self.load_workflow(workflows::Load::Stashes(Vec::new())),
             Intent::Reflog => self.load_workflow(workflows::Load::Reflog),
             Intent::Remotes => self.overlay = overlays::Overlay::Workflow(workflows::Workflow::remotes()),
             Intent::Init => {
@@ -1950,7 +2036,7 @@ impl App {
             if let Some(at) = tab.query_changed {
                 if now - at >= Duration::from_millis(250) {
                     tab.query_changed = None;
-                    tab.search = tab.query.trim().to_owned();
+                    tab.history_query.search = tab.query.trim().to_owned();
                     tab.selected = None;
                     self.refresh(true);
                 } else {

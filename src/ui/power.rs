@@ -13,13 +13,66 @@ use std::{
 };
 
 pub enum Load {
-    Rebase { head: String, start: String },
-    Amend { head: String, branch: String },
+    Rebase {
+        head: String,
+        start: String,
+    },
+    Amend {
+        head: String,
+        branch: String,
+    },
     Compare(String, String),
     CompareDiff(CompareForm, String),
     FileHistory(String, String, u32),
-    Blame(String, String),
+    /// Show one revision of an open file history as a diff (`false`) or its source (`true`).
+    FileRevision(Box<FileHistoryView>, usize, bool),
+    LineHistory {
+        oid: String,
+        path: String,
+        start: u32,
+        end: u32,
+    },
+    Blame(Box<BlameTarget>),
     Worktrees,
+}
+
+/// What to blame. `oid` empty blames the working copy. `back` holds earlier
+/// (commit, path) pairs when blaming a line's previous revision.
+#[derive(Clone)]
+pub struct BlameTarget {
+    pub oid: String,
+    pub path: String,
+    pub options: BlameOptions,
+    pub back: Vec<(String, String)>,
+}
+
+pub struct BlameView {
+    target: BlameTarget,
+    lines: Vec<BlameLine>,
+    /// Selected line range as (anchor, cursor), zero-based.
+    selection: Option<(usize, usize)>,
+}
+
+pub struct FileHistoryView {
+    oid: String,
+    path: String,
+    skip: u32,
+    revisions: Vec<FileRevision>,
+    selected: Option<usize>,
+    source: bool,
+    doc: Option<Box<diff::Doc>>,
+    /// Text of the selected revision when it is shown as source, for "Save a copy".
+    text: Option<String>,
+}
+
+pub struct LineView {
+    oid: String,
+    path: String,
+    start: u32,
+    end: u32,
+    revisions: Vec<LineRevision>,
+    selected: usize,
+    doc: Option<(usize, Box<diff::Doc>)>,
 }
 
 pub enum Dialog {
@@ -45,13 +98,17 @@ pub enum Dialog {
     },
     Compare(CompareForm),
     CompareDiff(CompareForm, String, Box<diff::Doc>),
-    FileHistory {
+    FileHistory(Box<FileHistoryView>),
+    LineHistory(Box<LineView>),
+    Blame(Box<BlameView>),
+    Restore {
         oid: String,
         path: String,
-        skip: u32,
-        commits: Vec<Commit>,
+        subject: String,
+        dirty: bool,
+        confirmed: bool,
     },
-    Blame(String, Vec<BlameLine>),
+    Filter(backend::HistoryQuery),
     Worktrees(WorktreeForm),
     Remove(Worktree),
 }
@@ -96,6 +153,16 @@ enum WorktreeMode {
 impl Load {
     pub fn intent(self) -> Intent {
         Intent::PowerLoad(Box::new(self))
+    }
+
+    /// Blame `path` at `oid` (the working copy when empty) with default options.
+    pub fn blame(oid: String, path: String) -> Self {
+        Self::Blame(Box::new(BlameTarget {
+            oid,
+            path,
+            options: BlameOptions::default(),
+            back: Vec::new(),
+        }))
     }
 
     pub fn run(self, ws: &Workspace, repo: String, cancel: &Arc<AtomicBool>) -> Result<Dialog> {
@@ -158,34 +225,108 @@ impl Load {
                 Dialog::CompareDiff(form, path, Box::new(doc))
             }
             Self::FileHistory(oid, path, skip) => {
-                let commits = backend::call(
+                let revisions: Vec<FileRevision> = backend::call(
                     ws,
                     Request::FileHistory {
-                        repo,
+                        repo: repo.clone(),
                         oid: oid.clone(),
                         path: path.clone(),
                         skip,
                     },
                     cancel,
                 )?;
-                Dialog::FileHistory {
+                let view = Box::new(FileHistoryView {
                     oid,
                     path,
                     skip,
-                    commits,
+                    revisions,
+                    selected: None,
+                    source: false,
+                    doc: None,
+                    text: None,
+                });
+                if view.revisions.is_empty() {
+                    Dialog::FileHistory(view)
+                } else {
+                    Load::FileRevision(view, 0, false).run(ws, repo, cancel)?
                 }
             }
-            Self::Blame(oid, path) => {
+            Self::FileRevision(mut view, index, source) => {
+                let revision = view
+                    .revisions
+                    .get(index)
+                    .ok_or_else(|| AppError::new("history", "Select a revision."))?;
+                let (oid, path) = (revision.commit.oid.clone(), revision.path.clone());
+                view.selected = Some(index);
+                view.source = source;
+                view.text = None;
+                if source {
+                    let file: backend::Source = backend::call(
+                        ws,
+                        Request::Source {
+                            repo,
+                            oid,
+                            path: path.clone(),
+                        },
+                        cancel,
+                    )?;
+                    view.text = (!file.binary).then(|| file.text.clone());
+                    let mut doc = diff::Doc::from_source(&path, file.text, file.binary);
+                    doc.line_history = true;
+                    view.doc = Some(Box::new(doc));
+                } else {
+                    let patch: Diff = backend::call(
+                        ws,
+                        Request::Diff {
+                            repo,
+                            path: path.clone(),
+                            staged: false,
+                            oid: Some(oid),
+                        },
+                        cancel,
+                    )?;
+                    view.doc = Some(Box::new(diff::Doc::from_diff(&path, patch)));
+                }
+                Dialog::FileHistory(view)
+            }
+            Self::LineHistory { oid, path, start, end } => {
+                let revisions = backend::call(
+                    ws,
+                    Request::LineHistory {
+                        repo,
+                        oid: oid.clone(),
+                        path: path.clone(),
+                        start,
+                        end,
+                    },
+                    cancel,
+                )?;
+                Dialog::LineHistory(Box::new(LineView {
+                    oid,
+                    path,
+                    start,
+                    end,
+                    revisions,
+                    selected: 0,
+                    doc: None,
+                }))
+            }
+            Self::Blame(target) => {
                 let lines = backend::call(
                     ws,
                     Request::Blame {
                         repo,
-                        oid,
-                        path: path.clone(),
+                        oid: target.oid.clone(),
+                        path: target.path.clone(),
+                        options: target.options,
                     },
                     cancel,
                 )?;
-                Dialog::Blame(path, lines)
+                Dialog::Blame(Box::new(BlameView {
+                    target: *target,
+                    lines,
+                    selection: None,
+                }))
             }
             Self::Worktrees => {
                 let entries = backend::call(ws, Request::Worktrees { repo }, cancel)?;
@@ -252,8 +393,11 @@ impl Dialog {
             Self::Reset { .. } => ("Reset to commit", 520.0),
             Self::Compare(_) => ("Compare branches or commits", 740.0),
             Self::CompareDiff(..) => ("Comparison diff", 880.0),
-            Self::FileHistory { .. } => ("File history", 670.0),
-            Self::Blame(..) => ("File blame", 880.0),
+            Self::FileHistory(..) => ("File history", 1040.0),
+            Self::LineHistory(..) => ("Line history", 1040.0),
+            Self::Blame(..) => ("File blame", 940.0),
+            Self::Restore { .. } => ("Restore file", 500.0),
+            Self::Filter(_) => ("Filter history", 520.0),
             Self::Worktrees(_) => ("Worktrees", 700.0),
             Self::Remove(_) => ("Remove worktree", 500.0),
         }
@@ -402,36 +546,36 @@ impl Dialog {
                     .clicked()
                     .then(|| Dialog::Compare(form.clone()).navigate())
             }
-            Self::FileHistory {
+            Self::FileHistory(view) => file_history(ui, t, tab, view, layout),
+            Self::LineHistory(view) => line_history(ui, t, view, layout),
+            Self::Blame(view) => blame(ui, t, tab, view),
+            Self::Restore {
                 oid,
                 path,
-                skip,
-                commits,
+                subject,
+                dirty,
+                confirmed,
             } => {
-                ui.label(RichText::new(path.as_str()).color(t.text2));
-                if let Some(oid) = commit_list(ui, t, commits) {
-                    return Some(Action::Intent(Intent::JumpToCommit(oid)));
+                ui.label(format!("Restore {path} to its version in {}  {subject}?", short(oid)));
+                ui.label("The file is replaced in the index and the working copy, ready to commit.");
+                if *dirty {
+                    ui.checkbox(confirmed, "Replace my uncommitted changes to this file");
                 }
-                ui.horizontal(|ui| {
-                    if Button::new("Previous page").enabled(*skip > 0).show(ui, t).clicked() {
-                        return Some(Action::Intent(
-                            Load::FileHistory(oid.clone(), path.clone(), skip.saturating_sub(PAGE as u32)).intent(),
-                        ));
-                    }
-                    if Button::new("Next page")
-                        .enabled(commits.len() == PAGE)
-                        .show(ui, t)
-                        .clicked()
-                    {
-                        return Some(Action::Intent(
-                            Load::FileHistory(oid.clone(), path.clone(), skip.saturating_add(PAGE as u32)).intent(),
-                        ));
-                    }
-                    None
-                })
-                .inner
+                confirm(
+                    ui,
+                    t,
+                    "Restore file",
+                    tab.can_write() && (!*dirty || *confirmed),
+                    || Request::RestoreFile {
+                        repo,
+                        oid: oid.clone(),
+                        path: path.clone(),
+                        discard_changes: *confirmed,
+                    },
+                    Then::Refresh,
+                )
             }
-            Self::Blame(path, lines) => blame(ui, t, path, lines),
+            Self::Filter(query) => filter(ui, t, query),
             Self::Worktrees(form) => worktrees(ui, t, tab, form),
             Self::Remove(worktree) => {
                 ui.label("Remove this linked worktree directory? Its branch and commits will be kept.");
@@ -600,7 +744,7 @@ fn action_label(action: RebaseAction) -> &'static str {
     }
 }
 
-fn revision_picker(ui: &mut Ui, t: &Theme, tab: &Tab, name: &str, oid: &mut String) {
+pub(super) fn revision_picker(ui: &mut Ui, t: &Theme, tab: &Tab, name: &str, oid: &mut String) {
     label(ui, t, name);
     let ref_oid = |r: &GitRef| {
         if r.peeled_oid.is_empty() {
@@ -736,10 +880,6 @@ fn compare(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut CompareForm) -> Option<
     }
 }
 
-fn commit_list(ui: &mut Ui, t: &Theme, commits: &[Commit]) -> Option<String> {
-    commit_list_with_height(ui, t, commits, panel_height(ui))
-}
-
 fn commit_list_with_height(ui: &mut Ui, t: &Theme, commits: &[Commit], height: f32) -> Option<String> {
     if commits.is_empty() {
         ui.label("No commits on this page.");
@@ -765,28 +905,413 @@ fn commit_list_with_height(ui: &mut Ui, t: &Theme, commits: &[Commit], height: f
     open
 }
 
-fn blame(ui: &mut Ui, t: &Theme, path: &str, lines: &[BlameLine]) -> Option<Action> {
-    ui.label(RichText::new(path).color(t.text2));
+fn uncommitted(oid: &str) -> bool {
+    oid.bytes().all(|b| b == b'0')
+}
+
+fn diff_layout(layout: &str) -> diff::Layout {
+    if layout == "split" {
+        diff::Layout::Split
+    } else {
+        diff::Layout::Unified
+    }
+}
+
+/// A list column and a detail column side by side, or stacked when narrow.
+fn two_panes<R>(
+    ui: &mut Ui,
+    list_width: f32,
+    height: f32,
+    list: impl FnOnce(&mut Ui) -> R,
+    detail: impl FnOnce(&mut Ui),
+) -> R {
+    let wide = ui.available_width() > list_width + 320.0;
+    if wide {
+        ui.horizontal_top(|ui| {
+            let result = ui
+                .allocate_ui(egui::vec2(list_width, height), |ui| {
+                    ui.set_min_size(egui::vec2(list_width, height));
+                    list(ui)
+                })
+                .inner;
+            ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
+                ui.set_min_size(egui::vec2(ui.available_width(), height));
+                detail(ui)
+            });
+            result
+        })
+        .inner
+    } else {
+        let result = ui
+            .allocate_ui(egui::vec2(ui.available_width(), height * 0.4), |ui| list(ui))
+            .inner;
+        ui.allocate_ui(egui::vec2(ui.available_width(), height * 0.6), |ui| {
+            ui.set_min_height(height * 0.6);
+            detail(ui)
+        });
+        result
+    }
+}
+
+fn revision_row(ui: &mut Ui, t: &Theme, commit: &Commit, note: Option<&str>, selected: bool) -> egui::Response {
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        short(&commit.oid),
+        0.0,
+        egui::TextFormat::simple(theme::mono(10.5), t.hash),
+    );
+    if let Some(note) = note {
+        job.append(note, 8.0, egui::TextFormat::simple(theme::mono(10.5), t.text3));
+    }
+    job.append(
+        &commit.subject,
+        8.0,
+        egui::TextFormat::simple(theme::sans(11.0), t.text1),
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+        ..Default::default()
+    };
+    ui.add_sized(
+        [ui.available_width(), 22.0],
+        egui::Button::selectable(selected, job).truncate(),
+    )
+    .on_hover_text(format!(
+        "{}\n{} · {}",
+        commit.subject,
+        commit.author,
+        commit.date.get(..10).unwrap_or(&commit.date)
+    ))
+}
+
+fn file_history(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut FileHistoryView, layout: &str) -> Option<Action> {
+    ui.label(RichText::new(view.path.as_str()).color(t.text2));
+    if view.revisions.is_empty() {
+        ui.label("No commits on this page.");
+    }
+    let height = panel_height(ui) + 40.0;
+    let mut switch = None;
+    let mut lines = None;
+    let picked = two_panes(
+        ui,
+        330.0,
+        height,
+        |ui| {
+            let mut picked = None;
+            ScrollArea::vertical()
+                .id_salt("file-revisions")
+                .max_height(height)
+                .auto_shrink([false, false])
+                .show_rows(ui, 24.0, view.revisions.len(), |ui, range| {
+                    for index in range {
+                        let revision = &view.revisions[index];
+                        let renamed = (revision.path != view.path).then_some(revision.path.as_str());
+                        let note = revision.status.as_str();
+                        let response = revision_row(
+                            ui,
+                            t,
+                            &revision.commit,
+                            Some(note).filter(|n| !n.is_empty()),
+                            view.selected == Some(index),
+                        );
+                        let response = match renamed {
+                            Some(path) => response.on_hover_text(format!("Then named {path}")),
+                            None => response,
+                        };
+                        if response.clicked() && view.selected != Some(index) {
+                            picked = Some(index);
+                        }
+                    }
+                });
+            picked
+        },
+        |ui| {
+            let Some(index) = view.selected else {
+                ui.label("Select a revision to see its changes.");
+                return;
+            };
+            let revision = &view.revisions[index];
+            ui.horizontal(|ui| {
+                if let Some(choice) = super::widgets::segmented(
+                    ui,
+                    t,
+                    egui::Id::unique("file-revision-mode"),
+                    &["Changes", "File"],
+                    usize::from(view.source),
+                ) && (choice == 1) != view.source
+                {
+                    switch = Some((index, choice == 1));
+                }
+                if revision.path != view.path {
+                    ui.label(RichText::new(format!("as {}", revision.path)).color(t.text3));
+                }
+            });
+            if let Some(doc) = &view.doc {
+                ui.allocate_ui(egui::vec2(ui.available_width(), height - 34.0), |ui| {
+                    let id = egui::Id::unique(("file-revision", index, view.source));
+                    if let Some(diff::Action::LineHistory(start, end)) = doc.show(ui, t, id, diff_layout(layout), None)
+                    {
+                        lines = Some((revision.commit.oid.clone(), revision.path.clone(), start, end));
+                    }
+                });
+            }
+        },
+    );
+    if let Some(index) = picked {
+        return Some(Action::Intent(
+            Load::FileRevision(placeholder(view), index, view.source).intent(),
+        ));
+    }
+    if let Some((oid, path, start, end)) = lines {
+        return Some(Action::Intent(Load::LineHistory { oid, path, start, end }.intent()));
+    }
+    if let Some((index, source)) = switch {
+        return Some(Action::Intent(
+            Load::FileRevision(placeholder(view), index, source).intent(),
+        ));
+    }
+    let selected = view.selected.and_then(|i| view.revisions.get(i));
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        if Button::new("Previous page")
+            .enabled(view.skip > 0)
+            .show(ui, t)
+            .clicked()
+        {
+            return Some(Action::Intent(
+                Load::FileHistory(
+                    view.oid.clone(),
+                    view.path.clone(),
+                    view.skip.saturating_sub(PAGE as u32),
+                )
+                .intent(),
+            ));
+        }
+        if Button::new("Next page")
+            .enabled(view.revisions.len() == PAGE)
+            .show(ui, t)
+            .clicked()
+        {
+            return Some(Action::Intent(
+                Load::FileHistory(
+                    view.oid.clone(),
+                    view.path.clone(),
+                    view.skip.saturating_add(PAGE as u32),
+                )
+                .intent(),
+            ));
+        }
+        let revision = selected?;
+        if Button::new("Open commit").show(ui, t).clicked() {
+            return Some(Action::Intent(Intent::JumpToCommit(revision.commit.oid.clone())));
+        }
+        if Button::new("Blame this version")
+            .enabled(revision.status != "D")
+            .show(ui, t)
+            .clicked()
+        {
+            return Some(Action::Intent(
+                Load::blame(revision.commit.oid.clone(), revision.path.clone()).intent(),
+            ));
+        }
+        if Button::new("Restore this version…")
+            .enabled(tab.can_write() && revision.status != "D")
+            .show(ui, t)
+            .clicked()
+        {
+            let dirty =
+                tab.status.files.iter().any(|f| {
+                    f.index != "?" && (f.path == revision.path || f.old_path.as_ref() == Some(&revision.path))
+                });
+            return Some(
+                Dialog::Restore {
+                    oid: revision.commit.oid.clone(),
+                    path: revision.path.clone(),
+                    subject: revision.commit.subject.clone(),
+                    dirty,
+                    confirmed: false,
+                }
+                .navigate(),
+            );
+        }
+        if let Some(text) = &view.text
+            && Button::new("Save a copy…").show(ui, t).clicked()
+        {
+            let name = Path::new(&revision.path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if let Some(target) = rfd::FileDialog::new()
+                .set_title("Save this version of the file")
+                .set_file_name(format!("{}-{name}", short(&revision.commit.oid)))
+                .save_file()
+            {
+                return Some(match std::fs::write(&target, text) {
+                    Ok(()) => Action::Intent(Intent::Copy(
+                        target.to_string_lossy().into_owned(),
+                        "Saved a copy; its path is on the clipboard".into(),
+                    )),
+                    Err(error) => Action::Intent(Intent::Fail(AppError::from(error))),
+                });
+            }
+        }
+        None
+    })
+    .inner
+}
+
+/// The view moves into the loader; the dialog keeps showing until the new one arrives.
+fn placeholder(view: &mut FileHistoryView) -> Box<FileHistoryView> {
+    Box::new(FileHistoryView {
+        oid: view.oid.clone(),
+        path: view.path.clone(),
+        skip: view.skip,
+        revisions: std::mem::take(&mut view.revisions),
+        selected: view.selected,
+        source: view.source,
+        doc: None,
+        text: None,
+    })
+}
+
+fn line_history(ui: &mut Ui, t: &Theme, view: &mut LineView, layout: &str) -> Option<Action> {
+    let range = if view.start == view.end {
+        format!("Line {}", view.start)
+    } else {
+        format!("Lines {}–{}", view.start, view.end)
+    };
+    ui.label(RichText::new(format!("{range} of {} at {}", view.path, short(&view.oid))).color(t.text2));
+    if view.revisions.is_empty() {
+        ui.label("No commits changed these lines.");
+        return None;
+    }
+    if view.revisions.len() == 100 {
+        ui.label(RichText::new("Showing the 100 most recent changes.").color(t.text3));
+    }
+    if view.doc.as_ref().is_none_or(|(i, _)| *i != view.selected) {
+        let diff = crate::git::parse_diff(view.revisions[view.selected].diff.clone());
+        view.doc = Some((view.selected, Box::new(diff::Doc::from_diff(&view.path, diff))));
+    }
+    let height = panel_height(ui) + 40.0;
+    two_panes(
+        ui,
+        330.0,
+        height,
+        |ui| {
+            ScrollArea::vertical()
+                .id_salt("line-revisions")
+                .max_height(height)
+                .auto_shrink([false, false])
+                .show_rows(ui, 24.0, view.revisions.len(), |ui, range| {
+                    for index in range {
+                        if revision_row(ui, t, &view.revisions[index].commit, None, view.selected == index).clicked() {
+                            view.selected = index;
+                        }
+                    }
+                });
+        },
+        |ui| {
+            if let Some((index, doc)) = &view.doc {
+                doc.show(
+                    ui,
+                    t,
+                    egui::Id::unique(("line-revision", *index)),
+                    diff_layout(layout),
+                    None,
+                );
+            }
+        },
+    );
+    ui.add_space(6.0);
+    Button::new("Open commit")
+        .show(ui, t)
+        .clicked()
+        .then(|| Action::Intent(Intent::JumpToCommit(view.revisions[view.selected].commit.oid.clone())))
+}
+
+fn blame(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut BlameView) -> Option<Action> {
+    let target = &view.target;
+    let working = target.oid.is_empty();
+    let mut action = None;
+    ui.horizontal_wrapped(|ui| {
+        if !target.back.is_empty() && Button::new("Back").show(ui, t).clicked() {
+            let mut back = target.back.clone();
+            let (oid, path) = back.pop().unwrap_or_default();
+            action = Some(Action::Intent(
+                Load::Blame(Box::new(BlameTarget {
+                    oid,
+                    path,
+                    options: target.options,
+                    back,
+                }))
+                .intent(),
+            ));
+        }
+        let at = if working {
+            "working copy".to_owned()
+        } else {
+            format!("at {}", short(&target.oid))
+        };
+        ui.label(RichText::new(format!("{}  ·  {at}", target.path)).color(t.text2));
+    });
+    let mut options = target.options;
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut options.ignore_whitespace, "Ignore whitespace")
+            .on_hover_text("git blame -w");
+        ui.checkbox(&mut options.moves, "Detect moved lines")
+            .on_hover_text("git blame -M: credit lines moved within the file to their origin");
+        ui.checkbox(&mut options.copies, "Detect copied lines")
+            .on_hover_text("git blame -C: credit lines moved or copied from other files");
+    });
+    if options != target.options {
+        return Some(Action::Intent(
+            Load::Blame(Box::new(BlameTarget {
+                options,
+                ..target.clone()
+            }))
+            .intent(),
+        ));
+    }
+    if action.is_some() {
+        return action;
+    }
+    let lines = &view.lines;
     if lines.is_empty() {
         ui.label("This file is empty.");
     }
-    let mut selected = None;
+    let range = view.selection.map(|(a, b)| (a.min(b), a.max(b)));
+    let shift = ui.input(|i| i.modifiers.shift);
+    let mut pick = None;
     ScrollArea::both()
         .id_salt("blame-lines")
         .max_height(panel_height(ui))
-        .show_rows(ui, 22.0, lines.len(), |ui, range| {
-            for index in range {
+        .show_rows(ui, 22.0, lines.len(), |ui, rows| {
+            for index in rows {
                 let line = &lines[index];
+                let selected = range.is_some_and(|(a, b)| (a..=b).contains(&index));
                 ui.horizontal(|ui| {
-                    ui.add_sized(
-                        [48.0, 20.0],
-                        egui::Label::new(
-                            RichText::new((index + 1).to_string())
-                                .font(theme::mono(10.5))
-                                .color(t.text3),
-                        ),
-                    );
-                    if ui
+                    let number = ui
+                        .add_sized(
+                            [48.0, 20.0],
+                            egui::Button::selectable(
+                                selected,
+                                RichText::new((index + 1).to_string())
+                                    .font(theme::mono(10.5))
+                                    .color(t.text3),
+                            ),
+                        )
+                        .on_hover_text("Select a line; Shift-click to select a range");
+                    if number.clicked() {
+                        pick = Some(index);
+                    }
+                    if uncommitted(&line.oid) {
+                        ui.add_sized(
+                            [66.0, 20.0],
+                            egui::Label::new(RichText::new("Uncommitted").font(theme::sans(10.0)).color(t.text3)),
+                        );
+                    } else if ui
                         .button(
                             RichText::new(short(&line.oid))
                                 .font(theme::mono(10.5))
@@ -795,18 +1320,176 @@ fn blame(ui: &mut Ui, t: &Theme, path: &str, lines: &[BlameLine]) -> Option<Acti
                         .on_hover_text(format!("Open commit by {}", line.author))
                         .clicked()
                     {
-                        selected = Some(line.oid.clone());
+                        action = Some(Action::Intent(Intent::JumpToCommit(line.oid.clone())));
                     }
                     ui.add_sized(
                         [106.0, 20.0],
                         egui::Label::new(RichText::new(&line.author).color(t.text2)).truncate(),
                     )
                     .on_hover_text(&line.author);
-                    ui.add(egui::Label::new(RichText::new(&line.text).font(theme::mono(10.5))).extend());
+                    let text = ui.add(
+                        egui::Label::new(RichText::new(&line.text).font(theme::mono(10.5)))
+                            .extend()
+                            .sense(egui::Sense::click()),
+                    );
+                    super::widgets::context_menu(&text, |ui| {
+                        if ui
+                            .add_enabled(!uncommitted(&line.oid), egui::Button::new("Open commit"))
+                            .clicked()
+                        {
+                            action = Some(Action::Intent(Intent::JumpToCommit(line.oid.clone())));
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(line.previous.is_some(), egui::Button::new("Blame previous revision"))
+                            .on_disabled_hover_text("This line has no earlier version")
+                            .clicked()
+                            && let Some((oid, path)) = &line.previous
+                        {
+                            let mut back = view.target.back.clone();
+                            back.push((view.target.oid.clone(), view.target.path.clone()));
+                            action = Some(Action::Intent(
+                                Load::Blame(Box::new(BlameTarget {
+                                    oid: oid.clone(),
+                                    path: path.clone(),
+                                    options: view.target.options,
+                                    back,
+                                }))
+                                .intent(),
+                            ));
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(!working, egui::Button::new("History of this line"))
+                            .clicked()
+                        {
+                            action = Some(Action::Intent(
+                                Load::LineHistory {
+                                    oid: view.target.oid.clone(),
+                                    path: view.target.path.clone(),
+                                    start: index as u32 + 1,
+                                    end: index as u32 + 1,
+                                }
+                                .intent(),
+                            ));
+                            ui.close();
+                        }
+                        if ui.button("Copy line").clicked() {
+                            ui.ctx().copy_text(line.text.clone());
+                            ui.close();
+                        }
+                    });
                 });
             }
         });
-    selected.map(|oid| Action::Intent(Intent::JumpToCommit(oid)))
+    if let Some(index) = pick {
+        view.selection = match view.selection {
+            Some((anchor, _)) if shift => Some((anchor, index)),
+            Some((anchor, cursor)) if anchor == index && cursor == index => None,
+            _ => Some((index, index)),
+        };
+    }
+    if action.is_some() {
+        return action;
+    }
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        let label = match range {
+            Some((a, b)) if a != b => format!("History of lines {}–{}", a + 1, b + 1),
+            Some((a, _)) => format!("History of line {}", a + 1),
+            None => "History of selected lines".into(),
+        };
+        let history = Button::new(&label).enabled(range.is_some() && !working).show(ui, t);
+        let history = if working {
+            history.on_hover_text("Line history follows committed lines. Blame a commit to use it.")
+        } else {
+            history.on_hover_text("Select line numbers first; Shift-click selects a range.")
+        };
+        if history.clicked()
+            && let Some((a, b)) = range
+        {
+            return Some(Action::Intent(
+                Load::LineHistory {
+                    oid: view.target.oid.clone(),
+                    path: view.target.path.clone(),
+                    start: a as u32 + 1,
+                    end: b as u32 + 1,
+                }
+                .intent(),
+            ));
+        }
+        if !working && tab.can_write() && Button::new("Blame working copy").show(ui, t).clicked() {
+            return Some(Action::Intent(
+                Load::Blame(Box::new(BlameTarget {
+                    oid: String::new(),
+                    path: view.target.path.clone(),
+                    options: view.target.options,
+                    back: Vec::new(),
+                }))
+                .intent(),
+            ));
+        }
+        None
+    })
+    .inner
+}
+
+fn filter(ui: &mut Ui, t: &Theme, query: &mut backend::HistoryQuery) -> Option<Action> {
+    let field = |ui: &mut Ui, title: &str, value: &mut String, hint: &str| {
+        label(ui, t, title);
+        ui.add(
+            TextEdit::singleline(value)
+                .hint_text(hint)
+                .desired_width(ui.available_width()),
+        );
+    };
+    field(ui, "Message", &mut query.search, "Text in the commit message");
+    field(ui, "Author", &mut query.filter.author, "Name or email");
+    ui.columns(2, |cols| {
+        field(
+            &mut cols[0],
+            "Since",
+            &mut query.filter.since,
+            "2026-01-31 or 2 weeks ago",
+        );
+        field(
+            &mut cols[1],
+            "Until",
+            &mut query.filter.until,
+            "2026-06-30 or yesterday",
+        );
+    });
+    field(ui, "Path", &mut query.filter.path, "A file or folder, e.g. src/ui");
+    field(
+        ui,
+        "Content",
+        &mut query.filter.content,
+        "Commits that add or remove this text",
+    );
+    ui.checkbox(
+        &mut query.filter.content_regex,
+        "Match content as a regular expression in changed lines (-G)",
+    );
+    ui.label(RichText::new("Message and author ignore case. Every filled field must match.").color(t.text3));
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        if Button::new("Clear filters").show(ui, t).clicked() {
+            return Some(Action::Intent(Intent::SetHistoryQuery(Default::default())));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if Button::new("Apply").primary(true).show(ui, t).clicked() {
+                let mut query = query.clone();
+                query.filter.path = query.filter.path.trim().trim_matches('/').to_owned();
+                return Some(Action::Intent(Intent::SetHistoryQuery(query)));
+            }
+            if Button::new("Cancel").show(ui, t).clicked() {
+                return Some(Action::Close);
+            }
+            None
+        })
+        .inner
+    })
+    .inner
 }
 
 fn worktrees(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut WorktreeForm) -> Option<Action> {

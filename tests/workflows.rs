@@ -523,7 +523,7 @@ fn comparison_file_history_and_blame_use_the_selected_snapshots() {
     )
     .unwrap();
     assert!(patch.text.contains("+edited"));
-    let history: Vec<Commit> = serde_json::from_value(
+    let history: Vec<FileRevision> = serde_json::from_value(
         f.run(Request::FileHistory {
             repo: repo.clone(),
             oid: target.clone(),
@@ -534,11 +534,19 @@ fn comparison_file_history_and_blame_use_the_selected_snapshots() {
     )
     .unwrap();
     assert_eq!(
-        history.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(),
-        ["Edit renamed file", "Rename", "Original file"]
+        history
+            .iter()
+            .map(|r| (r.commit.subject.as_str(), r.path.as_str(), r.status.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("Edit renamed file", "new name.txt", "M"),
+            ("Rename", "new name.txt", "R"),
+            ("Original file", "old name.txt", "A"),
+        ]
     );
     let blame: Vec<BlameLine> = serde_json::from_value(
         f.run(Request::Blame {
+            options: Default::default(),
             repo: repo.clone(),
             oid: target.clone(),
             path: "new name.txt".into(),
@@ -549,9 +557,25 @@ fn comparison_file_history_and_blame_use_the_selected_snapshots() {
     assert_eq!((&blame[0].oid, blame[0].text.as_str()), (&root, "shared"));
     assert_eq!((&blame[1].oid, blame[1].text.as_str()), (&target, "edited"));
     assert_eq!(blame[1].author, "Test Author");
+    // The edited line existed before the edit commit, under the new name.
+    let (previous, previous_path) = blame[1].previous.clone().unwrap();
+    assert_eq!(previous_path, "new name.txt");
+    assert_eq!(blame[0].previous, None);
+    let parent: Vec<BlameLine> = serde_json::from_value(
+        f.run(Request::Blame {
+            options: Default::default(),
+            repo: repo.clone(),
+            oid: previous,
+            path: previous_path,
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(parent[1].text, "original");
     assert!(!git.cwd.join("blame-helper-ran").exists());
     let scoped: Vec<Commit> = serde_json::from_value(
         f.run(Request::HistoryFrom {
+            filter: Default::default(),
             repo,
             oid: root.clone(),
             skip: 0,
@@ -705,7 +729,7 @@ fn tags_create_push_and_delete_the_selected_ref() {
 #[test]
 fn empty_repository_is_inspectable_but_mutations_require_trust() {
     let f = Fixture::new();
-    assert!(f.git().history(0, "").unwrap().is_empty());
+    assert!(f.git().history(0, "", &Default::default()).unwrap().is_empty());
     f.write("hello world.txt", "hello\n");
     let err = f
         .run(Request::Stage {
@@ -901,7 +925,7 @@ fn commit_subject_body_history_search_and_drafts_round_trip() {
         body: "Description".into(),
     })
     .unwrap();
-    let history = f.git().history(0, "First").unwrap();
+    let history = f.git().history(0, "First", &Default::default()).unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].subject, "First");
     assert!(
@@ -911,7 +935,7 @@ fn commit_subject_body_history_search_and_drafts_round_trip() {
             .text
             .contains("+one")
     );
-    assert!(f.git().history(0, "missing").unwrap().is_empty());
+    assert!(f.git().history(0, "missing", &Default::default()).unwrap().is_empty());
     let details = f
         .run(Request::CommitDetails {
             repo: f.repo.id.clone(),
@@ -959,7 +983,7 @@ fn inspection_never_runs_fsmonitor_or_textconv() {
     f.write("sample.txt", "after\n");
     f.git().status(false).unwrap();
     f.git().diff("sample.txt", false, None).unwrap();
-    f.git().history(0, "").unwrap();
+    f.git().history(0, "", &Default::default()).unwrap();
     assert!(!marker.exists());
 }
 
@@ -970,6 +994,7 @@ fn branches_preserve_dirty_files_and_refuse_unsafe_names() {
     f.write("a.txt", "base\n");
     f.commit("Initial");
     f.run(Request::Branch {
+        autostash: false,
         repo: f.repo.id.clone(),
         action: "create".into(),
         name: "feature/test".into(),
@@ -979,6 +1004,7 @@ fn branches_preserve_dirty_files_and_refuse_unsafe_names() {
     assert_eq!(f.git().status(false).unwrap().branch, "feature/test");
     f.write("a.txt", "dirty\n");
     f.run(Request::Branch {
+        autostash: false,
         repo: f.repo.id.clone(),
         action: "switch".into(),
         name: "main".into(),
@@ -991,6 +1017,7 @@ fn branches_preserve_dirty_files_and_refuse_unsafe_names() {
     );
     assert!(
         f.run(Request::Branch {
+            autostash: false,
             repo: f.repo.id.clone(),
             action: "create".into(),
             name: "--force".into(),
@@ -1032,6 +1059,7 @@ fn clone_push_fetch_and_fast_forward_pull_with_local_remote() {
     })
     .unwrap();
     f.run(Request::Branch {
+        autostash: false,
         repo: id.clone(),
         action: "track".into(),
         name: "origin/main".into(),
@@ -1046,6 +1074,7 @@ fn clone_push_fetch_and_fast_forward_pull_with_local_remote() {
     f.write("a.txt", "new\n");
     f.commit("Update");
     f.run(Request::Remote {
+        autostash: false,
         repo: f.repo.id.clone(),
         action: "push".into(),
         remote: "origin".into(),
@@ -1053,6 +1082,7 @@ fn clone_push_fetch_and_fast_forward_pull_with_local_remote() {
     })
     .unwrap();
     f.run(Request::Remote {
+        autostash: false,
         repo: id.clone(),
         action: "fetch".into(),
         remote: "origin".into(),
@@ -1060,6 +1090,7 @@ fn clone_push_fetch_and_fast_forward_pull_with_local_remote() {
     })
     .unwrap();
     f.run(Request::Remote {
+        autostash: false,
         repo: id,
         action: "pull".into(),
         remote: "origin".into(),
@@ -1191,6 +1222,7 @@ fn everyday_fetch_detects_incoming_commits_prunes_branches_and_tracks_exact_refs
     assert_eq!(f.run(fetch(true)).unwrap(), true);
 
     let track = |name: &str| Request::Branch {
+        autostash: false,
         repo: f.repo.id.clone(),
         action: "track".into(),
         name: "refs/remotes/origin/topic".into(),
@@ -1349,7 +1381,7 @@ fn linked_worktree_detached_head_and_merge_details_are_inspectable() {
     f.git()
         .run(&["merge", "--no-ff", "side", "-m", "Merge side"], true, None)
         .unwrap();
-    let head = f.git().history(0, "").unwrap()[0].clone();
+    let head = f.git().history(0, "", &Default::default()).unwrap()[0].clone();
     assert_eq!(head.parents.len(), 2);
     let details = f
         .run(Request::CommitDetails {
@@ -1454,6 +1486,7 @@ fn dirty_diverged_branch_can_be_stashed_rebased_resumed_and_pushed() {
     assert_eq!((original.ahead, original.behind), (1, 1));
     assert_eq!(
         f.run(Request::Remote {
+            autostash: false,
             repo: repo.clone(),
             action: "pull".into(),
             remote: "origin".into(),
@@ -1469,6 +1502,7 @@ fn dirty_diverged_branch_can_be_stashed_rebased_resumed_and_pushed() {
     f.write("notes.txt", "unstaged notes\n");
     f.write("new.txt", "untracked\n");
     let rebase = || Request::Integrate {
+        autostash: false,
         repo: repo.clone(),
         kind: Integration::Rebase,
         target: "refs/remotes/origin/main".into(),
@@ -1476,6 +1510,8 @@ fn dirty_diverged_branch_can_be_stashed_rebased_resumed_and_pushed() {
     };
     assert_eq!(f.run(rebase()).unwrap_err().code, "dirty");
     f.run(Request::SaveStash {
+        mode: Default::default(),
+        paths: Vec::new(),
         repo: repo.clone(),
         message: "Preserve local work".into(),
         include_untracked: true,
@@ -1539,6 +1575,7 @@ fn dirty_diverged_branch_can_be_stashed_rebased_resumed_and_pushed() {
     );
     assert!(entries.iter().any(|entry| entry.selector.starts_with("HEAD@{")));
     run(Request::Branch {
+        autostash: false,
         repo: repo.clone(),
         action: "recover".into(),
         name: "before-rebase".into(),
@@ -1549,6 +1586,7 @@ fn dirty_diverged_branch_can_be_stashed_rebased_resumed_and_pushed() {
 
     let stash = &stashes[0];
     run(Request::UseStash {
+        index: true,
         repo: repo.clone(),
         action: StashAction::Pop,
         selector: stash.selector.clone(),
@@ -1591,6 +1629,7 @@ fn merge_resolution_and_abort_use_git_operation_state() {
     let repo = f.repo.id.clone();
     let before = git.status(false).unwrap().head;
     let start = || Request::Integrate {
+        autostash: false,
         repo: repo.clone(),
         kind: Integration::Merge,
         target: "refs/heads/upstream".into(),
@@ -1628,7 +1667,7 @@ fn merge_resolution_and_abort_use_git_operation_state() {
     })
     .unwrap();
     f.run(step(Integration::Merge, IntegrationStep::Continue)).unwrap();
-    assert_eq!(git.history(0, "").unwrap()[0].parents.len(), 2);
+    assert_eq!(git.history(0, "", &Default::default()).unwrap()[0].parents.len(), 2);
     assert_eq!(
         git.text(&["show", "HEAD:conflict.txt"], false).unwrap(),
         "from upstream\n"
@@ -1761,6 +1800,8 @@ fn stale_stash_selection_cannot_drop_a_different_entry() {
     f.write("a.txt", "base\n");
     f.commit("Base");
     let save = |message: &str| Request::SaveStash {
+        mode: Default::default(),
+        paths: Vec::new(),
         repo: repo.clone(),
         message: message.into(),
         include_untracked: false,
@@ -1774,6 +1815,7 @@ fn stale_stash_selection_cannot_drop_a_different_entry() {
     f.write("a.txt", "second\n");
     f.run(save("Second")).unwrap();
     let use_entry = |entry: &RecoveryEntry, action| Request::UseStash {
+        index: true,
         repo: repo.clone(),
         action,
         selector: entry.selector.clone(),
@@ -1843,7 +1885,10 @@ fn inspection_does_not_execute_configured_signature_verification() {
         "Fixture must actually execute the configured verifier when enabled"
     );
     fs::remove_file(&marker).unwrap();
-    assert_eq!(f.git().history(0, "").unwrap()[0].subject, "Signed fixture");
+    assert_eq!(
+        f.git().history(0, "", &Default::default()).unwrap()[0].subject,
+        "Signed fixture"
+    );
     assert!(!marker.exists());
 }
 
@@ -1858,6 +1903,7 @@ fn branches_start_at_selected_commits_and_checkout_preserves_dirty_work() {
     f.commit("Latest");
     let latest = f.git().status(false).unwrap().head;
     f.run(Request::Branch {
+        autostash: false,
         repo: f.repo.id.clone(),
         action: "create".into(),
         name: "feature/from-base".into(),
@@ -1872,6 +1918,7 @@ fn branches_start_at_selected_commits_and_checkout_preserves_dirty_work() {
         "base\n"
     );
     f.run(Request::Branch {
+        autostash: false,
         repo: f.repo.id.clone(),
         action: "checkout".into(),
         name: latest.clone(),
@@ -1884,6 +1931,7 @@ fn branches_start_at_selected_commits_and_checkout_preserves_dirty_work() {
     f.write("a.txt", "keep my edits\n");
     assert!(
         f.run(Request::Branch {
+            autostash: false,
             repo: f.repo.id.clone(),
             action: "checkout".into(),
             name: base.clone(),
@@ -1898,6 +1946,7 @@ fn branches_start_at_selected_commits_and_checkout_preserves_dirty_work() {
     );
     assert!(
         f.run(Request::Branch {
+            autostash: false,
             repo: f.repo.id.clone(),
             action: "checkout".into(),
             name: "--discard-changes".into(),
@@ -1907,6 +1956,7 @@ fn branches_start_at_selected_commits_and_checkout_preserves_dirty_work() {
     );
     assert!(
         f.run(Request::Branch {
+            autostash: false,
             repo: f.repo.id.clone(),
             action: "create".into(),
             name: "feature/invalid-start".into(),
@@ -1944,4 +1994,585 @@ fn warning_and_auto_fetch_preferences_survive_restart_and_default_for_existing_u
     store.save_preferences(&prefs).unwrap();
     drop(store);
     assert!(Store::open(&path).unwrap().preferences().hidden_warnings.is_empty());
+}
+
+// ── Milestone 3: stash, file and line history, Git Flow ─────────────
+
+fn decode<T: serde::de::DeserializeOwned>(value: Result<serde_json::Value>) -> T {
+    serde_json::from_value(value.unwrap()).unwrap()
+}
+
+fn read(f: &Fixture, name: &str) -> String {
+    fs::read_to_string(Path::new(&f.repo.path).join(name)).unwrap()
+}
+
+fn status(f: &Fixture) -> Status {
+    f.git().status(false).unwrap()
+}
+
+fn stash_list(f: &Fixture) -> Vec<RecoveryEntry> {
+    decode(f.run(Request::Stashes {
+        repo: f.repo.id.clone(),
+    }))
+}
+
+fn save_stash(f: &Fixture, mode: StashMode, untracked: bool, paths: &[&str]) -> Result<serde_json::Value> {
+    f.run(Request::SaveStash {
+        repo: f.repo.id.clone(),
+        message: format!("{mode:?}"),
+        include_untracked: untracked,
+        mode,
+        paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+    })
+}
+
+fn use_stash(f: &Fixture, action: StashAction, index: bool) -> Result<serde_json::Value> {
+    let entry = stash_list(f).remove(0);
+    f.run(Request::UseStash {
+        repo: f.repo.id.clone(),
+        action,
+        selector: entry.selector,
+        oid: entry.oid,
+        index,
+    })
+}
+
+#[test]
+fn stash_saves_staged_only_selected_paths_and_restores_the_index() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("a.txt", "a\n");
+    f.write("b.txt", "b\n");
+    f.commit("Base");
+    f.write("a.txt", "a staged\n");
+    f.git().run(&["add", "a.txt"], true, None).unwrap();
+    f.write("b.txt", "b unstaged\n");
+    f.write("new file.txt", "untracked\n");
+
+    // Staged only: a is saved, b and the untracked file stay.
+    assert_eq!(save_stash(&f, StashMode::Staged, true, &[]).unwrap_err().code, "stash");
+    save_stash(&f, StashMode::Staged, false, &[]).unwrap();
+    assert_eq!(read(&f, "a.txt"), "a\n");
+    assert_eq!(read(&f, "b.txt"), "b unstaged\n");
+    let entry = stash_list(&f).remove(0);
+    let details: StashDetails = decode(f.run(Request::StashDetails {
+        repo: f.repo.id.clone(),
+        oid: entry.oid.clone(),
+    }));
+    assert_eq!(
+        details.changes.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(),
+        ["a.txt"]
+    );
+    assert_eq!(details.staged, ["a.txt"]);
+    assert!(details.untracked.is_empty());
+
+    // Pop with --index puts a back in the index.
+    use_stash(&f, StashAction::Pop, true).unwrap();
+    let a = status(&f).files.into_iter().find(|f| f.path == "a.txt").unwrap();
+    assert_eq!((a.index.as_str(), a.worktree.as_str()), ("M", "."));
+    assert!(stash_list(&f).is_empty());
+
+    // Selected paths, with untracked files: only b and the new file are saved.
+    save_stash(&f, StashMode::All, true, &["b.txt", "new file.txt"]).unwrap();
+    assert_eq!(read(&f, "b.txt"), "b\n");
+    assert_eq!(read(&f, "a.txt"), "a staged\n");
+    assert!(!Path::new(&f.repo.path).join("new file.txt").exists());
+    let entry = stash_list(&f).remove(0);
+    let details: StashDetails = decode(f.run(Request::StashDetails {
+        repo: f.repo.id.clone(),
+        oid: entry.oid.clone(),
+    }));
+    // A path-limited stash still records the whole index, so staged a is listed too.
+    assert!(details.changes.iter().any(|c| c.path == "b.txt"));
+    assert_eq!(details.staged, ["a.txt"]);
+    assert_eq!(
+        details.untracked.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(),
+        ["new file.txt"]
+    );
+    let tracked: Diff = decode(f.run(Request::StashDiff {
+        repo: f.repo.id.clone(),
+        oid: entry.oid.clone(),
+        path: "b.txt".into(),
+        untracked: false,
+    }));
+    assert!(tracked.text.contains("+b unstaged"));
+    let untracked: Diff = decode(f.run(Request::StashDiff {
+        repo: f.repo.id.clone(),
+        oid: entry.oid.clone(),
+        path: "new file.txt".into(),
+        untracked: true,
+    }));
+    assert!(untracked.text.contains("+untracked"));
+
+    // A plain apply (without --index) leaves everything unstaged.
+    use_stash(&f, StashAction::Apply, false).unwrap();
+    assert_eq!(read(&f, "b.txt"), "b unstaged\n");
+    assert_eq!(read(&f, "new file.txt"), "untracked\n");
+    assert_eq!(stash_list(&f).len(), 1);
+
+    // Keep index: staged a stays staged and in place.
+    f.git().run(&["checkout", "--", "b.txt"], true, None).unwrap();
+    fs::remove_file(Path::new(&f.repo.path).join("new file.txt")).unwrap();
+    f.write("b.txt", "b again\n");
+    save_stash(&f, StashMode::KeepIndex, false, &[]).unwrap();
+    assert_eq!(read(&f, "a.txt"), "a staged\n");
+    assert_eq!(read(&f, "b.txt"), "b\n");
+    assert_eq!(stash_list(&f).len(), 2);
+}
+
+#[test]
+fn stash_branch_starts_at_the_stash_base_and_drops_the_entry() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("a.txt", "one\n");
+    f.commit("One");
+    let base = f.head();
+    f.write("a.txt", "stashed\n");
+    save_stash(&f, StashMode::All, false, &[]).unwrap();
+    f.write("a.txt", "two\n");
+    f.commit("Two");
+    let entry = stash_list(&f).remove(0);
+    let request = |branch: &str| Request::StashBranch {
+        repo: f.repo.id.clone(),
+        selector: entry.selector.clone(),
+        oid: entry.oid.clone(),
+        branch: branch.into(),
+    };
+    assert_eq!(f.run(request("main")).unwrap_err().code, "branch");
+    f.write("a.txt", "dirty\n");
+    assert_eq!(f.run(request("from-stash")).unwrap_err().code, "dirty");
+    f.git().run(&["checkout", "--", "a.txt"], true, None).unwrap();
+    f.run(request("from-stash")).unwrap();
+    let after = status(&f);
+    assert_eq!(after.branch, "from-stash");
+    assert_eq!(after.head, base);
+    assert_eq!(read(&f, "a.txt"), "stashed\n");
+    assert!(stash_list(&f).is_empty());
+}
+
+#[test]
+fn autostash_carries_changes_across_switch_rebase_and_keeps_them_on_conflict() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("a.txt", "a\n");
+    f.write("b.txt", "b\n");
+    f.commit("Base");
+    let git = f.git();
+    git.run(&["branch", "other"], true, None).unwrap();
+    git.run(&["switch", "other"], true, None).unwrap();
+    f.write("a.txt", "a on other\n");
+    f.commit("Other edits a");
+    git.run(&["switch", "main"], true, None).unwrap();
+    let switch = |name: &str| Request::Branch {
+        autostash: true,
+        repo: f.repo.id.clone(),
+        action: "switch".into(),
+        name: name.into(),
+        target: String::new(),
+    };
+
+    // A staged edit to b survives the switch and stays staged.
+    f.write("b.txt", "b edited\n");
+    git.run(&["add", "b.txt"], true, None).unwrap();
+    f.run(switch("other")).unwrap();
+    let after = status(&f);
+    assert_eq!(after.branch, "other");
+    assert_eq!(read(&f, "b.txt"), "b edited\n");
+    let b = after.files.iter().find(|f| f.path == "b.txt").unwrap();
+    assert_eq!(b.index, "M");
+    assert!(stash_list(&f).is_empty());
+
+    // An edit to a conflicts with main's version back on main: the stash is kept.
+    git.run(&["reset", "--hard"], true, None).unwrap();
+    f.write("a.txt", "a local\n");
+    let error = f.run(switch("main")).unwrap_err();
+    assert_eq!(error.code, "conflict");
+    assert_eq!(status(&f).branch, "main");
+    assert_eq!(stash_list(&f).len(), 1);
+    assert!(stash_list(&f)[0].subject.contains("autostash before switching to main"));
+    git.run(&["reset", "--hard"], true, None).unwrap();
+    git.run(&["stash", "drop"], true, None).unwrap();
+
+    // Rebase with --autostash on a dirty tree.
+    f.write("c.txt", "c\n");
+    f.commit("Main adds c");
+    f.write("b.txt", "dirty during rebase\n");
+    let rebase = |autostash| Request::Integrate {
+        autostash,
+        repo: f.repo.id.clone(),
+        kind: Integration::Rebase,
+        target: "refs/heads/other".into(),
+        head: f.head(),
+    };
+    assert_eq!(f.run(rebase(false)).unwrap_err().code, "dirty");
+    f.run(rebase(true)).unwrap();
+    assert_eq!(read(&f, "a.txt"), "a on other\n");
+    assert_eq!(read(&f, "b.txt"), "dirty during rebase\n");
+    assert!(status(&f).operation.is_none());
+    assert!(stash_list(&f).is_empty());
+}
+
+#[test]
+fn line_history_working_copy_blame_restore_and_history_filters() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("lib.rs", "fn a() {}\nfn b() {}\nfn c() {}\n");
+    f.commit("Add lib");
+    let first = f.head();
+    f.write("lib.rs", "fn a() {}\nfn b() { 1 }\nfn c() {}\n");
+    f.commit("Change b");
+    let second = f.head();
+    f.write("lib.rs", "fn a() { 2 }\nfn b() { 1 }\nfn c() {}\n");
+    f.write("notes.md", "needle in a haystack\n");
+    f.git()
+        .run(&["config", "user.name", "Second Person"], true, None)
+        .unwrap();
+    f.commit("Change a and add notes");
+    let third = f.head();
+    let repo = f.repo.id.clone();
+
+    // Line 2 changed in "Change b" and was added in "Add lib"; "Change a" did not touch it.
+    let lines: Vec<LineRevision> = decode(f.run(Request::LineHistory {
+        repo: repo.clone(),
+        oid: third.clone(),
+        path: "lib.rs".into(),
+        start: 2,
+        end: 2,
+    }));
+    assert_eq!(
+        lines.iter().map(|l| l.commit.oid.as_str()).collect::<Vec<_>>(),
+        [second.as_str(), first.as_str()]
+    );
+    assert!(lines[0].diff.contains("+fn b() { 1 }"));
+    assert!(
+        f.run(Request::LineHistory {
+            repo: repo.clone(),
+            oid: third.clone(),
+            path: "lib.rs".into(),
+            start: 3,
+            end: 2,
+        })
+        .is_err()
+    );
+
+    // Working-copy blame marks uncommitted lines with the zero id.
+    f.write("lib.rs", "fn a() { 2 }\nfn b() { 1 }\nfn c() { 3 }\n");
+    let blame: Vec<BlameLine> = decode(f.run(Request::Blame {
+        repo: repo.clone(),
+        oid: String::new(),
+        path: "lib.rs".into(),
+        options: BlameOptions {
+            ignore_whitespace: true,
+            moves: true,
+            copies: true,
+        },
+    }));
+    assert_eq!(blame[0].oid, third);
+    assert_eq!(blame[1].oid, second);
+    assert!(blame[2].oid.bytes().all(|b| b == b'0'));
+
+    // Restoring needs confirmation while the file has local changes.
+    let restore = |discard_changes| Request::RestoreFile {
+        repo: repo.clone(),
+        oid: first.clone(),
+        path: "lib.rs".into(),
+        discard_changes,
+    };
+    assert_eq!(f.run(restore(false)).unwrap_err().code, "dirty");
+    f.run(restore(true)).unwrap();
+    assert_eq!(read(&f, "lib.rs"), "fn a() {}\nfn b() {}\nfn c() {}\n");
+    let restored = status(&f).files.into_iter().find(|f| f.path == "lib.rs").unwrap();
+    assert_eq!((restored.index.as_str(), restored.worktree.as_str()), ("M", "."));
+    assert_eq!(
+        f.run(Request::RestoreFile {
+            repo: repo.clone(),
+            oid: first.clone(),
+            path: "notes.md".into(),
+            discard_changes: true,
+        })
+        .unwrap_err()
+        .code,
+        "restore"
+    );
+
+    // History filters.
+    let history = |filter: HistoryFilter| -> Vec<String> {
+        decode::<Vec<Commit>>(f.run(Request::History {
+            repo: repo.clone(),
+            skip: 0,
+            search: String::new(),
+            filter,
+        }))
+        .into_iter()
+        .map(|c| c.subject)
+        .collect()
+    };
+    assert_eq!(
+        history(HistoryFilter {
+            author: "second".into(),
+            ..Default::default()
+        }),
+        ["Change a and add notes"]
+    );
+    assert_eq!(
+        history(HistoryFilter {
+            path: "notes.md".into(),
+            ..Default::default()
+        }),
+        ["Change a and add notes"]
+    );
+    assert_eq!(
+        history(HistoryFilter {
+            content: "{ 1 }".into(),
+            ..Default::default()
+        }),
+        ["Change b"]
+    );
+    assert_eq!(
+        history(HistoryFilter {
+            content: r"fn [ab]\(\) \{ [0-9]".into(),
+            content_regex: true,
+            ..Default::default()
+        }),
+        ["Change a and add notes", "Change b"]
+    );
+    assert!(
+        history(HistoryFilter {
+            until: "2000-01-01".into(),
+            ..Default::default()
+        })
+        .is_empty()
+    );
+    assert_eq!(history(HistoryFilter::default()).len(), 3);
+    assert!(
+        f.run(Request::History {
+            repo: repo.clone(),
+            skip: 0,
+            search: String::new(),
+            filter: HistoryFilter {
+                path: "../outside".into(),
+                ..Default::default()
+            },
+        })
+        .is_err()
+    );
+}
+
+fn flow_status(f: &Fixture) -> FlowStatus {
+    decode(f.run(Request::FlowStatus {
+        repo: f.repo.id.clone(),
+    }))
+}
+
+fn tip(f: &Fixture, name: &str) -> String {
+    f.git()
+        .text(&["rev-parse", &format!("{name}^{{commit}}")], false)
+        .unwrap()
+        .trim()
+        .to_owned()
+}
+
+fn is_ancestor(f: &Fixture, ancestor: &str, descendant: &str) -> bool {
+    f.git()
+        .run(&["merge-base", "--is-ancestor", ancestor, descendant], false, None)
+        .is_ok()
+}
+
+fn branch_gone(f: &Fixture, name: &str) -> bool {
+    f.git().text(&["branch", "--list", name], false).unwrap().is_empty()
+}
+
+#[test]
+fn git_flow_init_start_and_finish_features_and_releases() {
+    let f = Fixture::new();
+    f.write("app.txt", "1\n");
+    f.commit("Initial");
+    let repo = f.repo.id.clone();
+    assert!(flow_status(&f).config.is_none());
+    let config = FlowConfig {
+        version_tag: "v".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        f.run(Request::FlowInit {
+            repo: repo.clone(),
+            config: config.clone(),
+        })
+        .unwrap_err()
+        .code,
+        "trust"
+    );
+    f.trust();
+    assert!(
+        f.run(Request::FlowInit {
+            repo: repo.clone(),
+            config: FlowConfig {
+                feature: "release/".into(),
+                ..config.clone()
+            },
+        })
+        .is_err()
+    );
+    f.run(Request::FlowInit {
+        repo: repo.clone(),
+        config: config.clone(),
+    })
+    .unwrap();
+    // The CLI's keys, so git-flow sees the same configuration.
+    assert_eq!(
+        f.git()
+            .text(&["config", "gitflow.prefix.versiontag"], false)
+            .unwrap()
+            .trim(),
+        "v"
+    );
+    assert_eq!(flow_status(&f).config, Some(config.clone()));
+    assert_eq!(tip(&f, "develop"), tip(&f, "main"));
+
+    let start = |kind, name: &str| Request::FlowStart {
+        repo: repo.clone(),
+        kind,
+        name: name.into(),
+        base: String::new(),
+    };
+    let finish = |kind, name: &str| Request::FlowFinish {
+        repo: repo.clone(),
+        kind,
+        name: name.into(),
+        options: FlowFinishOptions::default(),
+    };
+
+    // Feature: starts from develop and merges back with a merge commit.
+    f.run(start(FlowKind::Feature, "login")).unwrap();
+    assert_eq!(status(&f).branch, "feature/login");
+    f.write("login.txt", "login\n");
+    f.commit("Add login");
+    let feature = f.head();
+    f.write("app.txt", "dirty\n");
+    assert_eq!(f.run(finish(FlowKind::Feature, "login")).unwrap_err().code, "dirty");
+    f.git().run(&["checkout", "--", "app.txt"], true, None).unwrap();
+    f.run(finish(FlowKind::Feature, "login")).unwrap();
+    assert_eq!(status(&f).branch, "develop");
+    assert!(is_ancestor(&f, &feature, "develop"));
+    assert!(!is_ancestor(&f, &feature, "main"));
+    let develop = tip(&f, "develop");
+    assert_eq!(
+        f.git()
+            .text(&["rev-list", "--parents", "-n", "1", &develop], false)
+            .unwrap()
+            .split_whitespace()
+            .count(),
+        3,
+        "feature finish creates a merge commit"
+    );
+    assert!(branch_gone(&f, "feature/login"));
+    assert!(flow_status(&f).pending.is_none());
+
+    // Release: merged into main, tagged, merged back into develop.
+    f.run(start(FlowKind::Release, "1.0")).unwrap();
+    assert_eq!(
+        f.run(start(FlowKind::Release, "1.1")).unwrap_err().code,
+        "flow",
+        "one release at a time"
+    );
+    f.write("app.txt", "1.0\n");
+    f.commit("Bump version");
+    f.run(Request::FlowFinish {
+        repo: repo.clone(),
+        kind: FlowKind::Release,
+        name: "1.0".into(),
+        options: FlowFinishOptions {
+            tag_message: "First release".into(),
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    assert!(is_ancestor(&f, "v1.0", "main"));
+    assert!(is_ancestor(&f, "v1.0", "develop"));
+    assert_eq!(tip(&f, "v1.0"), tip(&f, "main"));
+    assert_eq!(
+        f.git()
+            .text(
+                &["tag", "-l", "--format=%(objecttype) %(contents:subject)", "v1.0"],
+                false
+            )
+            .unwrap()
+            .trim(),
+        "tag First release"
+    );
+    assert_eq!(status(&f).branch, "develop");
+    assert!(branch_gone(&f, "release/1.0"));
+}
+
+#[test]
+fn git_flow_finish_pauses_on_conflict_and_resumes_after_the_merge_is_continued() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("app.txt", "base\n");
+    f.commit("Initial");
+    let repo = f.repo.id.clone();
+    f.run(Request::FlowInit {
+        repo: repo.clone(),
+        config: FlowConfig::default(),
+    })
+    .unwrap();
+    // develop and the hotfix change the same line.
+    f.git().run(&["switch", "develop"], true, None).unwrap();
+    f.write("app.txt", "develop\n");
+    f.commit("Develop change");
+    f.run(Request::FlowStart {
+        repo: repo.clone(),
+        kind: FlowKind::Hotfix,
+        name: "1.0.1".into(),
+        base: String::new(),
+    })
+    .unwrap();
+    assert!(is_ancestor(&f, "main", "HEAD") && !is_ancestor(&f, "develop", "HEAD"));
+    f.write("app.txt", "hotfix\n");
+    f.commit("Fix");
+    let finish = || Request::FlowFinish {
+        repo: repo.clone(),
+        kind: FlowKind::Hotfix,
+        name: "1.0.1".into(),
+        options: FlowFinishOptions::default(),
+    };
+    let error = f.run(finish()).unwrap_err();
+    assert_eq!(error.code, "conflict");
+    let pending = flow_status(&f).pending.unwrap();
+    assert_eq!(pending.branch, "hotfix/1.0.1");
+    assert!(matches!(&pending.steps[pending.next], FlowStep::Merge { .. }));
+    assert_eq!(status(&f).branch, "develop");
+    assert!(is_ancestor(&f, "1.0.1", "main"), "main was merged and tagged first");
+    // Resuming before the merge is finished, or starting another finish, is refused.
+    let resume = |abandon| Request::FlowResume {
+        repo: repo.clone(),
+        abandon,
+    };
+    assert_eq!(f.run(resume(false)).unwrap_err().code, "operation");
+    assert!(f.run(finish()).is_err());
+
+    let conflict: Conflict = decode(f.run(Request::Conflict {
+        repo: repo.clone(),
+        path: "app.txt".into(),
+    }));
+    f.run(Request::Resolve {
+        repo: repo.clone(),
+        path: "app.txt".into(),
+        fingerprint: conflict.fingerprint,
+        resolution: Resolution::Edit("develop and hotfix\n".into()),
+    })
+    .unwrap();
+    f.run(Request::IntegrationStep {
+        repo: repo.clone(),
+        kind: Integration::Merge,
+        step: IntegrationStep::Continue,
+    })
+    .unwrap();
+    f.run(resume(false)).unwrap();
+    assert!(flow_status(&f).pending.is_none());
+    assert!(is_ancestor(&f, "1.0.1", "develop"));
+    assert_eq!(read(&f, "app.txt"), "develop and hotfix\n");
+    assert!(branch_gone(&f, "hotfix/1.0.1"));
+    assert_eq!(f.run(resume(false)).unwrap_err().code, "flow");
+    f.run(resume(true)).unwrap();
 }

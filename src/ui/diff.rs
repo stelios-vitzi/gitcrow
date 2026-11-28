@@ -56,6 +56,8 @@ pub struct Doc {
     pub fingerprint: String,
     pub hunks: u32,
     pub source: bool,
+    /// Offer "History of selected lines" (source of a committed file).
+    pub line_history: bool,
     max_cols: usize,
     max_number: u32,
     lang: &'static highlight::Lang,
@@ -70,6 +72,8 @@ pub enum Layout {
 pub enum Action {
     StageHunk(u32),
     DiscardHunk(u32),
+    /// Line-range history for source lines `start..=end` (1-based).
+    LineHistory(u32, u32),
 }
 
 pub struct HunkActions<'a> {
@@ -179,6 +183,7 @@ impl Doc {
             fingerprint,
             hunks,
             source: false,
+            line_history: false,
             max_cols: 0,
             max_number: 0,
             lang: highlight::language(path),
@@ -219,6 +224,7 @@ impl Doc {
             fingerprint: String::new(),
             hunks: 0,
             source: true,
+            line_history: false,
             max_cols: 0,
             max_number: 0,
             lang: highlight::language(path),
@@ -485,6 +491,13 @@ impl Doc {
                 let painter = ui.painter_at(rect);
                 let first = offsets.partition_point(|&y| y + HUNK_H < viewport.min.y);
                 let mut hovered_line = None;
+                // Source lines picked in the number gutter, for line-range history.
+                let sel_id = id.with("selection");
+                let selection: Option<(u32, u32)> = if self.line_history {
+                    ui.data(|d| d.get_temp(sel_id))
+                } else {
+                    None
+                };
                 for row in first..rows {
                     let top = offsets[row];
                     if top > viewport.max.y {
@@ -568,6 +581,10 @@ impl Doc {
                             _ => Color32::TRANSPARENT,
                         };
                         let band = Rect::from_min_size(pos2(x0, y), vec2(width, h));
+                        let bg = match selection {
+                            Some((a, b)) if self.source && (a..=b).contains(&line.new) => t.accent_tint,
+                            _ => bg,
+                        };
                         if bg.a() > 0 {
                             painter.rect_filled(band, 0.0, bg);
                         }
@@ -633,6 +650,37 @@ impl Doc {
                 {
                     ui.data_mut(|d| d.insert_temp(id.with("menu"), row));
                 }
+                // Click a line number to select it, Shift-click to extend the range.
+                if self.line_history
+                    && response.clicked()
+                    && let Some(row) = hovered_line
+                    && let Some(pos) = response.interact_pointer_pos()
+                    && pos.x < origin.x + gutter
+                {
+                    let n = self.lines[row].new;
+                    let shift = ui.input(|i| i.modifiers.shift);
+                    let next = match selection {
+                        Some((a, b)) if shift => Some((a.min(n), b.max(n))),
+                        Some((a, b)) if a == n && b == n => None,
+                        _ => Some((n, n)),
+                    };
+                    ui.data_mut(|d| match next {
+                        Some(range) => {
+                            d.insert_temp(sel_id, range);
+                        }
+                        None => d.remove::<(u32, u32)>(sel_id),
+                    });
+                }
+                if self.line_history
+                    && response.hovered()
+                    && ui
+                        .input(|i| i.pointer.hover_pos())
+                        .is_some_and(|p| p.x < origin.x + gutter)
+                {
+                    response.clone().on_hover_text_at_pointer(
+                        "Click line numbers to select lines (Shift extends), then right-click for their history",
+                    );
+                }
                 widgets::context_menu(&response, |ui| {
                     let row: Option<usize> = ui.data(|d| d.get_temp(id.with("menu")));
                     let line = row.and_then(|row| {
@@ -648,6 +696,23 @@ impl Doc {
                     {
                         ui.ctx().copy_text(self.line_text(&line).to_owned());
                         ui.close();
+                    }
+                    if self.line_history
+                        && let Some(line) = line
+                    {
+                        let (start, end) = match selection {
+                            Some((a, b)) if (a..=b).contains(&line.new) => (a, b),
+                            _ => (line.new, line.new),
+                        };
+                        let label = if start == end {
+                            "History of this line…".to_owned()
+                        } else {
+                            format!("History of lines {start}–{end}…")
+                        };
+                        if ui.button(label).clicked() {
+                            action = Some(Action::LineHistory(start, end));
+                            ui.close();
+                        }
                     }
                     if ui.button("Copy path").clicked() {
                         ui.ctx().copy_text(self.path.clone());

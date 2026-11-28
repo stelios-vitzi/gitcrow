@@ -33,6 +33,21 @@ pub struct Refreshed {
     pub status: Status,
     pub refs: RefsData,
     pub history: Option<Vec<Commit>>,
+    pub stashes: Vec<RecoveryEntry>,
+    pub flow: FlowStatus,
+}
+
+/// What the history list shows: a message search plus optional filters.
+#[derive(Clone, Default, PartialEq)]
+pub struct HistoryQuery {
+    pub search: String,
+    pub filter: HistoryFilter,
+}
+
+impl HistoryQuery {
+    pub fn is_empty(&self) -> bool {
+        self.search.trim().is_empty() && self.filter.is_empty()
+    }
 }
 
 #[derive(Deserialize)]
@@ -211,25 +226,30 @@ pub fn call<T: DeserializeOwned>(ws: &Workspace, request: Request, cancel: &Arc<
     decode(ws.dispatch(request, cancel.clone(), Arc::new(|_| {}))?)
 }
 
-/// Status and refs in parallel; history too when asked for, or when refs/HEAD moved.
+/// Status, refs, stashes and Git Flow state in parallel; history too when asked for,
+/// or when refs/HEAD moved.
 pub fn refresh(
     ws: &Workspace,
     repo: &str,
-    search: &str,
+    query: &HistoryQuery,
     anchor: Option<&str>,
     previous: &str,
     include_history: bool,
     cancel: &Arc<AtomicBool>,
 ) -> Result<Refreshed> {
-    let history_request = || history_request(repo, 0, search, anchor);
-    let (status, refs, history) = std::thread::scope(|s| {
+    let history_request = || history_request(repo, 0, query, anchor);
+    let (status, refs, history, stashes, flow) = std::thread::scope(|s| {
         let status = s.spawn(|| call::<Status>(ws, Request::Status { repo: repo.into() }, cancel));
         let refs = s.spawn(|| call::<RefsData>(ws, Request::Refs { repo: repo.into() }, cancel));
         let history = include_history.then(|| s.spawn(|| call::<Vec<Commit>>(ws, history_request(), cancel)));
+        let stashes = s.spawn(|| call::<Vec<RecoveryEntry>>(ws, Request::Stashes { repo: repo.into() }, cancel));
+        let flow = s.spawn(|| call::<FlowStatus>(ws, Request::FlowStatus { repo: repo.into() }, cancel));
         (
             status.join().unwrap(),
             refs.join().unwrap(),
             history.map(|h| h.join().unwrap()),
+            stashes.join().unwrap(),
+            flow.join().unwrap(),
         )
     });
     let (status, refs) = (status?, refs?);
@@ -240,21 +260,31 @@ pub fn refresh(
         }
         None => None,
     };
-    Ok(Refreshed { status, refs, history })
+    Ok(Refreshed {
+        status,
+        refs,
+        history,
+        // Bare and unborn repositories have neither; that is not worth an error.
+        stashes: stashes.unwrap_or_default(),
+        flow: flow.unwrap_or_default(),
+    })
 }
 
-pub fn history_request(repo: &str, skip: u32, search: &str, anchor: Option<&str>) -> Request {
+pub fn history_request(repo: &str, skip: u32, query: &HistoryQuery, anchor: Option<&str>) -> Request {
+    let (search, filter) = (query.search.clone(), query.filter.clone());
     match anchor {
         Some(oid) => Request::HistoryFrom {
             repo: repo.into(),
             oid: oid.into(),
             skip,
-            search: search.into(),
+            search,
+            filter,
         },
         None => Request::History {
             repo: repo.into(),
             skip,
-            search: search.into(),
+            search,
+            filter,
         },
     }
 }

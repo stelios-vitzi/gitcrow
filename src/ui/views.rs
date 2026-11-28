@@ -1,15 +1,18 @@
 //! Layout and views, following docs/mockups/vijigit-sleek.html: a 40px title bar with
 //! repository tabs, then a gutter-separated shell of elevated panels.
 use super::{
-    App, DetailTab, Intent, PaneSizes, Scope, Tab, View,
+    App, DetailTab, Intent, PaneSizes, Scope, Tab, Then, View,
     diff::{self, Layout as DiffLayout},
     icons::{self, Icon},
     logos, power,
     theme::{self, Theme, with_alpha},
     time,
     widgets::{self, Button, ChipKind, SplitSide, Splitter},
+    workflows,
 };
-use crate::model::{DiscardTarget, FileChange, IgnoreTarget, Integration, Preferences};
+use crate::model::{
+    DiscardTarget, FileChange, FlowKind, GitRef, IgnoreTarget, Integration, Preferences, Request, StashAction,
+};
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, ResizeDirection, Sense, Shape, Stroke, Ui,
     UiBuilder, Vec2, pos2, vec2,
@@ -685,6 +688,17 @@ fn notices(app: &App, tab: &Tab) -> Vec<Notice> {
     }
     let operation = tab.status.operation.as_deref();
     let conflicts = tab.status.files.iter().any(|file| file.conflict);
+    if let Some(progress) = &tab.flow.pending
+        && operation.is_none()
+        && !conflicts
+    {
+        list.push(Notice {
+            key: format!("flow:{}", progress.branch),
+            icon: Icon::Alert,
+            text: format!("Git Flow finish of {} is paused", progress.branch),
+            action: tab.can_write().then_some(("Review", NoticeAction::Resolve)),
+        });
+    }
     if let Some(op) = operation.or(conflicts.then_some("Unresolved conflicts")) {
         let resolve = conflicts || Integration::in_progress(operation).is_some();
         list.push(Notice {
@@ -922,49 +936,50 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
             if locals.is_empty() {
                 empty_row(ui, t, "No branches yet", width);
             }
-            for r in &locals {
-                let sync = if r.current {
-                    sync_label(tab.status.ahead, tab.status.behind)
-                } else {
-                    sync_label(r.ahead, r.behind)
-                };
-                let response = ref_row(ui, t, &r.name, &sync, width, r.current, 0.0, None, None);
-                if response.clicked() && !r.current && can_write {
-                    out.push(Intent::Switch(r.name.clone()));
+            // With Git Flow set up, feature/, release/… branches collapse into groups.
+            let flow = tab.flow.config.clone();
+            let classify = |r: &GitRef| flow.as_ref().and_then(|f| f.classify(&r.name)).map(|(k, _)| k);
+            for r in locals.iter().filter(|r| classify(r).is_none()) {
+                local_branch(ui, t, tab, r, &r.name, 0.0, width, out);
+            }
+            for kind in FlowKind::ALL {
+                let members: Vec<_> = locals.iter().filter(|r| classify(r) == Some(kind)).collect();
+                if members.is_empty() {
+                    continue;
+                }
+                let key = format!("flow:{}", kind.name());
+                let open = tab.open_groups.contains(&key) || members.iter().any(|r| r.current);
+                let title = format!("{}s", kind.title());
+                let response = ref_row(
+                    ui,
+                    t,
+                    &title,
+                    &members.len().to_string(),
+                    width,
+                    false,
+                    0.0,
+                    Some(open),
+                    None,
+                );
+                if response.clicked() {
+                    toggle(&mut tab.open_groups, key);
                 }
                 widgets::context_menu(&response, |ui| {
-                    comparison_menu(ui, tab, &r.oid, out);
                     if ui
-                        .add_enabled(can_write && !r.current, egui::Button::new("Switch to branch"))
+                        .add_enabled(can_write, egui::Button::new(format!("Start {}…", kind.name())))
                         .clicked()
                     {
-                        out.push(Intent::Switch(r.name.clone()));
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(can_write, egui::Button::new("Create branch from here…"))
-                        .clicked()
-                    {
-                        out.push(Intent::BranchDialog("create", String::new(), r.oid.clone()));
-                        ui.close();
-                    }
-                    if ui.add_enabled(can_write, egui::Button::new("Rename…")).clicked() {
-                        out.push(Intent::BranchDialog("rename", r.name.clone(), r.name.clone()));
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(can_write && !r.current, egui::Button::new("Delete…"))
-                        .clicked()
-                    {
-                        out.push(Intent::BranchDialog("delete", r.name.clone(), String::new()));
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui.button("Copy name").clicked() {
-                        out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
+                        out.push(super::flow::Dialog::start(kind).intent());
                         ui.close();
                     }
                 });
+                if open {
+                    let prefix = flow.as_ref().map_or("", |f| f.prefix(kind));
+                    for r in members {
+                        let short = r.name.strip_prefix(prefix).unwrap_or(&r.name);
+                        local_branch(ui, t, tab, r, short, 18.0, width, out);
+                    }
+                }
             }
             ui.add_space(14.0);
             // Remotes, grouped and collapsible.
@@ -1089,6 +1104,10 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                     }
                 }
             }
+            if !tab.info.bare {
+                ui.add_space(14.0);
+                stashes(ui, t, tab, width, out);
+            }
             ui.add_space(8.0);
         });
     // Notices pinned to the bottom of the sidebar.
@@ -1168,6 +1187,155 @@ fn sync_label(ahead: u32, behind: u32) -> String {
 }
 
 /// Group title (10.5px, tertiary) with an optional hover-revealed + button.
+/// One local branch row with its context menu; `label` may drop a Git Flow prefix.
+#[allow(clippy::too_many_arguments)]
+fn local_branch(
+    ui: &mut Ui,
+    t: &Theme,
+    tab: &Tab,
+    r: &GitRef,
+    label: &str,
+    indent: f32,
+    width: f32,
+    out: &mut Vec<Intent>,
+) {
+    let can_write = tab.can_write();
+    let sync = if r.current {
+        sync_label(tab.status.ahead, tab.status.behind)
+    } else {
+        sync_label(r.ahead, r.behind)
+    };
+    let response = ref_row(ui, t, label, &sync, width, r.current, indent, None, None);
+    if response.clicked() && !r.current && can_write {
+        out.push(Intent::Switch(r.name.clone()));
+    }
+    let response = if label == r.name {
+        response
+    } else {
+        response.on_hover_text(&r.name)
+    };
+    widgets::context_menu(&response, |ui| {
+        comparison_menu(ui, tab, &r.oid, out);
+        if ui
+            .add_enabled(can_write && !r.current, egui::Button::new("Switch to branch"))
+            .clicked()
+        {
+            out.push(Intent::Switch(r.name.clone()));
+            ui.close();
+        }
+        if let Some((kind, name)) = tab.flow.config.as_ref().and_then(|f| f.classify(&r.name))
+            && kind.finishes()
+        {
+            let enabled = can_write && r.current && tab.flow.pending.is_none();
+            let button = ui
+                .add_enabled(enabled, egui::Button::new(format!("Finish {}…", kind.name())))
+                .on_disabled_hover_text("Switch to the branch to finish it");
+            if button.clicked() {
+                out.push(super::flow::Dialog::finish(tab, kind, name).intent());
+                ui.close();
+            }
+        }
+        if ui
+            .add_enabled(can_write, egui::Button::new("Create branch from here…"))
+            .clicked()
+        {
+            out.push(Intent::BranchDialog("create", String::new(), r.oid.clone()));
+            ui.close();
+        }
+        if ui.add_enabled(can_write, egui::Button::new("Rename…")).clicked() {
+            out.push(Intent::BranchDialog("rename", r.name.clone(), r.name.clone()));
+            ui.close();
+        }
+        if ui
+            .add_enabled(can_write && !r.current, egui::Button::new("Delete…"))
+            .clicked()
+        {
+            out.push(Intent::BranchDialog("delete", r.name.clone(), String::new()));
+            ui.close();
+        }
+        ui.separator();
+        if ui.button("Copy name").clicked() {
+            out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
+            ui.close();
+        }
+    });
+}
+
+/// The Stashes group: each entry opens its contents; the menu applies, pops,
+/// branches or drops it.
+fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, width: f32, out: &mut Vec<Intent>) {
+    let can_write = tab.can_write();
+    if group_header(
+        ui,
+        t,
+        "Stashes",
+        width,
+        can_write && tab.status.files.iter().any(|f| !f.conflict),
+    ) {
+        out.push(Intent::Stashes);
+    }
+    if tab.stashes.is_empty() {
+        empty_row(ui, t, "No stashes", width);
+        return;
+    }
+    let can_apply = can_write && tab.status.operation.is_none() && !tab.status.files.iter().any(|f| f.conflict);
+    for entry in tab.stashes.iter().take(200) {
+        let subject = entry
+            .subject
+            .strip_prefix("On ")
+            .or_else(|| entry.subject.strip_prefix("WIP on "))
+            .and_then(|s| s.split_once(": "))
+            .map_or(entry.subject.as_str(), |(_, rest)| rest);
+        let response = ref_row(ui, t, subject, "", width, false, 0.0, None, None)
+            .on_hover_text(format!("{}  {}", entry.selector, entry.subject));
+        if response.clicked() {
+            out.push(Intent::LoadWorkflow(Box::new(workflows::Load::Stash(entry.clone()))));
+        }
+        widgets::context_menu(&response, |ui| {
+            if ui.button("View contents…").clicked() {
+                out.push(Intent::LoadWorkflow(Box::new(workflows::Load::Stash(entry.clone()))));
+                ui.close();
+            }
+            for (title, label, action) in [
+                ("Apply", "Apply stash", StashAction::Apply),
+                ("Pop", "Pop stash", StashAction::Pop),
+            ] {
+                if ui.add_enabled(can_apply, egui::Button::new(title)).clicked() {
+                    out.push(Intent::Mutate(
+                        label,
+                        Request::UseStash {
+                            repo: tab.info.id.clone(),
+                            action,
+                            selector: entry.selector.clone(),
+                            oid: entry.oid.clone(),
+                            index: true,
+                        },
+                        Then::Refresh,
+                    ));
+                    ui.close();
+                }
+            }
+            if ui
+                .add_enabled(can_apply, egui::Button::new("Create branch from stash…"))
+                .clicked()
+            {
+                out.push(Intent::Workflow(Box::new(workflows::Workflow::StashBranch(
+                    entry.clone(),
+                    String::new(),
+                ))));
+                ui.close();
+            }
+            ui.separator();
+            if ui.add_enabled(can_write, egui::Button::new("Drop…")).clicked() {
+                out.push(Intent::Workflow(Box::new(workflows::Workflow::DropStash(
+                    entry.clone(),
+                ))));
+                ui.close();
+            }
+        });
+    }
+}
+
 fn group_header(ui: &mut Ui, t: &Theme, label: &str, width: f32, add: bool) -> bool {
     let (r, response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
     ui.painter().text(
@@ -1189,8 +1357,12 @@ fn group_header(ui: &mut Ui, t: &Theme, label: &str, width: f32, add: bool) -> b
         }
         icons::paint(ui.painter(), br.shrink(4.0), Icon::Plus, t.text2);
     }
-    btn.on_hover_text(if label == "Tags" { "Create tag" } else { "Create branch" })
-        .clicked()
+    btn.on_hover_text(match label {
+        "Tags" => "Create tag",
+        "Stashes" => "Stash changes",
+        _ => "Create branch",
+    })
+    .clicked()
 }
 
 fn empty_row(ui: &mut Ui, t: &Theme, text: &str, width: f32) {
@@ -1361,9 +1533,41 @@ fn history_panel(
         Sense::hover(),
     )
     .on_hover_text("Diamonds mark remote-tracking branch tips.");
-    let mut spin_x = head.right() - 10.0;
+    let mut right = head.right();
+    // Author, date, path and content filters; a clear button while any is active.
+    let filtered = !tab.history_query.filter.is_empty();
+    let r = Rect::from_min_size(pos2(right - 22.0, head.top()), Vec2::splat(22.0));
+    let mut filter = Button::icon(Icon::Filter).small();
+    if filtered {
+        filter = filter.primary(true);
+    }
+    if filter
+        .show_at(ui, t, r, Id::unique(("history-filter", &tab.info.id)))
+        .on_hover_text(if filtered {
+            "Edit history filters"
+        } else {
+            "Filter by author, date, path or content"
+        })
+        .clicked()
+    {
+        out.push(power::Dialog::Filter(tab.history_query.clone()).intent());
+    }
+    right = r.left();
+    if !tab.history_query.is_empty() {
+        let r = Rect::from_min_size(pos2(right - 22.0, head.top()), Vec2::splat(22.0));
+        if Button::icon(Icon::X)
+            .small()
+            .show_at(ui, t, r, Id::unique(("history-filter-clear", &tab.info.id)))
+            .on_hover_text("Clear search and filters")
+            .clicked()
+        {
+            out.push(Intent::SetHistoryQuery(Default::default()));
+        }
+        right = r.left();
+    }
+    let mut spin_x = right - 10.0;
     if let Some(oid) = &tab.history_anchor {
-        let r = Rect::from_min_size(pos2(head.right() - 22.0, head.top()), Vec2::splat(22.0));
+        let r = Rect::from_min_size(pos2(right - 22.0, head.top()), Vec2::splat(22.0));
         if Button::icon(Icon::History)
             .small()
             .show_at(ui, t, r, Id::unique("show-all-commits"))
@@ -1391,7 +1595,7 @@ fn history_panel(
             t,
             if tab.loading {
                 "Reading history…"
-            } else if !tab.search.is_empty() {
+            } else if !tab.history_query.is_empty() {
                 "No commits match this filter"
             } else {
                 "No commits yet"
@@ -2385,7 +2589,7 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, tree_pref: bo
                                     )
                                     .clicked()
                                 {
-                                    out.push(power::Load::Blame(commit.oid.clone(), path.into()).intent());
+                                    out.push(power::Load::blame(commit.oid.clone(), path.into()).intent());
                                     ui.close();
                                 }
                             }
@@ -2675,6 +2879,19 @@ fn diff_well(
             ) {
                 Some(diff::Action::StageHunk(i)) => out.push(Intent::StageHunk(i)),
                 Some(diff::Action::DiscardHunk(i)) => out.push(Intent::DiscardHunk(i)),
+                Some(diff::Action::LineHistory(start, end)) => {
+                    if let Some(commit) = tab.selected_commit() {
+                        out.push(
+                            power::Load::LineHistory {
+                                oid: commit.oid.clone(),
+                                path: path.clone(),
+                                start,
+                                end,
+                            }
+                            .intent(),
+                        );
+                    }
+                }
                 None => {}
             }
         }
@@ -3110,6 +3327,34 @@ fn change_group(
                                 out.push(Intent::External(true, Some(f.path.clone())));
                                 ui.close();
                             }
+                            ui.separator();
+                            if ui
+                                .add_enabled(can && !f.conflict, egui::Button::new("Stash this file…"))
+                                .clicked()
+                            {
+                                let mut paths = vec![f.path.clone()];
+                                paths.extend(f.old_path.clone());
+                                out.push(Intent::StashPaths(paths));
+                                ui.close();
+                            }
+                            if f.index != "?" && crate::git::validate_oid(&tab.status.head).is_ok() {
+                                let path = f.old_path.clone().unwrap_or_else(|| f.path.clone());
+                                if ui.button("File history…").clicked() {
+                                    out.push(power::Load::FileHistory(tab.status.head.clone(), path, 0).intent());
+                                    ui.close();
+                                }
+                            }
+                            if f.worktree != "D"
+                                && !f.submodule
+                                && ui
+                                    .add_enabled(tab.info.trusted, egui::Button::new("Blame working copy…"))
+                                    .on_disabled_hover_text("Trust this repository to blame uncommitted files")
+                                    .clicked()
+                            {
+                                out.push(power::Load::blame(String::new(), f.path.clone()).intent());
+                                ui.close();
+                            }
+                            ui.separator();
                             if ui.button("Copy path").clicked() {
                                 out.push(Intent::Copy(f.path.clone(), "Copied path".into()));
                                 ui.close();

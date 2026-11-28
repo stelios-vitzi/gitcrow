@@ -133,6 +133,58 @@ pub struct BlameLine {
     pub oid: String,
     pub author: String,
     pub text: String,
+    /// The commit and path this line came from before `oid`, for re-blaming at the parent.
+    #[serde(default)]
+    pub previous: Option<(String, String)>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BlameOptions {
+    /// `-w`
+    pub ignore_whitespace: bool,
+    /// `-M`: lines moved within the file.
+    pub moves: bool,
+    /// `-C`: lines moved or copied from other files in the same commit.
+    pub copies: bool,
+}
+
+/// A commit in a file's history and the file's path at that commit (it follows renames).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileRevision {
+    pub commit: Commit,
+    pub path: String,
+    pub status: String,
+}
+
+/// A commit that touched a line range, with that range's diff.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LineRevision {
+    pub commit: Commit,
+    pub diff: String,
+}
+
+/// History limits beyond the message search. Empty fields do not filter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HistoryFilter {
+    pub author: String,
+    /// Any date Git understands (`2026-01-31`, `2 weeks ago`).
+    pub since: String,
+    pub until: String,
+    /// A file or folder, relative to the repository root.
+    pub path: String,
+    /// Commits that add or remove this text (`-S`), or whose diff matches it as a regex (`-G`).
+    pub content: String,
+    pub content_regex: bool,
+}
+
+impl HistoryFilter {
+    pub fn is_empty(&self) -> bool {
+        [&self.author, &self.since, &self.until, &self.path, &self.content]
+            .iter()
+            .all(|value| value.trim().is_empty())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -168,6 +220,187 @@ pub enum StashAction {
     Apply,
     Pop,
     Drop,
+}
+
+/// Which changes `git stash push` saves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StashMode {
+    /// Staged and unstaged changes; the working tree returns to HEAD.
+    #[default]
+    All,
+    /// Only staged changes (`--staged`); unstaged changes stay in place.
+    Staged,
+    /// Everything, but staged changes also stay in the index and working tree (`--keep-index`).
+    KeepIndex,
+}
+
+/// The contents of one stash entry, compared with the commit it was created on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashDetails {
+    pub base: String,
+    pub changes: Vec<ChangedFile>,
+    /// Paths whose staged version differs from the base.
+    pub staged: Vec<String>,
+    /// Untracked files saved with `--include-untracked`.
+    pub untracked: Vec<ChangedFile>,
+}
+
+// ── Git Flow ─────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FlowKind {
+    Feature,
+    Bugfix,
+    Release,
+    Hotfix,
+    Support,
+}
+
+impl FlowKind {
+    pub const ALL: [Self; 5] = [Self::Feature, Self::Bugfix, Self::Release, Self::Hotfix, Self::Support];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Feature => "feature",
+            Self::Bugfix => "bugfix",
+            Self::Release => "release",
+            Self::Hotfix => "hotfix",
+            Self::Support => "support",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Feature => "Feature",
+            Self::Bugfix => "Bugfix",
+            Self::Release => "Release",
+            Self::Hotfix => "Hotfix",
+            Self::Support => "Support",
+        }
+    }
+
+    /// Releases and hotfixes are merged into the main branch and tagged.
+    pub fn tags(self) -> bool {
+        matches!(self, Self::Release | Self::Hotfix)
+    }
+
+    /// Support branches are long-lived and have no finish step.
+    pub fn finishes(self) -> bool {
+        self != Self::Support
+    }
+}
+
+/// Settings stored in the `gitflow.*` keys the git-flow CLI uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowConfig {
+    pub main: String,
+    pub develop: String,
+    pub feature: String,
+    pub bugfix: String,
+    pub release: String,
+    pub hotfix: String,
+    pub support: String,
+    pub version_tag: String,
+}
+
+impl Default for FlowConfig {
+    fn default() -> Self {
+        Self {
+            main: "main".into(),
+            develop: "develop".into(),
+            feature: "feature/".into(),
+            bugfix: "bugfix/".into(),
+            release: "release/".into(),
+            hotfix: "hotfix/".into(),
+            support: "support/".into(),
+            version_tag: String::new(),
+        }
+    }
+}
+
+impl FlowConfig {
+    pub fn prefix(&self, kind: FlowKind) -> &str {
+        match kind {
+            FlowKind::Feature => &self.feature,
+            FlowKind::Bugfix => &self.bugfix,
+            FlowKind::Release => &self.release,
+            FlowKind::Hotfix => &self.hotfix,
+            FlowKind::Support => &self.support,
+        }
+    }
+
+    /// The flow branch type and short name of a local branch, if it uses a flow prefix.
+    pub fn classify<'a>(&self, branch: &'a str) -> Option<(FlowKind, &'a str)> {
+        FlowKind::ALL.into_iter().find_map(|kind| {
+            let prefix = self.prefix(kind);
+            let name = branch.strip_prefix(prefix).filter(|_| !prefix.is_empty())?;
+            (!name.is_empty()).then_some((kind, name))
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FlowFinishOptions {
+    /// Annotated tag message for releases and hotfixes.
+    pub tag_message: String,
+    pub keep_branch: bool,
+    /// Push the updated branches (and tag) to this remote when set.
+    pub push_remote: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum FlowStep {
+    Checkout { branch: String },
+    Merge { source: String, message: String },
+    Tag { name: String, message: String },
+    Delete { branch: String },
+    Push { remote: String, refs: Vec<String> },
+}
+
+impl FlowStep {
+    pub fn describe(&self) -> String {
+        let short = |name: &str| {
+            name.strip_prefix("refs/heads/")
+                .or_else(|| name.strip_prefix("refs/tags/"))
+                .unwrap_or(name)
+                .to_owned()
+        };
+        match self {
+            Self::Checkout { branch } => format!("Switch to {branch}"),
+            Self::Merge { source, .. } => format!("Merge {}", short(source)),
+            Self::Tag { name, .. } => format!("Tag {name}"),
+            Self::Delete { branch } => format!("Delete {branch}"),
+            Self::Push { remote, refs } => format!(
+                "Push {} to {remote}",
+                refs.iter().map(|r| short(r)).collect::<Vec<_>>().join(", ")
+            ),
+        }
+    }
+}
+
+/// A finish that is running or paused. Saved in the Git directory so it survives restarts.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowProgress {
+    pub kind: FlowKind,
+    pub name: String,
+    pub branch: String,
+    pub steps: Vec<FlowStep>,
+    /// Index of the first step that has not completed.
+    pub next: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowStatus {
+    pub config: Option<FlowConfig>,
+    pub pending: Option<FlowProgress>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -356,6 +589,10 @@ pub struct Draft {
     pub body: String,
 }
 
+fn yes() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Request {
@@ -377,12 +614,16 @@ pub enum Request {
         repo: String,
         skip: u32,
         search: String,
+        #[serde(default)]
+        filter: HistoryFilter,
     },
     HistoryFrom {
         repo: String,
         oid: String,
         skip: u32,
         search: String,
+        #[serde(default)]
+        filter: HistoryFilter,
     },
     FileHistory {
         repo: String,
@@ -390,10 +631,26 @@ pub enum Request {
         path: String,
         skip: u32,
     },
+    LineHistory {
+        repo: String,
+        oid: String,
+        path: String,
+        start: u32,
+        end: u32,
+    },
+    /// `oid` empty blames the working copy.
     Blame {
         repo: String,
         oid: String,
         path: String,
+        #[serde(default)]
+        options: BlameOptions,
+    },
+    RestoreFile {
+        repo: String,
+        oid: String,
+        path: String,
+        discard_changes: bool,
     },
     Compare {
         repo: String,
@@ -516,12 +773,18 @@ pub enum Request {
         action: String,
         name: String,
         target: String,
+        /// Stash tracked changes around a switch or checkout and restore them afterwards.
+        #[serde(default)]
+        autostash: bool,
     },
     Remote {
         repo: String,
         action: String,
         remote: String,
         branch: String,
+        /// Pull on a dirty tree with Git's `--autostash`.
+        #[serde(default)]
+        autostash: bool,
     },
     Fetch {
         repo: String,
@@ -552,6 +815,9 @@ pub enum Request {
         kind: Integration,
         target: String,
         head: String,
+        /// Merge or rebase a dirty tree with Git's `--autostash`.
+        #[serde(default)]
+        autostash: bool,
     },
     IntegrationStep {
         repo: String,
@@ -575,12 +841,61 @@ pub enum Request {
         repo: String,
         message: String,
         include_untracked: bool,
+        #[serde(default)]
+        mode: StashMode,
+        /// Stash only these paths; empty stashes every change.
+        #[serde(default)]
+        paths: Vec<String>,
     },
     UseStash {
         repo: String,
         action: StashAction,
         selector: String,
         oid: String,
+        /// Restore the staged/unstaged split (`--index`).
+        #[serde(default = "yes")]
+        index: bool,
+    },
+    StashDetails {
+        repo: String,
+        oid: String,
+    },
+    StashDiff {
+        repo: String,
+        oid: String,
+        path: String,
+        untracked: bool,
+    },
+    StashBranch {
+        repo: String,
+        selector: String,
+        oid: String,
+        branch: String,
+    },
+    FlowStatus {
+        repo: String,
+    },
+    FlowInit {
+        repo: String,
+        config: FlowConfig,
+    },
+    FlowStart {
+        repo: String,
+        kind: FlowKind,
+        name: String,
+        /// Start point; empty uses develop (or main for hotfixes).
+        base: String,
+    },
+    FlowFinish {
+        repo: String,
+        kind: FlowKind,
+        name: String,
+        options: FlowFinishOptions,
+    },
+    /// Continue a paused finish, or forget it (`abandon`) without undoing finished steps.
+    FlowResume {
+        repo: String,
+        abandon: bool,
     },
     Reflog {
         repo: String,

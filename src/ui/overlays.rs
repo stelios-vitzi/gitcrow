@@ -410,10 +410,48 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
                         Icon::Code,
                         "Blame file…".into(),
                         None,
-                        power::Load::Blame(commit.oid.clone(), path.clone()).intent(),
+                        power::Load::blame(commit.oid.clone(), path.clone()).intent(),
                     );
                 }
             }
+        }
+        if tab.view == View::Changes
+            && let Some((path, _)) = &tab.file
+            && !tab.info.bare
+            && tab.status.files.iter().any(|f| f.path == *path && f.worktree != "D")
+        {
+            push(
+                "Actions",
+                Icon::Code,
+                "Blame working copy…".into(),
+                None,
+                power::Load::blame(String::new(), path.clone()).intent(),
+            );
+            if crate::git::validate_oid(&tab.status.head).is_ok() {
+                push(
+                    "Actions",
+                    Icon::History,
+                    "File history…".into(),
+                    None,
+                    power::Load::FileHistory(tab.status.head.clone(), path.clone(), 0).intent(),
+                );
+            }
+        }
+        push(
+            "Actions",
+            Icon::History,
+            "Filter history…".into(),
+            None,
+            power::Dialog::Filter(tab.history_query.clone()).intent(),
+        );
+        if !tab.history_query.is_empty() {
+            push(
+                "Actions",
+                Icon::History,
+                "Clear history filters".into(),
+                None,
+                Intent::SetHistoryQuery(Default::default()),
+            );
         }
         if !tab.info.bare {
             push(
@@ -423,6 +461,56 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
                 None,
                 Intent::Reflog,
             );
+        }
+        if can && !tab.info.bare {
+            let flow = super::flow::Dialog::init;
+            match &tab.flow.config {
+                None => push(
+                    "Git Flow",
+                    Icon::Branch,
+                    "Initialize Git Flow…".into(),
+                    None,
+                    flow(tab).intent(),
+                ),
+                Some(_) => {
+                    for kind in crate::model::FlowKind::ALL {
+                        push(
+                            "Git Flow",
+                            Icon::Plus,
+                            format!("Start {}…", kind.name()),
+                            None,
+                            super::flow::Dialog::start(kind).intent(),
+                        );
+                    }
+                    if let Some((kind, name)) = tab.current_flow_branch()
+                        && kind.finishes()
+                    {
+                        push(
+                            "Git Flow",
+                            Icon::Branch,
+                            format!("Finish {}", tab.status.branch),
+                            None,
+                            super::flow::Dialog::finish(tab, kind, name).intent(),
+                        );
+                    }
+                    push(
+                        "Git Flow",
+                        Icon::Branch,
+                        "Git Flow settings…".into(),
+                        None,
+                        flow(tab).intent(),
+                    );
+                }
+            }
+            if tab.flow.pending.is_some() {
+                push(
+                    "Git Flow",
+                    Icon::Branch,
+                    "Continue Git Flow finish…".into(),
+                    None,
+                    Intent::Integrate,
+                );
+            }
         }
         if !tab.info.bare {
             push(
