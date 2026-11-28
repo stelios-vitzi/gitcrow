@@ -717,11 +717,15 @@ fn conflict(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut ConflictForm) -> Optio
     if Integration::in_progress(tab.status.operation.as_deref()) == Some(Integration::Rebase) {
         ui.label("During rebase, Ours is the new base and Theirs is the commit being replayed.");
     }
-    ui.horizontal(|ui| {
-        for (i, title) in ["Base", "Ours", "Theirs"].into_iter().enumerate() {
-            ui.selectable_value(&mut form.side, i, title);
-        }
-    });
+    if let Some(side) = super::widgets::segmented(
+        ui,
+        t,
+        ui.make_persistent_id("conflict-side-pick"),
+        &["Base", "Ours", "Theirs"],
+        form.side,
+    ) {
+        form.side = side;
+    }
     let version = [&form.conflict.base, &form.conflict.ours, &form.conflict.theirs][form.side];
     let version = version.as_ref().map_or("File absent on this side", |v| {
         v.text.as_deref().unwrap_or("Text preview unavailable")
@@ -856,14 +860,22 @@ fn stash_actions(ui: &mut Ui, t: &Theme, tab: &Tab, entry: &RecoveryEntry, index
 fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry], form: &mut StashForm) -> Option<Action> {
     label(ui, t, "Stash local changes");
     super::widgets::input(ui, t, "stash-message", &mut form.message, "Message (optional)");
-    ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(&mut form.mode, StashMode::All, "All changes")
-            .on_hover_text("Stash staged and unstaged changes");
-        ui.selectable_value(&mut form.mode, StashMode::Staged, "Staged only")
-            .on_hover_text("Stash only staged changes; unstaged changes stay (--staged)");
-        ui.selectable_value(&mut form.mode, StashMode::KeepIndex, "Keep staged")
-            .on_hover_text("Stash everything, but leave staged changes in place too (--keep-index)");
-    });
+    super::widgets::choice_tips(
+        ui,
+        t,
+        ui.make_persistent_id("stash-mode"),
+        &mut form.mode,
+        &[
+            (StashMode::All, "All changes"),
+            (StashMode::Staged, "Staged only"),
+            (StashMode::KeepIndex, "Keep staged"),
+        ],
+        &[
+            "Stash staged and unstaged changes",
+            "Stash only staged changes; unstaged changes stay (--staged)",
+            "Stash everything, but leave staged changes in place too (--keep-index)",
+        ],
+    );
     if form.mode == StashMode::Staged {
         form.untracked = false;
     }

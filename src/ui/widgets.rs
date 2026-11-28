@@ -733,7 +733,26 @@ pub fn text_area(
 
 /// Segmented control; returns the newly chosen index when it changes.
 pub fn segmented(ui: &mut Ui, t: &Theme, id: Id, options: &[&str], selected: usize) -> Option<usize> {
+    segmented_tips(ui, t, id, options, &[], selected)
+}
+
+/// [`segmented`] in the signature neumorphic look of the fetch/pull/push group: options
+/// sit in a carved tray and the selected one is a raised pad. `tips[i]`, when present
+/// and non-empty, is option `i`'s hover text.
+pub fn segmented_tips(
+    ui: &mut Ui,
+    t: &Theme,
+    id: Id,
+    options: &[&str],
+    tips: &[&str],
+    selected: usize,
+) -> Option<usize> {
+    const PAD: f32 = 3.0;
+    const GAP: f32 = 3.0;
+    const H: f32 = 20.0;
     let font = theme::medium(10.5);
+    let enabled = ui.is_enabled();
+    let alpha = if enabled { 1.0 } else { 0.42 };
     let widths: Vec<f32> = options
         .iter()
         .map(|o| {
@@ -744,35 +763,71 @@ pub fn segmented(ui: &mut Ui, t: &Theme, id: Id, options: &[&str], selected: usi
                 + 20.0
         })
         .collect();
-    let total = widths.iter().sum::<f32>() + 4.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(total, 24.0), Sense::hover());
+    let gaps = GAP * options.len().saturating_sub(1) as f32;
+    let total = widths.iter().sum::<f32>() + gaps + PAD * 2.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(total, H + PAD * 2.0), Sense::hover());
     let painter = ui.painter_at(rect.expand(8.0));
-    painter.rect_filled(rect, 6, t.sunken);
-    let mut x = rect.left() + 2.0;
+    t.carved(&painter, rect, WELL_RADIUS, t.carved_fill());
+    let mut x = rect.left() + PAD;
     let mut chosen = None;
     for (i, (option, w)) in options.iter().zip(&widths).enumerate() {
-        let r = Rect::from_min_size(pos2(x, rect.top() + 2.0), vec2(*w, 20.0));
-        let response = ui.interact(r, id.with(i), Sense::click());
-        if i == selected {
-            for s in t.shadows(1) {
-                painter.add(s.as_shape(r, CornerRadius::same(4)));
-            }
-            painter.rect_filled(r, 4, t.surface2);
-        } else if response.hovered() {
-            painter.rect_filled(r, 4, t.hover);
+        let r = Rect::from_min_size(pos2(x, rect.top() + PAD), vec2(*w, H));
+        x += w + GAP;
+        let mut response = ui.interact(r, id.with(i), Sense::click());
+        if let Some(tip) = tips.get(i).filter(|tip| !tip.is_empty()) {
+            response = response.on_hover_text(*tip);
         }
-        let color = if i == selected || response.hovered() {
+        let on = i == selected;
+        if on {
+            // Lifted 1px like the sync buttons: the pad's shadow eats the bottom gap.
+            t.raised(&painter, r.translate(vec2(0.0, -0.5)), 6);
+        }
+        let color = if on || (enabled && response.hovered()) {
             t.text1
         } else {
             t.text2
         };
-        painter.text(r.center(), Align2::CENTER_CENTER, *option, font.clone(), color);
-        if response.clicked() && i != selected {
+        painter.text(
+            r.center() - vec2(0.0, if on { 0.5 } else { 0.0 }),
+            Align2::CENTER_CENTER,
+            *option,
+            font.clone(),
+            with_alpha(color, alpha),
+        );
+        if enabled && response.has_focus() {
+            t.focus_outline(&painter, r, 6);
+        }
+        if enabled && response.clicked() && !on {
             chosen = Some(i);
         }
-        x += w;
     }
     chosen
+}
+
+/// A [`segmented`] control bound to a value: one option per `(value, label)` pair.
+/// Returns true when the value changed.
+pub fn choice<T: PartialEq + Copy>(ui: &mut Ui, t: &Theme, id: Id, value: &mut T, options: &[(T, &str)]) -> bool {
+    choice_tips(ui, t, id, value, options, &[])
+}
+
+/// [`choice`] with a hover text per option.
+pub fn choice_tips<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    t: &Theme,
+    id: Id,
+    value: &mut T,
+    options: &[(T, &str)],
+    tips: &[&str],
+) -> bool {
+    let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
+    let selected = options.iter().position(|(v, _)| v == value).unwrap_or(usize::MAX);
+    match segmented_tips(ui, t, id, &labels, tips, selected) {
+        Some(i) => {
+            *value = options[i].0;
+            true
+        }
+        None => false,
+    }
 }
 
 /// The remote a local branch also sits on at this commit: its host's logo when known,

@@ -199,11 +199,8 @@ fn start(
             false => Action::Close,
         });
     };
-    ui.horizontal_wrapped(|ui| {
-        for k in FlowKind::ALL {
-            ui.selectable_value(kind, k, k.title());
-        }
-    });
+    let kinds: Vec<(FlowKind, &str)> = FlowKind::ALL.into_iter().map(|k| (k, k.title())).collect();
+    super::widgets::choice(ui, t, ui.make_persistent_id("flow-kind"), kind, &kinds);
     let from = match kind {
         FlowKind::Hotfix => Some(config.main.as_str()),
         FlowKind::Support => None,

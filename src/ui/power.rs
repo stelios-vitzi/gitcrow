@@ -142,7 +142,7 @@ struct WorktreeFormStart {
     oid: String,
 }
 
-#[derive(Default, PartialEq)]
+#[derive(Default, Clone, Copy, PartialEq)]
 enum WorktreeMode {
     Existing,
     #[default]
@@ -493,11 +493,17 @@ impl Dialog {
                 ui.label(format!("Current checkout  {branch}"));
                 ui.label("A recovery ref keeps the current commit.");
                 let previous = *mode;
-                ui.horizontal(|ui| {
-                    ui.selectable_value(mode, ResetMode::Soft, "Soft");
-                    ui.selectable_value(mode, ResetMode::Mixed, "Mixed");
-                    ui.selectable_value(mode, ResetMode::Hard, "Hard");
-                });
+                super::widgets::choice(
+                    ui,
+                    t,
+                    ui.make_persistent_id("reset-mode"),
+                    mode,
+                    &[
+                        (ResetMode::Soft, "Soft"),
+                        (ResetMode::Mixed, "Mixed"),
+                        (ResetMode::Hard, "Hard"),
+                    ],
+                );
                 if previous != *mode {
                     *confirmed = false;
                 }
@@ -819,15 +825,22 @@ fn compare(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut CompareForm) -> Option<
     }
     let result = form.result.as_ref()?;
     ui.separator();
-    ui.horizontal_wrapped(|ui| {
-        for (section, text) in [
-            (CompareSection::Files, format!("Changed files ({})", result.files.len())),
-            (CompareSection::Base, format!("Base only ({})", result.base_count)),
-            (CompareSection::Target, format!("Target only ({})", result.target_count)),
-        ] {
-            ui.selectable_value(&mut form.section, section, text);
-        }
-    });
+    let labels = [
+        format!("Changed files ({})", result.files.len()),
+        format!("Base only ({})", result.base_count),
+        format!("Target only ({})", result.target_count),
+    ];
+    super::widgets::choice(
+        ui,
+        t,
+        ui.make_persistent_id("compare-section"),
+        &mut form.section,
+        &[
+            (CompareSection::Files, labels[0].as_str()),
+            (CompareSection::Base, labels[1].as_str()),
+            (CompareSection::Target, labels[2].as_str()),
+        ],
+    );
     match form.section {
         CompareSection::Files => {
             if result.files.is_empty() {
@@ -1590,11 +1603,17 @@ fn create_worktree(
             form.path = folder.to_string_lossy().into_owned();
         }
     });
-    ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(&mut form.mode, WorktreeMode::New, "New branch");
-        ui.selectable_value(&mut form.mode, WorktreeMode::Existing, "Existing branch");
-        ui.selectable_value(&mut form.mode, WorktreeMode::Detached, "Detached HEAD");
-    });
+    super::widgets::choice(
+        ui,
+        t,
+        ui.make_persistent_id("worktree-mode"),
+        &mut form.mode,
+        &[
+            (WorktreeMode::New, "New branch"),
+            (WorktreeMode::Existing, "Existing branch"),
+            (WorktreeMode::Detached, "Detached HEAD"),
+        ],
+    );
     let start = match form.mode {
         WorktreeMode::New => {
             label(ui, t, "New branch name");

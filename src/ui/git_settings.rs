@@ -451,10 +451,19 @@ fn config(ui: &mut Ui, t: &Theme, app: &App, form: &mut Form) {
         form.config_local = false;
     }
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut form.config_local, false, "Global");
-        ui.add_enabled_ui(repo.is_some(), |ui| {
-            ui.selectable_value(&mut form.config_local, true, "Repository")
-        });
+        // Without a repository only the global scope exists.
+        let scopes: &[(bool, &str)] = if repo.is_some() {
+            &[(false, "Global"), (true, "Repository")]
+        } else {
+            &[(false, "Global")]
+        };
+        widgets::choice(
+            ui,
+            t,
+            ui.make_persistent_id("config-scope"),
+            &mut form.config_local,
+            scopes,
+        );
         egui::ComboBox::from_id_salt("config-key")
             .selected_text(form.config_key.name())
             .show_ui(ui, |ui| {
