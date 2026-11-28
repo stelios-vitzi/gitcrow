@@ -1048,8 +1048,12 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                         .collect();
                     for (r, short) in branches.iter().take(400).copied() {
                         let response = ref_row(ui, t, short, "", width, false, 18.0, None, logo);
-                        if response.clicked() && can_write {
-                            out.push(tab.tracking_checkout(r, short));
+                        if response.double_clicked() {
+                            if can_write {
+                                out.push(tab.tracking_checkout(r, short));
+                            }
+                        } else if response.clicked() {
+                            select_tip(tab, &r.oid, out);
                         }
                         widgets::context_menu(&response, |ui| {
                             comparison_menu(ui, tab, &r.oid, out);
@@ -1067,6 +1071,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                                 out.push(Intent::BranchDialog("track", r.full_name.clone(), short.to_owned()));
                                 ui.close();
                             }
+                            merge_item(ui, tab, r, out);
                             if ui.button("Copy name").clicked() {
                                 out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
                                 ui.close();
@@ -1247,8 +1252,12 @@ fn local_branch(
         sync_label(r.ahead, r.behind)
     };
     let response = ref_row(ui, t, label, &sync, width, r.current, indent, None, None);
-    if response.clicked() && !r.current && can_write {
-        out.push(Intent::Switch(r.name.clone()));
+    if response.double_clicked() {
+        if !r.current && can_write {
+            out.push(Intent::Switch(r.name.clone()));
+        }
+    } else if response.clicked() {
+        select_tip(tab, &r.oid, out);
     }
     let response = if label == r.name {
         response
@@ -1264,6 +1273,7 @@ fn local_branch(
             out.push(Intent::Switch(r.name.clone()));
             ui.close();
         }
+        merge_item(ui, tab, r, out);
         if let Some((kind, name)) = tab.flow.config.as_ref().and_then(|f| f.classify(&r.name))
             && kind.finishes()
         {
@@ -1300,6 +1310,48 @@ fn local_branch(
             ui.close();
         }
     });
+}
+
+/// Selects the commit a branch points at, when it is loaded in the history.
+fn select_tip(tab: &Tab, oid: &str, out: &mut Vec<Intent>) {
+    if let Some(i) = tab.commits.iter().position(|c| c.oid == oid) {
+        out.push(Intent::Select(i));
+    }
+}
+
+/// "Merge <branch> into <current>", shown whenever another branch could be merged
+/// into the checked-out one. With local changes it opens the integration dialog so
+/// they can be stashed first.
+fn merge_item(ui: &mut Ui, tab: &Tab, r: &GitRef, out: &mut Vec<Intent>) {
+    let status = &tab.status;
+    let on_branch = !status.branch.is_empty() && status.branch != "(detached)";
+    let has_head = crate::git::validate_oid(&status.head).is_ok();
+    if r.current || !on_branch || !has_head || !tab.can_write() || r.oid == status.head {
+        return;
+    }
+    let enabled =
+        status.operation.is_none() && tab.flow.pending.is_none() && !status.files.iter().any(|f| f.conflict);
+    let button = ui
+        .add_enabled(enabled, egui::Button::new(format!("Merge {} into {}", r.name, status.branch)))
+        .on_disabled_hover_text("Finish the operation in progress first");
+    if button.clicked() {
+        out.push(if tab.has_tracked_changes() {
+            Intent::Workflow(Box::new(workflows::Workflow::Integrate(r.full_name.clone(), false)))
+        } else {
+            Intent::Mutate(
+                "Merge",
+                Request::Integrate {
+                    repo: tab.info.id.clone(),
+                    kind: Integration::Merge,
+                    target: r.full_name.clone(),
+                    head: status.head.clone(),
+                    autostash: false,
+                },
+                Then::Integration,
+            )
+        });
+        ui.close();
+    }
 }
 
 /// The Stashes group: each entry opens its contents; the menu applies, pops,
@@ -1738,7 +1790,25 @@ fn history_panel(
             let date = time::relative(tab.times[i], &now);
             let g = widgets::elided(painter, &date, theme::sans(10.5), t.text3, cols.date_w);
             painter.galley(pos2(r.left() + cols.date, cy - g.size().y / 2.0), g, t.text3);
-            if response.clicked() {
+            let branches_here: Vec<&GitRef> = tab
+                .refs
+                .iter()
+                .filter(|r| r.oid == commit.oid && (r.kind == "local" || tab.remote_branch(r).is_some()))
+                .collect();
+            if response.double_clicked() {
+                // Double-clicking a branch tip checks that branch out, preferring a local one.
+                if !busy && tab.can_write() {
+                    if let Some(r) = branches_here.iter().find(|r| r.kind == "local") {
+                        if !r.current {
+                            out.push(Intent::Switch(r.name.clone()));
+                        }
+                    } else if let Some((r, short)) =
+                        branches_here.iter().find_map(|r| tab.remote_branch(r).map(|(_, s)| (*r, s)))
+                    {
+                        out.push(tab.tracking_checkout(r, short));
+                    }
+                }
+            } else if response.clicked() {
                 out.push(Intent::SelectInPlace(i));
             }
             let can = tab.info.trusted && !tab.info.bare;
@@ -1749,6 +1819,11 @@ fn history_panel(
                 {
                     out.push(Intent::Checkout(commit.oid.clone()));
                     ui.close();
+                }
+                if !busy {
+                    for r in &branches_here {
+                        merge_item(ui, tab, r, out);
+                    }
                 }
                 if ui
                     .add_enabled(can && !busy, egui::Button::new("Create branch here…"))
