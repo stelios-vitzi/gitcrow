@@ -25,7 +25,7 @@ const TABS_H: f32 = 30.0;
 const FOOTER_H: f32 = 24.0;
 pub(super) const COMPACT_BREAKPOINT: f32 = 760.0;
 const FILES_BREAKPOINT: f32 = 1280.0;
-const LANE: f32 = 14.0;
+const LANE: f32 = 12.0;
 const LANE_PAD: f32 = 10.0;
 const TERMINAL_DEFAULT: f32 = 260.0;
 const TERMINAL_MIN: f32 = 140.0;
@@ -1922,7 +1922,7 @@ fn paint_graph_row(
     let bottom = top + h;
     let rail = |color: u16, lit: bool| {
         let c = t.lane(color as usize);
-        Stroke::new(2.0_f32, with_alpha(c, if lit { 1.0 } else { 0.25 }))
+        Stroke::new(1.25_f32, with_alpha(c, if lit { 1.0 } else { 0.25 }))
     };
     let curve = |a: Pos2, b: Pos2, stroke: Stroke| {
         if (a.x - b.x).abs() < 0.5 {
@@ -1956,30 +1956,28 @@ fn paint_graph_row(
     let alpha = if row.lit { 1.0 } else { 0.4 };
     let col = with_alpha(color, alpha);
     if head {
-        painter.circle_filled(c, 7.5, with_alpha(t.accent_glow, alpha));
+        painter.circle_filled(c, 6.0, with_alpha(t.accent_glow, alpha));
     }
     if remote_tip {
         let points = vec![
-            c - vec2(0.0, 5.0),
-            c + vec2(5.0, 0.0),
-            c + vec2(0.0, 5.0),
-            c - vec2(5.0, 0.0),
+            c - vec2(0.0, 3.75),
+            c + vec2(3.75, 0.0),
+            c + vec2(0.0, 3.75),
+            c - vec2(3.75, 0.0),
         ];
         let fill = if commit.parents.len() > 1 { t.surface1 } else { col };
-        painter.add(Shape::convex_polygon(points, fill, Stroke::new(1.5, col)));
+        painter.add(Shape::convex_polygon(points, fill, Stroke::new(1.25, col)));
     } else if commit.parents.len() > 1 {
-        painter.circle_filled(c, 4.0, t.surface1);
-        painter.circle_stroke(c, 3.5, Stroke::new(2.0_f32, col));
+        // Hollow ring whose outer edge meets the rails directly: no surface halo.
+        painter.circle_filled(c, 2.4, t.surface1);
+        painter.circle_stroke(c, 2.6, Stroke::new(1.25_f32, col));
     } else if !commit.refs.is_empty() {
-        let r = if head { 5.0 } else { 4.5 };
-        painter.circle_filled(c, r + 1.25, t.surface1);
-        painter.circle_filled(c, r, col);
+        painter.circle_filled(c, if head { 3.75 } else { 3.5 }, col);
     } else {
-        painter.circle_filled(c, 4.25, t.surface1);
-        painter.circle_filled(c, 3.5, col);
+        painter.circle_filled(c, 2.75, col);
     }
     if selected {
-        painter.circle_stroke(c, 7.0, Stroke::new(1.5_f32, t.accent));
+        painter.circle_stroke(c, 5.5, Stroke::new(1.25_f32, t.accent));
     }
 }
 
@@ -2654,12 +2652,12 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, tree_pref: bo
 
 /// File row: status letter · base name · faint directory · stats or action button.
 fn file_row_height(ui: &Ui) -> f32 {
-    if compact(ui) { 36.0 } else { 23.0 }
+    if compact(ui) { 36.0 } else { 19.0 }
 }
 
 /// Staged/unstaged lists are denser than the commit file list.
 fn change_row_height(ui: &Ui) -> f32 {
-    if compact(ui) { 36.0 } else { 19.0 }
+    if compact(ui) { 36.0 } else { 17.0 }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2951,7 +2949,7 @@ const SUBJECT_H: f32 = 26.0;
 const COMPOSER_CHROME: f32 = 10.0 + SUBJECT_H + 6.0 + 8.0 + 28.0 + 10.0;
 pub(super) const COMPOSER_DEFAULT: f32 = COMPOSER_CHROME + 72.0;
 const COMPOSER_MIN: f32 = COMPOSER_CHROME + 40.0;
-const TREE_INDENT: f32 = 14.0;
+const TREE_INDENT: f32 = 12.0;
 
 #[allow(clippy::too_many_arguments)]
 fn changes_view(
@@ -3295,6 +3293,11 @@ fn change_group(
                         let paths = || dir_paths(&entries, &key[prefix.len()..]);
                         if acted {
                             out.push(Intent::Stage(paths(), staged_group));
+                        } else if response.double_clicked() && can {
+                            // The first click of the pair already toggled the folder;
+                            // toggle it back so a double click only moves it.
+                            out.push(Intent::Stage(paths(), staged_group));
+                            toggled = Some(key.clone());
                         } else if response.clicked() {
                             toggled = Some(key.clone());
                         }

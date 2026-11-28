@@ -137,6 +137,13 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let origin = rect.center() - vec2(size, size) / 2.0;
     let map = |x: f32, y: f32| pos2(origin.x + x * scale, origin.y + y * scale);
     let stroke = Stroke::new((1.6 * scale).max(1.0), color);
+    if matches!(icon, Icon::Folder) {
+        // Solid folder: a tab and a body, overlapping so they read as one silhouette.
+        let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Rect::from_min_max(map(x0, y0), map(x1, y1));
+        painter.rect_filled(rect(2.5, 4.5, 11.0, 10.0), 1.8 * scale, color);
+        painter.rect_filled(rect(2.5, 7.0, 21.5, 19.5), 2.2 * scale, color);
+        return;
+    }
     for part in parts(icon) {
         match *part {
             P::Circle(x, y, r) => {

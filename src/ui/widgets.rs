@@ -513,9 +513,12 @@ pub fn field_at(
     let focused = ui.memory(|m| m.has_focus(id));
     let painter = ui.painter_at(rect.expand(3.0));
     if focused {
-        painter.rect_filled(rect, 6, t.surface1);
         if focus_ring {
+            painter.rect_filled(rect, 6, t.surface1);
             painter.rect_stroke(rect, 6, Stroke::new(2.0_f32, t.focus_ring), StrokeKind::Outside);
+        } else {
+            // Ringless fields (the commit summary) match `text_area`: lighter fill only.
+            painter.rect_filled(rect, 6, t.surface2);
         }
     } else {
         painter.rect_filled(rect, 6, t.sunken);
