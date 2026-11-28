@@ -570,6 +570,100 @@ pub fn field_at(
     response
 }
 
+/// A checkbox with a visible box: outlined sunken square when off, accent square with
+/// a tick when on.
+pub fn check(ui: &mut Ui, t: &Theme, value: &mut bool, label: &str) -> Response {
+    const BOX: f32 = 15.0;
+    let enabled = ui.is_enabled();
+    let alpha = if enabled { 1.0 } else { 0.42 };
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), theme::sans(11.5), with_alpha(t.text1, alpha));
+    let size = vec2(BOX + 8.0 + g.size().x, 22.0);
+    let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+    }
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(response.id.with("hover"), enabled && response.hovered(), 0.12);
+    let on = ui.ctx().animate_bool_with_time(response.id.with("on"), *value, 0.12);
+    let painter = ui.painter_at(rect.expand(4.0));
+    let b = Rect::from_center_size(pos2(rect.left() + BOX / 2.0, rect.center().y), Vec2::splat(BOX));
+    let off = lerp(t.sunken, t.hover, hover);
+    painter.rect_filled(b, 4, with_alpha(lerp(off, t.accent, on), alpha));
+    if on < 1.0 {
+        let edge = lerp(t.text3, t.text2, hover);
+        painter.rect_stroke(
+            b,
+            4,
+            Stroke::new(1.2_f32, with_alpha(edge, (1.0 - on) * alpha)),
+            StrokeKind::Inside,
+        );
+    }
+    if on > 0.0 {
+        let p = |x: f32, y: f32| pos2(b.left() + x * BOX, b.top() + y * BOX);
+        painter.add(egui::Shape::line(
+            vec![p(0.26, 0.52), p(0.43, 0.69), p(0.75, 0.33)],
+            Stroke::new(1.8_f32, with_alpha(t.on_accent, on * alpha)),
+        ));
+    }
+    if enabled && response.has_focus() {
+        t.focus_outline(&painter, b, 4);
+    }
+    painter.galley(pos2(b.right() + 8.0, rect.center().y - g.size().y / 2.0), g, t.text1);
+    if enabled {
+        response.on_hover_cursor(CursorIcon::Default)
+    } else {
+        response
+    }
+}
+
+/// A sunken drop-down field (leading icon, value, chevron) matching [`field`]. Clicking
+/// opens a list under it that `add` fills; picking an item closes it.
+pub fn select(
+    ui: &mut Ui,
+    t: &Theme,
+    icon: Option<Icon>,
+    text: &str,
+    width: f32,
+    add: impl FnOnce(&mut Ui),
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(response.id.with("hover"), response.hovered() || open, 0.12);
+    let painter = ui.painter_at(rect.expand(3.0));
+    painter.rect_filled(rect, 6, lerp(t.sunken, t.hover, hover * 0.6));
+    if open {
+        painter.rect_stroke(rect, 6, Stroke::new(2.0_f32, t.focus_ring), StrokeKind::Outside);
+    } else if response.has_focus() {
+        t.focus_outline(&painter, rect, 6);
+    }
+    let mut x = rect.left() + 10.0;
+    let cy = rect.center().y;
+    if let Some(icon) = icon {
+        icons::paint(
+            &painter,
+            Rect::from_min_size(pos2(x, cy - 7.0), Vec2::splat(14.0)),
+            icon,
+            t.text3,
+        );
+        x += 22.0;
+    }
+    let chevron = Rect::from_center_size(pos2(rect.right() - 16.0, cy), Vec2::splat(12.0));
+    let g = elided(&painter, text, theme::sans(11.5), t.text1, chevron.left() - 6.0 - x);
+    painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text1);
+    icons::paint(&painter, chevron, Icon::ChevDown, t.text3);
+    egui::Popup::menu(&response)
+        .style(menu_style(touch(&response)))
+        .width(width - 12.0)
+        .show(add);
+    response.on_hover_cursor(CursorIcon::Default)
+}
+
 /// Multi-line sunken text area.
 #[allow(clippy::too_many_arguments)]
 pub fn text_area(

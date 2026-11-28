@@ -1,9 +1,10 @@
 //! Dialogs for repository setup, sync, and recovering Git operations.
 use super::{
     App, Intent, Tab, Theme, Then, backend, diff,
-    overlays::{Overlay, buttons, dialog, label},
-    power,
-    widgets::Button,
+    icons::Icon,
+    overlays::{Overlay, buttons, dialog, hero, label},
+    power, theme,
+    widgets::{self, Button},
 };
 use crate::model::*;
 use eframe::egui::{self, ComboBox, RichText, ScrollArea, TextEdit, Ui};
@@ -173,6 +174,7 @@ pub struct PushForm {
     destination: String,
     track: bool,
     rewrite: bool,
+    tags: bool,
 }
 
 #[derive(Clone)]
@@ -231,6 +233,7 @@ impl Workflow {
             destination: destination.into(),
             track: tab.status.upstream.is_none(),
             rewrite: false,
+            tags: false,
         })
     }
 }
@@ -263,7 +266,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
         Workflow::Reflog(_) => ("Recovery history", 660.0),
         Workflow::Remotes(..) => ("Manage remotes", 460.0),
         Workflow::RemoveRemote(_) => ("Remove remote", 440.0),
-        Workflow::Push(_) => ("Push branch", 500.0),
+        Workflow::Push(_) => ("Push branch", 460.0),
         Workflow::ConfirmPush(..) => ("Replace remote branch history", 520.0),
         Workflow::CreateTag { .. } => ("Create tag", 460.0),
         Workflow::DeleteTag(_) => ("Delete local tag", 440.0),
@@ -271,7 +274,13 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
         Workflow::Power(form) => form.size(),
     };
     let mut action = None;
-    let closed = dialog(ctx, t, title, title, width, |ui| {
+    // The push form draws its own header.
+    let heading = if matches!(workflow, Workflow::Push(_)) {
+        ""
+    } else {
+        title
+    };
+    let closed = dialog(ctx, t, title, heading, width, |ui| {
         let repo = tab.info.id.clone();
         ui.add_enabled_ui(!busy, |ui| {
             action = match &mut workflow {
@@ -405,7 +414,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                     ui.label(RichText::new(format!("Commit  {}", &commit[..commit.len().min(12)])).monospace());
                     label(ui, t, "Tag name");
                     ui.add(TextEdit::singleline(name).desired_width(ui.available_width()));
-                    ui.checkbox(annotated, "Annotated tag");
+                    super::widgets::check(ui, t, annotated, "Annotated tag");
                     if *annotated {
                         label(ui, t, "Tag message");
                         ui.add(
@@ -639,7 +648,7 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String, autostash
 
     ui.label(format!("Current branch  {}", status.branch));
     if !status.files.is_empty() {
-        ui.checkbox(autostash, "Stash local changes during the operation")
+        super::widgets::check(ui, t, autostash, "Stash local changes during the operation")
             .on_hover_text("Git stashes tracked changes first and restores them when the merge or rebase ends.");
         if !*autostash {
             ui.horizontal_wrapped(|ui| {
@@ -885,7 +894,7 @@ fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry], form: &
         form.untracked = false;
     }
     ui.add_enabled_ui(form.mode != StashMode::Staged, |ui| {
-        ui.checkbox(&mut form.untracked, "Include untracked files");
+        super::widgets::check(ui, t, &mut form.untracked, "Include untracked files");
     });
     let status = &tab.status;
     let eligible = |f: &&FileChange| {
@@ -897,7 +906,7 @@ fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry], form: &
     };
     let files = status.files.iter().filter(eligible).collect::<Vec<_>>();
     let mut only = form.paths.is_some();
-    if ui.checkbox(&mut only, "Only selected files").changed() {
+    if super::widgets::check(ui, t, &mut only, "Only selected files").changed() {
         form.paths = only.then(|| files.iter().map(|f| f.path.clone()).collect());
     }
     if let Some(paths) = &mut form.paths {
@@ -910,7 +919,7 @@ fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry], form: &
                 }
                 for file in &files {
                     let mut on = paths.contains(&file.path);
-                    if ui.checkbox(&mut on, &file.path).changed() {
+                    if super::widgets::check(ui, t, &mut on, &file.path).changed() {
                         if on {
                             paths.insert(file.path.clone());
                         } else {
@@ -955,7 +964,7 @@ fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry], form: &
         ui.label("No saved stashes");
         return None;
     }
-    ui.checkbox(&mut form.index, "Restore staged changes when applying")
+    super::widgets::check(ui, t, &mut form.index, "Restore staged changes when applying")
         .on_hover_text("git stash apply --index: files staged when the stash was saved are staged again");
     let index = form.index;
     ScrollArea::vertical()
@@ -1077,7 +1086,7 @@ fn stash_view(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut StashView, layout: &
         )))));
     }
     ui.add_space(6.0);
-    ui.checkbox(&mut view.index, "Restore staged changes when applying");
+    super::widgets::check(ui, t, &mut view.index, "Restore staged changes when applying");
     ui.horizontal_wrapped(|ui| {
         if Button::new("Back to stashes").show(ui, t).clicked() {
             return Some(Action::Intent(Intent::Stashes));
@@ -1251,14 +1260,51 @@ fn remotes(
 }
 
 fn push(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut PushForm) -> Option<Action> {
-    label(ui, t, "Local branch");
-    ComboBox::from_id_salt("push-source")
-        .selected_text(if form.source.is_empty() {
-            "Select branch"
+    let destination = form.destination.trim();
+    let tracking_ref = format!("refs/remotes/{}/{destination}", form.remote);
+    let remote_tip = tab.refs.iter().find(|r| r.full_name == tracking_ref).map(|r| &r.oid);
+    let source_ref = tab
+        .refs
+        .iter()
+        .find(|r| r.full_name.strip_prefix("refs/heads/") == Some(form.source.as_str()));
+    let target = format!("{}/{destination}", form.remote);
+    let subtitle = match source_ref {
+        _ if form.source.is_empty() || destination.is_empty() => "Choose a branch and where to push it".to_owned(),
+        Some(r) if r.upstream_full == tracking_ref && r.ahead == 0 => format!("{target} is already up to date"),
+        Some(r) if r.upstream_full == tracking_ref => format!(
+            "{} commit{} to push to {target}",
+            r.ahead,
+            if r.ahead == 1 { "" } else { "s" }
+        ),
+        _ if remote_tip.is_none() => format!("Creates {target} on the remote"),
+        _ => format!("Updates {target}"),
+    };
+    if hero(ui, t, Icon::Up, "Push", &subtitle) {
+        return Some(Action::Close);
+    }
+
+    const LABEL_W: f32 = 48.0;
+    const GAP: f32 = 10.0;
+    let row_label = |ui: &mut Ui, text: &str| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(LABEL_W, 28.0), egui::Sense::hover());
+        ui.painter().text(
+            egui::pos2(r.right(), r.center().y),
+            egui::Align2::RIGHT_CENTER,
+            text,
+            theme::sans(11.5),
+            t.text2,
+        );
+    };
+    let field_w = ui.available_width() - LABEL_W - GAP;
+    ui.spacing_mut().item_spacing = egui::vec2(GAP, 8.0);
+    ui.horizontal(|ui| {
+        row_label(ui, "Branch");
+        let current = if form.source.is_empty() {
+            "Select branch".to_owned()
         } else {
-            &form.source
-        })
-        .show_ui(ui, |ui| {
+            form.source.clone()
+        };
+        widgets::select(ui, t, Some(Icon::Branch), &current, field_w, |ui| {
             for branch in tab.refs.iter().filter_map(|r| r.full_name.strip_prefix("refs/heads/")) {
                 if ui.selectable_value(&mut form.source, branch.into(), branch).changed() {
                     form.destination = branch.into();
@@ -1266,23 +1312,48 @@ fn push(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut PushForm) -> Option<Action
                 }
             }
         });
-    label(ui, t, "Remote");
-    ComboBox::from_id_salt("push-remote")
-        .selected_text(&form.remote)
-        .show_ui(ui, |ui| {
+    });
+    ui.horizontal(|ui| {
+        row_label(ui, "To");
+        let remote_w = 124.0;
+        let current = form.remote.clone();
+        widgets::select(ui, t, Some(Icon::Cloud), &current, remote_w, |ui| {
             for remote in &tab.remotes {
                 ui.selectable_value(&mut form.remote, remote.clone(), remote);
             }
         });
-    label(ui, t, "Destination branch");
-    ui.add(TextEdit::singleline(&mut form.destination).desired_width(ui.available_width()));
-    ui.checkbox(&mut form.track, "Set as upstream");
-    ui.checkbox(&mut form.rewrite, "Replace remote history with lease");
-    let tracking_ref = format!("refs/remotes/{}/{}", form.remote, form.destination.trim());
-    let remote_tip = tab.refs.iter().find(|r| r.full_name == tracking_ref).map(|r| &r.oid);
-    if form.rewrite && remote_tip.is_none() {
-        ui.label("Fetch the destination branch to enable replacement.");
-    }
+        widgets::field(
+            ui,
+            t,
+            egui::Id::unique("push-destination"),
+            &mut form.destination,
+            "branch name",
+            Some(Icon::Branch),
+            field_w - remote_w - GAP,
+            28.0,
+            false,
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(LABEL_W);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            widgets::check(ui, t, &mut form.track, "Set as upstream")
+                .on_hover_text("Make the destination this branch's upstream for pull and push.");
+            widgets::check(ui, t, &mut form.tags, "Push all tags")
+                .on_hover_text("Also push local tags. Tags that already exist on the remote are left untouched.");
+            widgets::check(ui, t, &mut form.rewrite, "Force push").on_hover_text(
+                "Replace the remote branch history with a lease: Git rejects the push if the remote moved since your last fetch.",
+            );
+            if form.rewrite && remote_tip.is_none() {
+                ui.label(
+                    RichText::new("Fetch the destination branch first to force push.")
+                        .font(theme::sans(10.5))
+                        .color(t.danger),
+                );
+            }
+        });
+    });
     let enabled = tab.can_write()
         && tab.status.operation.is_none()
         && !form.source.is_empty()
@@ -1293,7 +1364,7 @@ fn push(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut PushForm) -> Option<Action
         ui,
         t,
         "Cancel",
-        if form.rewrite { "Review replacement" } else { "Push" },
+        if form.rewrite { "Force push…" } else { "Push" },
         enabled,
         false,
     ) {
@@ -1318,6 +1389,7 @@ fn push_request(repo: String, form: &PushForm, expected_remote_tip: Option<Strin
         destination: form.destination.trim().into(),
         track: form.track,
         expected_remote_tip,
+        tags: form.tags,
     }
 }
 

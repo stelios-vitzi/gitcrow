@@ -642,7 +642,7 @@ impl Workspace {
                                 } else {
                                     branch
                                 };
-                                operations::push(&git, &remote, &source, &source, false, None)?;
+                                operations::push(&git, &remote, &source, &source, false, None, false)?;
                             }
                             "upstream" => {
                                 if branch.is_empty() {
@@ -665,6 +665,7 @@ impl Workspace {
                         destination,
                         track,
                         expected_remote_tip,
+                        tags,
                         ..
                     } => {
                         operations::push(
@@ -674,6 +675,7 @@ impl Workspace {
                             &destination,
                             track,
                             expected_remote_tip.as_deref(),
+                            tags,
                         )?;
                         Ok(Value::Null)
                     }

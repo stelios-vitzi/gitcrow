@@ -427,6 +427,7 @@ pub fn push(
     destination: &str,
     track: bool,
     expected_remote_tip: Option<&str>,
+    tags: bool,
 ) -> Result<()> {
     if !git.text(&["remote"], false)?.lines().any(|name| name == remote) {
         return Err(AppError::new("remote", "Select a configured remote."));
@@ -473,6 +474,10 @@ pub fn push(
         save_recovery_ref(git, "push", expected)?;
     }
     args.extend(["--", remote, &refspec]);
+    if tags {
+        // No leading '+': existing remote tags are never overwritten.
+        args.push("refs/tags/*:refs/tags/*");
+    }
     git.run(&args, true, None)?;
     Ok(())
 }

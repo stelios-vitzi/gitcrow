@@ -317,10 +317,10 @@ fn finish(
         );
     }
     ui.add_space(4.0);
-    ui.checkbox(&mut options.keep_branch, "Keep the branch after finishing");
+    super::widgets::check(ui, t, &mut options.keep_branch, "Keep the branch after finishing");
     if !tab.remotes.is_empty() {
         ui.horizontal(|ui| {
-            ui.checkbox(push, "Push to");
+            super::widgets::check(ui, t, push, "Push to");
             ui.add_enabled_ui(*push, |ui| {
                 ComboBox::from_id_salt("flow-remote")
                     .selected_text(remote.as_str())

@@ -506,7 +506,7 @@ impl Dialog {
                     ResetMode::Mixed => ui.label("Move HEAD, reset the index, and preserve working files."),
                     ResetMode::Hard => {
                         ui.label("Reset the index and working files. Untracked paths in the way may be removed.");
-                        ui.checkbox(confirmed, "Discard staged and unstaged changes")
+                        super::widgets::check(ui, t, confirmed, "Discard staged and unstaged changes")
                     }
                 };
                 let enabled = tab.can_write()
@@ -559,7 +559,7 @@ impl Dialog {
                 ui.label(format!("Restore {path} to its version in {}  {subject}?", short(oid)));
                 ui.label("The file is replaced in the index and the working copy, ready to commit.");
                 if *dirty {
-                    ui.checkbox(confirmed, "Replace my uncommitted changes to this file");
+                    super::widgets::check(ui, t, confirmed, "Replace my uncommitted changes to this file");
                 }
                 confirm(
                     ui,
@@ -1258,11 +1258,10 @@ fn blame(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut BlameView) -> Option<Acti
     });
     let mut options = target.options;
     ui.horizontal_wrapped(|ui| {
-        ui.checkbox(&mut options.ignore_whitespace, "Ignore whitespace")
-            .on_hover_text("git blame -w");
-        ui.checkbox(&mut options.moves, "Detect moved lines")
+        super::widgets::check(ui, t, &mut options.ignore_whitespace, "Ignore whitespace").on_hover_text("git blame -w");
+        super::widgets::check(ui, t, &mut options.moves, "Detect moved lines")
             .on_hover_text("git blame -M: credit lines moved within the file to their origin");
-        ui.checkbox(&mut options.copies, "Detect copied lines")
+        super::widgets::check(ui, t, &mut options.copies, "Detect copied lines")
             .on_hover_text("git blame -C: credit lines moved or copied from other files");
     });
     if options != target.options {
@@ -1466,7 +1465,9 @@ fn filter(ui: &mut Ui, t: &Theme, query: &mut backend::HistoryQuery) -> Option<A
         &mut query.filter.content,
         "Commits that add or remove this text",
     );
-    ui.checkbox(
+    super::widgets::check(
+        ui,
+        t,
         &mut query.filter.content_regex,
         "Match content as a regular expression in changed lines (-G)",
     );

@@ -1614,6 +1614,7 @@ fn dirty_diverged_branch_can_be_stashed_rebased_resumed_and_pushed() {
         destination: "main".into(),
         track: false,
         expected_remote_tip: None,
+        tags: false,
     })
     .unwrap();
     assert_eq!(
@@ -1707,6 +1708,7 @@ fn push_targets_one_branch_and_rejects_a_stale_explicit_lease() {
         destination: "release-line".into(),
         track: true,
         expected_remote_tip,
+        tags: false,
     };
     f.run(push("main", None)).unwrap();
     let bare = Git::new("git".into(), bare_path);

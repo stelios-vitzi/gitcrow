@@ -799,6 +799,9 @@ pub enum Request {
         track: bool,
         #[serde(default)]
         expected_remote_tip: Option<String>,
+        /// Also push every local tag (never forced).
+        #[serde(default)]
+        tags: bool,
     },
     ConfigureRemote {
         repo: String,

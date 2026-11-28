@@ -209,11 +209,55 @@ pub(super) fn dialog(
         .show(ctx, |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-            ui.label(egui::RichText::new(title).font(theme::semibold(14.0)).color(t.text1));
-            ui.add_space(10.0);
+            if !title.is_empty() {
+                ui.label(egui::RichText::new(title).font(theme::semibold(14.0)).color(t.text1));
+                ui.add_space(10.0);
+            }
             content(ui);
         });
     response.should_close()
+}
+
+/// A dialog header: an accent disc with `icon`, a title and subtitle, and a close
+/// button at the top right. Returns true when the close button was clicked.
+pub(super) fn hero(ui: &mut Ui, t: &Theme, icon: Icon, title: &str, subtitle: &str) -> bool {
+    let mut close = false;
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
+    let painter = ui.painter();
+    let disc = Rect::from_min_size(row.min, vec2(38.0, 38.0));
+    painter.circle_filled(disc.center(), 19.0, t.accent_tint);
+    icons::paint(
+        painter,
+        Rect::from_center_size(disc.center(), vec2(18.0, 18.0)),
+        icon,
+        t.accent_text,
+    );
+    let x = disc.right() + 12.0;
+    painter.text(
+        pos2(x, row.top() + 1.0),
+        Align2::LEFT_TOP,
+        title,
+        theme::semibold(14.5),
+        t.text1,
+    );
+    painter.text(
+        pos2(x, row.top() + 21.0),
+        Align2::LEFT_TOP,
+        subtitle,
+        theme::sans(11.0),
+        t.text2,
+    );
+    let x_rect = Rect::from_min_size(pos2(row.right() - 22.0, row.top() - 4.0), vec2(22.0, 22.0));
+    if Button::icon(Icon::X)
+        .small()
+        .show_at(ui, t, x_rect, Id::unique(("hero-close", title)))
+        .on_hover_text("Close")
+        .clicked()
+    {
+        close = true;
+    }
+    ui.add_space(12.0);
+    close
 }
 
 pub(super) fn label(ui: &mut Ui, t: &Theme, text: &str) {
@@ -1233,7 +1277,7 @@ fn branch_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: BranchFor
             "delete" => {
                 ui.label(egui::RichText::new(format!("Delete the local branch {}? Only fully merged branches can be deleted; the remote is not changed.", f.name)).color(t.text2));
                 ui.add_space(6.0);
-                ui.checkbox(&mut f.confirmed, "I understand");
+                super::widgets::check(ui, t, &mut f.confirmed, "I understand");
                 result = buttons(ui, t, "Cancel", "Delete", f.confirmed, true);
             }
             _ => {
