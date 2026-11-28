@@ -7,7 +7,7 @@ use super::{
     workflows::Action,
 };
 use crate::model::*;
-use eframe::egui::{ComboBox, RichText, TextEdit, Ui};
+use eframe::egui::{ComboBox, RichText, Ui};
 
 pub enum Dialog {
     Init(FlowConfig),
@@ -119,11 +119,7 @@ impl Dialog {
 
 fn field(ui: &mut Ui, t: &Theme, title: &str, value: &mut String, hint: &str) {
     label(ui, t, title);
-    ui.add(
-        TextEdit::singleline(value)
-            .hint_text(hint)
-            .desired_width(ui.available_width()),
-    );
+    super::widgets::input(ui, t, ("flow-field", title), value, hint);
 }
 
 fn init(ui: &mut Ui, t: &Theme, tab: &Tab, config: &mut FlowConfig) -> Option<Action> {

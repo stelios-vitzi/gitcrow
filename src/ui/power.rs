@@ -6,7 +6,7 @@ use super::{
     workflows::{Action, Workflow},
 };
 use crate::{model::*, workspace::Workspace};
-use eframe::egui::{self, ComboBox, RichText, ScrollArea, TextEdit, Ui};
+use eframe::egui::{self, ComboBox, RichText, ScrollArea, Ui};
 use std::{
     path::Path,
     sync::{Arc, atomic::AtomicBool},
@@ -619,11 +619,7 @@ fn ready(tab: &Tab, head: &str, branch: &str) -> bool {
 
 fn message_field(ui: &mut Ui, t: &Theme, message: &mut String) {
     label(ui, t, "Commit message");
-    ui.add(
-        TextEdit::multiline(message)
-            .desired_width(ui.available_width())
-            .desired_rows(3),
-    );
+    super::widgets::text_box(ui, t, "commit-message", message, "", 3, super::theme::sans(11.5));
 }
 
 fn confirm(
@@ -785,12 +781,7 @@ pub(super) fn revision_picker(ui: &mut Ui, t: &Theme, tab: &Tab, name: &str, oid
                     }
                 }
             });
-        ui.add(
-            TextEdit::singleline(oid)
-                .hint_text("Full commit hash")
-                .desired_width(132.0)
-                .id_salt((name, "oid")),
-        );
+        super::widgets::input_sized(ui, t, (name, "oid"), oid, "Full commit hash", 132.0);
     });
 }
 
@@ -1436,11 +1427,7 @@ fn blame(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut BlameView) -> Option<Acti
 fn filter(ui: &mut Ui, t: &Theme, query: &mut backend::HistoryQuery) -> Option<Action> {
     let field = |ui: &mut Ui, title: &str, value: &mut String, hint: &str| {
         label(ui, t, title);
-        ui.add(
-            TextEdit::singleline(value)
-                .hint_text(hint)
-                .desired_width(ui.available_width()),
-        );
+        super::widgets::input(ui, t, ("history-filter", title), value, hint);
     };
     field(ui, "Message", &mut query.search, "Text in the commit message");
     field(ui, "Author", &mut query.filter.author, "Name or email");
@@ -1593,11 +1580,8 @@ fn create_worktree(
 ) -> Option<Action> {
     label(ui, t, "Worktree directory");
     ui.horizontal(|ui| {
-        ui.add(
-            TextEdit::singleline(&mut form.path)
-                .hint_text("Absolute path")
-                .desired_width((ui.available_width() - 95.0).max(70.0)),
-        );
+        let w = (ui.available_width() - 95.0).max(70.0);
+        super::widgets::input_sized(ui, t, "worktree-path", &mut form.path, "Absolute path", w);
         if Button::new("Browse…").show(ui, t).clicked()
             && let Some(folder) = rfd::FileDialog::new()
                 .set_title("Select an empty worktree directory")
@@ -1614,7 +1598,7 @@ fn create_worktree(
     let start = match form.mode {
         WorktreeMode::New => {
             label(ui, t, "New branch name");
-            ui.add(TextEdit::singleline(&mut form.branch).desired_width(ui.available_width()));
+            super::widgets::input(ui, t, "worktree-branch", &mut form.branch, "");
             revision_picker(ui, t, tab, "Start from", &mut form.oid);
             (!form.branch.trim().is_empty() && valid_oid(form.oid.trim())).then(|| WorktreeStart::New {
                 branch: form.branch.trim().into(),

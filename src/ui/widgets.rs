@@ -478,6 +478,53 @@ pub fn paint_kbd(painter: &Painter, t: &Theme, left_center: Pos2, text: &str, on
     );
 }
 
+/// Corner radius of the input well.
+pub const WELL_RADIUS: u8 = 8;
+
+/// The neumorphic well every input sits in, shared by [`field`], [`text_area`], [`select`]
+/// and the top bar's search trigger: carved into the canvas. It looks the same whether
+/// hovered, focused or idle; the text cursor alone marks the focused input.
+pub fn well(ui: &Ui, t: &Theme, rect: Rect) {
+    t.carved(&ui.painter_at(rect), rect, WELL_RADIUS, t.carved_fill());
+}
+
+/// Form input: a full-width 30px [`field`] whose id is derived from `salt`.
+pub fn input(ui: &mut Ui, t: &Theme, salt: impl egui::AsIdSalt, text: &mut String, hint: &str) -> Response {
+    let width = ui.available_width();
+    input_sized(ui, t, salt, text, hint, width)
+}
+
+/// [`input`] with an explicit width.
+pub fn input_sized(
+    ui: &mut Ui,
+    t: &Theme,
+    salt: impl egui::AsIdSalt,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+) -> Response {
+    let id = ui.make_persistent_id(salt);
+    field(ui, t, id, text, hint, None, width, 30.0, false)
+}
+
+/// Form text box: a full-width [`text_area`] tall enough for `rows` lines of `font`.
+/// Pass `&mut &str` for read-only text.
+pub fn text_box(
+    ui: &mut Ui,
+    t: &Theme,
+    salt: impl egui::AsIdSalt,
+    text: &mut dyn egui::TextBuffer,
+    hint: &str,
+    rows: usize,
+    font: FontId,
+) -> Response {
+    let id = ui.make_persistent_id(salt);
+    let height = rows as f32 * font.size * 1.35 + 10.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let enabled = ui.is_enabled();
+    text_area(ui, t, rect, id, text, hint, enabled, font)
+}
+
 /// Sunken single-line input with optional leading icon. Returns the TextEdit response.
 #[allow(clippy::too_many_arguments)]
 pub fn field(
@@ -504,7 +551,6 @@ pub fn field(
         theme::sans(11.5),
         0.0,
         10.0,
-        true,
     )
 }
 
@@ -521,21 +567,9 @@ pub fn field_at(
     font: FontId,
     trailing_space: f32,
     pad_x: f32,
-    focus_ring: bool,
 ) -> Response {
-    let focused = ui.memory(|m| m.has_focus(id));
+    well(ui, t, rect);
     let painter = ui.painter_at(rect.expand(3.0));
-    if focused {
-        if focus_ring {
-            painter.rect_filled(rect, 6, t.surface1);
-            painter.rect_stroke(rect, 6, Stroke::new(2.0_f32, t.focus_ring), StrokeKind::Outside);
-        } else {
-            // Ringless fields (the commit summary) match `text_area`: lighter fill only.
-            painter.rect_filled(rect, 6, t.surface2);
-        }
-    } else {
-        painter.rect_filled(rect, 6, t.sunken);
-    }
     let mut inner = rect.shrink2(vec2(pad_x, 0.0));
     inner.max.x -= trailing_space;
     if let Some(icon) = icon {
@@ -631,17 +665,8 @@ pub fn select(
     add: impl FnOnce(&mut Ui),
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
-    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
-    let hover = ui
-        .ctx()
-        .animate_bool_with_time(response.id.with("hover"), response.hovered() || open, 0.12);
+    well(ui, t, rect);
     let painter = ui.painter_at(rect.expand(3.0));
-    painter.rect_filled(rect, 6, lerp(t.sunken, t.hover, hover * 0.6));
-    if open {
-        painter.rect_stroke(rect, 6, Stroke::new(2.0_f32, t.focus_ring), StrokeKind::Outside);
-    } else if response.has_focus() {
-        t.focus_outline(&painter, rect, 6);
-    }
     let mut x = rect.left() + 10.0;
     let cy = rect.center().y;
     if let Some(icon) = icon {
@@ -671,20 +696,13 @@ pub fn text_area(
     t: &Theme,
     rect: Rect,
     id: Id,
-    text: &mut String,
+    text: &mut dyn egui::TextBuffer,
     hint: &str,
     enabled: bool,
     font: FontId,
 ) -> Response {
-    let focused = ui.memory(|m| m.has_focus(id));
-    let painter = ui.painter_at(rect.expand(3.0));
-    if focused {
-        // No focus ring: the lighter fill alone marks the focused field.
-        painter.rect_filled(rect, 6, t.surface2);
-    } else {
-        painter.rect_filled(rect, 6, t.sunken);
-    }
-    let inner = rect.shrink2(vec2(7.0, 4.0));
+    well(ui, t, rect);
+    let inner = rect.shrink2(vec2(8.0, 5.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
     child.set_clip_rect(inner.intersect(ui.clip_rect()));
     child

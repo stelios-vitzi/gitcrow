@@ -388,15 +388,7 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         let left = (center - w / 2.0).clamp(min_x, max_x - w);
         let r = Rect::from_min_size(pos2(left, cy - 14.0), vec2(w, 28.0));
         let response = ui.interact(r, Id::unique("palette-trigger"), Sense::click());
-        let fill = if response.hovered() {
-            widgets::lerp(t.carved_fill(), t.press, 0.35)
-        } else {
-            t.carved_fill()
-        };
-        t.carved(ui.painter(), r, 8, fill);
-        if response.has_focus() {
-            t.focus_outline(ui.painter(), r, 6);
-        }
+        widgets::well(&ui, t, r);
         icons::paint(
             ui.painter(),
             Rect::from_min_size(pos2(r.left() + 10.0, cy - 7.0), Vec2::splat(14.0)),
@@ -3732,7 +3724,6 @@ fn commit_composer(
                 theme::sans(if compact { 15.0 } else { 11.5 }),
                 counter_w,
                 7.0,
-                false,
             );
         });
     }

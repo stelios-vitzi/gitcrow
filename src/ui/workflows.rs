@@ -7,7 +7,7 @@ use super::{
     widgets::{self, Button},
 };
 use crate::model::*;
-use eframe::egui::{self, ComboBox, RichText, ScrollArea, TextEdit, Ui};
+use eframe::egui::{self, ComboBox, RichText, ScrollArea, Ui};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -298,7 +298,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                         entry.subject
                     ));
                     label(ui, t, "Branch name");
-                    ui.add(TextEdit::singleline(name).desired_width(ui.available_width()));
+                    super::widgets::input(ui, t, "stash-branch", name, "");
                     if tab.has_tracked_changes() {
                         ui.label("Commit or stash local changes first.");
                     }
@@ -413,15 +413,11 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                 } => {
                     ui.label(RichText::new(format!("Commit  {}", &commit[..commit.len().min(12)])).monospace());
                     label(ui, t, "Tag name");
-                    ui.add(TextEdit::singleline(name).desired_width(ui.available_width()));
+                    super::widgets::input(ui, t, "tag-name", name, "");
                     super::widgets::check(ui, t, annotated, "Annotated tag");
                     if *annotated {
                         label(ui, t, "Tag message");
-                        ui.add(
-                            TextEdit::multiline(message)
-                                .desired_width(ui.available_width())
-                                .desired_rows(3),
-                        );
+                        super::widgets::text_box(ui, t, "tag-message", message, "", 3, super::theme::sans(11.5));
                     }
                     let enabled =
                         tab.can_write() && !name.trim().is_empty() && (!*annotated || !message.trim().is_empty());
@@ -734,32 +730,14 @@ fn conflict(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut ConflictForm) -> Optio
     let preview = |ui: &mut Ui| {
         label(ui, t, "Selected version");
         let mut text = version;
-        ScrollArea::both()
-            .id_salt("conflict-side")
-            .max_height(code_height)
-            .show(ui, |ui| {
-                ui.add(
-                    TextEdit::multiline(&mut text)
-                        .code_editor()
-                        .desired_rows(6)
-                        .desired_width(ui.available_width()),
-                );
-            });
+        let rows = (code_height / 15.0) as usize;
+        super::widgets::text_box(ui, t, "conflict-side", &mut text, "", rows, super::theme::mono(11.0));
     };
     let mut edit = |ui: &mut Ui| {
         label(ui, t, "Result");
         if let Some(text) = &mut form.conflict.result {
-            ScrollArea::both()
-                .id_salt("conflict-result")
-                .max_height(code_height)
-                .show(ui, |ui| {
-                    ui.add(
-                        TextEdit::multiline(text)
-                            .code_editor()
-                            .desired_rows(6)
-                            .desired_width(ui.available_width()),
-                    );
-                });
+            let rows = (code_height / 15.0) as usize;
+            super::widgets::text_box(ui, t, "conflict-result", text, "", rows, super::theme::mono(11.0));
         } else {
             ui.label("Choose a side or mark the current file resolved after editing externally.");
         }
@@ -877,11 +855,7 @@ fn stash_actions(ui: &mut Ui, t: &Theme, tab: &Tab, entry: &RecoveryEntry, index
 
 fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry], form: &mut StashForm) -> Option<Action> {
     label(ui, t, "Stash local changes");
-    ui.add(
-        TextEdit::singleline(&mut form.message)
-            .hint_text("Message (optional)")
-            .desired_width(ui.available_width()),
-    );
+    super::widgets::input(ui, t, "stash-message", &mut form.message, "Message (optional)");
     ui.horizontal_wrapped(|ui| {
         ui.selectable_value(&mut form.mode, StashMode::All, "All changes")
             .on_hover_text("Stash staged and unstaged changes");
@@ -1220,10 +1194,10 @@ fn remotes(
         });
     if *adding {
         label(ui, t, "Name");
-        ui.add(TextEdit::singleline(&mut *name).desired_width(ui.available_width()));
+        super::widgets::input(ui, t, "remote-name", &mut *name, "");
     }
     label(ui, t, if *adding { "Repository URL" } else { "New fetch URL" });
-    ui.add(TextEdit::singleline(&mut *url).desired_width(ui.available_width()));
+    super::widgets::input(ui, t, "remote-url", &mut *url, "");
     ui.horizontal(|ui| {
         if Button::new(if *adding { "Add remote" } else { "Update URL" })
             .primary(true)
