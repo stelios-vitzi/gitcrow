@@ -1,0 +1,70 @@
+<!--
+  VijiGit dual-purpose MSI (WiX v5), built by `cargo xtask installer`.
+  The WixUI_Advanced wizard asks:
+    "Install just for you"  -> %LOCALAPPDATA%\Apps\VijiGit, HKCU, no UAC
+    "Install for all users" -> %ProgramFiles%\VijiGit,      HKLM, UAC prompt
+  Registry entries use Root="HKMU", which resolves to HKCU or HKLM to match the scope.
+
+  Silent:
+    per-user : msiexec /i vijigit-<version>-windows-x64.msi /qn ALLUSERS=2 MSIINSTALLPERUSER=1
+    machine  : msiexec /i vijigit-<version>-windows-x64.msi /qn ALLUSERS=1   (elevated)
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="$(var.ProductName)"
+           Manufacturer="$(var.Manufacturer)"
+           Version="$(var.Version)"
+           UpgradeCode="$(var.UpgradeCode)"
+           Scope="perUserOrMachine"
+           Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ApplicationFolderName" Value="$(var.ProductName)" />
+    <Property Id="WixAppFolder" Value="$(var.DefaultAppFolder)" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <ui:WixUI Id="WixUI_Advanced" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://vijitek.com" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="APPLICATIONFOLDER" Name="$(var.ProductName)" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="$(var.ProductName)" Level="1">
+      <Component Directory="APPLICATIONFOLDER">
+        <File Id="MainExe" Source="$(var.BinaryPath)" Name="$(var.BinaryName)" KeyPath="yes" />
+      </Component>
+      <Component Directory="APPLICATIONFOLDER">
+        <File Id="License" Source="$(var.LicenseTxt)" Name="LICENSE.txt" KeyPath="yes" />
+      </Component>
+      <Component Directory="APPLICATIONFOLDER">
+        <File Id="FontLicense" Source="$(var.FontLicense)" Name="OFL.txt" KeyPath="yes" />
+      </Component>
+      <!-- Tells the built-in updater to update through a new MSI. -->
+      <Component Directory="APPLICATIONFOLDER">
+        <File Id="InstallSource" Source="$(var.MarkerPath)" Name="install-source" KeyPath="yes" />
+      </Component>
+
+      <!-- ProgramMenuFolder is per-user or common to match the scope. -->
+      <Component Directory="ProgramMenuFolder" Id="StartMenuShortcut">
+        <Shortcut Name="$(var.ProductName)" Target="[APPLICATIONFOLDER]$(var.BinaryName)"
+                  WorkingDirectory="APPLICATIONFOLDER" />
+        <RegistryValue Root="HKMU" Key="Software\$(var.Manufacturer)\$(var.ProductName)"
+                       Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <!-- "Open in VijiGit", which the app adds from Preferences, goes away with it. -->
+      <Component Directory="APPLICATIONFOLDER" Id="ExplorerVerbCleanup">
+        <RegistryValue Root="HKMU" Key="Software\$(var.Manufacturer)\$(var.ProductName)"
+                       Name="ExplorerVerbCleanup" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveRegistryKey Root="HKMU" Key="Software\Classes\Directory\shell\VijiGit" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKMU" Key="Software\Classes\Directory\Background\shell\VijiGit" Action="removeOnUninstall" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

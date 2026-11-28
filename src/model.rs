@@ -67,6 +67,8 @@ pub enum Integration {
     Rebase,
     CherryPick,
     Revert,
+    /// `git am`, applying mailbox patches.
+    Am,
 }
 
 impl Integration {
@@ -80,6 +82,7 @@ impl Integration {
             Self::Rebase => "rebase",
             Self::CherryPick => "cherry-pick",
             Self::Revert => "revert",
+            Self::Am => "am",
         }
     }
 
@@ -89,6 +92,7 @@ impl Integration {
             Some("Rebase in progress") => Some(Self::Rebase),
             Some("Cherry-pick in progress") => Some(Self::CherryPick),
             Some("Revert in progress") => Some(Self::Revert),
+            Some("Patch application in progress") => Some(Self::Am),
             _ => None,
         }
     }
@@ -403,6 +407,134 @@ pub struct FlowStatus {
     pub pending: Option<FlowProgress>,
 }
 
+// ── Submodules, LFS, bisect, patches ─────────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubmoduleState {
+    /// Checked out at the commit the superproject records.
+    Current,
+    Uninitialized,
+    /// Checked out at a different commit than the superproject records.
+    Modified,
+    Conflict,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Submodule {
+    pub name: String,
+    pub path: String,
+    pub oid: String,
+    pub state: SubmoduleState,
+    pub describe: String,
+    pub url: String,
+    pub branch: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum SubmoduleAction {
+    Init,
+    Update { recursive: bool },
+    Sync { recursive: bool },
+    Deinit { force: bool },
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsPattern {
+    pub pattern: String,
+    pub source: String,
+    pub lockable: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsFile {
+    pub oid: String,
+    pub path: String,
+    pub downloaded: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsStatus {
+    /// `git lfs` is installed on this machine.
+    pub available: bool,
+    pub version: String,
+    /// The LFS filters are configured for this repository (or globally).
+    pub installed: bool,
+    pub patterns: Vec<LfsPattern>,
+    pub files: Vec<LfsFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LfsAction {
+    Install,
+    Track(String),
+    Untrack(String),
+    Fetch,
+    Pull,
+    Prune,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BisectState {
+    pub active: bool,
+    pub bad: Option<String>,
+    pub good: Vec<String>,
+    pub skipped: Vec<String>,
+    pub log: String,
+    /// Set once Git has identified the first bad commit.
+    pub first_bad: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BisectVerdict {
+    Good,
+    Bad,
+    Skip,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum BisectAction {
+    Start {
+        bad: String,
+        good: Vec<String>,
+    },
+    /// Mark `oid`, or the checked-out commit when `None`.
+    Mark {
+        verdict: BisectVerdict,
+        oid: Option<String>,
+    },
+    Reset,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchPreview {
+    pub stat: String,
+    pub applies: bool,
+    pub error: Option<String>,
+    /// A `git format-patch` mailbox, which can be applied as commits.
+    pub mailbox: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PatchMode {
+    WorkingTree,
+    Index,
+    ThreeWay,
+    /// `git am`: recreate the commits.
+    Mailbox,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RemoteChange {
@@ -554,6 +686,13 @@ pub struct Preferences {
     pub https_hosts: Vec<String>,
     pub ssh_keys: std::collections::BTreeMap<String, String>,
     pub identities: Vec<IdentityProfile>,
+    /// Load author pictures from Gravatar / GitHub (sends a hash of each author email).
+    pub avatars: bool,
+    pub updates: crate::updater::Settings,
+    /// Mirrors whether "Open in VijiGit" is registered with the file manager; the
+    /// registration itself lives in the OS, not in this record.
+    #[serde(skip)]
+    pub open_in_file_manager: bool,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -579,6 +718,9 @@ impl Default for Preferences {
             https_hosts: Vec::new(),
             ssh_keys: Default::default(),
             identities: Vec::new(),
+            avatars: false,
+            updates: Default::default(),
+            open_in_file_manager: false,
         }
     }
 }
@@ -926,5 +1068,63 @@ pub enum Request {
         repo: String,
         editor: bool,
         path: Option<String>,
+    },
+    Submodules {
+        repo: String,
+    },
+    Submodule {
+        repo: String,
+        action: SubmoduleAction,
+        /// Empty applies to every submodule.
+        paths: Vec<String>,
+    },
+    AddSubmodule {
+        repo: String,
+        url: String,
+        path: String,
+    },
+    Lfs {
+        repo: String,
+    },
+    LfsAction {
+        repo: String,
+        action: LfsAction,
+    },
+    Bisect {
+        repo: String,
+    },
+    BisectAction {
+        repo: String,
+        action: BisectAction,
+    },
+    /// Write the `count` commits ending at `oid` as mailbox patches into `directory`.
+    FormatPatch {
+        repo: String,
+        oid: String,
+        count: u32,
+        directory: String,
+    },
+    /// Save the staged or unstaged changes to `file`.
+    DiffPatch {
+        repo: String,
+        staged: bool,
+        file: String,
+    },
+    PreviewPatch {
+        repo: String,
+        file: String,
+    },
+    ApplyPatch {
+        repo: String,
+        file: String,
+        mode: PatchMode,
+    },
+    /// Open one file in the configured external diff (or merge) tool.
+    ExternalTool {
+        repo: String,
+        merge: bool,
+        path: String,
+        staged: bool,
+        oid: Option<String>,
     },
 }

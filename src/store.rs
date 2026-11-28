@@ -273,13 +273,13 @@ pub(crate) fn private_data_dir(path: &Path) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn restrict_access(path: &Path, directory: bool) -> io::Result<()> {
+pub(crate) fn restrict_access(path: &Path, directory: bool) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(if directory { 0o700 } else { 0o600 }))
 }
 
 #[cfg(windows)]
-fn restrict_access(path: &Path, directory: bool) -> io::Result<()> {
+pub(crate) fn restrict_access(path: &Path, directory: bool) -> io::Result<()> {
     use std::{
         os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
         ptr,

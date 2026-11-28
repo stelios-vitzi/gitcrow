@@ -1397,8 +1397,13 @@ fn credential_url_redaction_and_patch_floor_diagnostics() {
     use vijigit_lib::git::{redact, version_warning};
     assert!(!redact("fatal: https://user:password@example.test/repo denied").contains("password"));
     assert!(version_warning("git version 2.46.2.windows.1").is_some());
-    assert!(version_warning("git version 2.46.4").is_none());
-    assert!(version_warning("git version 2.53.0").is_none());
+    assert!(version_warning("git version 2.46.4").is_some());
+    assert!(version_warning("git version 2.53.0").is_some());
+    assert!(version_warning("git version 2.53.1").is_none());
+    assert!(version_warning("git version 2.51.2").is_some());
+    assert!(version_warning("git version 2.50.2").is_none());
+    assert!(version_warning("git version 2.56.1.windows.1").is_none());
+    assert!(version_warning("git version 2.57.0").is_none());
 }
 
 #[test]
@@ -2577,4 +2582,185 @@ fn git_flow_finish_pauses_on_conflict_and_resumes_after_the_merge_is_continued()
     assert!(branch_gone(&f, "hotfix/1.0.1"));
     assert_eq!(f.run(resume(false)).unwrap_err().code, "flow");
     f.run(resume(true)).unwrap();
+}
+
+#[test]
+fn bisect_finds_the_first_bad_commit_and_resets() {
+    let f = Fixture::new();
+    f.trust();
+    let mut oids = Vec::new();
+    for i in 0..6 {
+        f.write("value.txt", if i >= 3 { "broken\n" } else { "fine\n" });
+        f.write("n.txt", format!("{i}\n"));
+        f.commit(&format!("Commit {i}"));
+        oids.push(f.head());
+    }
+    let repo = f.repo.id.clone();
+    let state = |f: &Fixture| -> BisectState {
+        serde_json::from_value(f.run(Request::Bisect { repo: repo.clone() }).unwrap()).unwrap()
+    };
+    assert!(!state(&f).active);
+    f.run(Request::BisectAction {
+        repo: repo.clone(),
+        action: BisectAction::Start {
+            bad: oids[5].clone(),
+            good: vec![oids[0].clone()],
+        },
+    })
+    .unwrap();
+    let status: Status = serde_json::from_value(f.run(Request::Status { repo: repo.clone() }).unwrap()).unwrap();
+    assert_eq!(status.operation.as_deref(), Some("Bisect in progress"));
+    for _ in 0..6 {
+        let current = state(&f);
+        assert!(current.active);
+        if current.first_bad.is_some() {
+            break;
+        }
+        let text = fs::read_to_string(Path::new(&f.repo.path).join("value.txt")).unwrap();
+        let verdict = if text.starts_with("broken") {
+            BisectVerdict::Bad
+        } else {
+            BisectVerdict::Good
+        };
+        f.run(Request::BisectAction {
+            repo: repo.clone(),
+            action: BisectAction::Mark { verdict, oid: None },
+        })
+        .unwrap();
+    }
+    assert_eq!(state(&f).first_bad.as_deref(), Some(oids[3].as_str()));
+    f.run(Request::BisectAction {
+        repo: repo.clone(),
+        action: BisectAction::Reset,
+    })
+    .unwrap();
+    assert!(!state(&f).active);
+    assert_eq!(f.head(), oids[5]);
+}
+
+#[test]
+fn patches_round_trip_through_format_patch_and_am() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("a.txt", "one\n");
+    f.commit("Base");
+    let base = f.head();
+    f.write("a.txt", "one\ntwo\n");
+    f.commit("Add two");
+    let repo = f.repo.id.clone();
+    let out = TempDir::new().unwrap();
+    let files: Vec<String> = serde_json::from_value(
+        f.run(Request::FormatPatch {
+            repo: repo.clone(),
+            oid: f.head(),
+            count: 1,
+            directory: out.path().to_string_lossy().into_owned(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(files.len(), 1);
+    let patch = files[0].clone();
+    f.git().run(&["reset", "--hard", &base], true, None).unwrap();
+    let preview: PatchPreview = serde_json::from_value(
+        f.run(Request::PreviewPatch {
+            repo: repo.clone(),
+            file: patch.clone(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(preview.applies && preview.mailbox, "{preview:?}");
+    assert!(preview.stat.contains("a.txt"));
+    f.run(Request::ApplyPatch {
+        repo: repo.clone(),
+        file: patch,
+        mode: PatchMode::Mailbox,
+    })
+    .unwrap();
+    assert_eq!(
+        f.git().text(&["log", "-1", "--format=%s"], false).unwrap().trim(),
+        "Add two"
+    );
+
+    // A working-tree patch saved from local changes applies back onto a clean tree.
+    f.write("a.txt", "one\ntwo\nthree\n");
+    let saved = out.path().join("local.patch").to_string_lossy().into_owned();
+    f.run(Request::DiffPatch {
+        repo: repo.clone(),
+        staged: false,
+        file: saved.clone(),
+    })
+    .unwrap();
+    f.git().run(&["checkout", "--", "a.txt"], true, None).unwrap();
+    f.run(Request::ApplyPatch {
+        repo: repo.clone(),
+        file: saved,
+        mode: PatchMode::Index,
+    })
+    .unwrap();
+    let staged = f.git().text(&["diff", "--cached", "--name-only"], false).unwrap();
+    assert_eq!(staged.trim(), "a.txt");
+}
+
+#[test]
+fn submodules_are_listed_and_initialized() {
+    let f = Fixture::new();
+    f.trust();
+    let upstream = TempDir::new().unwrap();
+    let up = Git::new("git".into(), upstream.path().into());
+    up.run(&["init", "-b", "main"], true, None).unwrap();
+    for (key, value) in [
+        ("user.name", "Up"),
+        ("user.email", "up@example.test"),
+        ("commit.gpgsign", "false"),
+    ] {
+        up.run(&["config", key, value], true, None).unwrap();
+    }
+    fs::write(upstream.path().join("lib.txt"), "lib\n").unwrap();
+    up.run(&["add", "--all"], true, None).unwrap();
+    up.run(&["commit", "-m", "Lib"], true, None).unwrap();
+    f.write("root.txt", "root\n");
+    f.commit("Root");
+    let repo = f.repo.id.clone();
+    let url = upstream.path().to_string_lossy().replace('\\', "/");
+    f.git()
+        .run(
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "--",
+                &url,
+                "libs/lib",
+            ],
+            true,
+            None,
+        )
+        .unwrap();
+    f.commit("Add submodule");
+    let list = |f: &Fixture| -> Vec<Submodule> {
+        serde_json::from_value(f.run(Request::Submodules { repo: repo.clone() }).unwrap()).unwrap()
+    };
+    let modules = list(&f);
+    assert_eq!(modules.len(), 1);
+    assert_eq!(modules[0].path, "libs/lib");
+    assert_eq!(modules[0].state, SubmoduleState::Current);
+    assert_eq!(modules[0].url, url);
+    f.run(Request::Submodule {
+        repo: repo.clone(),
+        action: SubmoduleAction::Deinit { force: true },
+        paths: vec!["libs/lib".into()],
+    })
+    .unwrap();
+    assert_eq!(list(&f)[0].state, SubmoduleState::Uninitialized);
+    assert!(
+        f.run(Request::Submodule {
+            repo: repo.clone(),
+            action: SubmoduleAction::Deinit { force: false },
+            paths: vec![],
+        })
+        .is_err()
+    );
 }

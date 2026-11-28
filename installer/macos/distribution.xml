@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  enable_currentUserHome + enable_localSystem => Installer.app shows the
+  "Install for me only" / "Install for all users of this computer" step.
+  For me only  -> ~/Applications/<App>.app (no admin password)
+  All users    -> /Applications/<App>.app  (admin password)
+
+  Silent:
+    per-user : installer -pkg App.pkg -target CurrentUserHomeDirectory
+    machine  : sudo installer -pkg App.pkg -target /
+-->
+<installer-gui-script minSpecVersion="2">
+    <title>__PRODUCT_NAME__</title>
+    <license file="LICENSE.txt"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="true"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="__BUNDLE_ID__"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="__BUNDLE_ID__" visible="false">
+        <pkg-ref id="__BUNDLE_ID__"/>
+    </choice>
+    <pkg-ref id="__BUNDLE_ID__" version="__VERSION__" onConclusion="none">app.pkg</pkg-ref>
+</installer-gui-script>

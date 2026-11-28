@@ -24,6 +24,29 @@ Stashes appear in the sidebar and can be viewed file by file before applying. Sa
 
 History also supports branch and commit comparisons, filters for author, date, path and content (`-S` / `-G`), rename-following file history with per-revision diffs, restore and open-at-revision, line-range history (`git log -L`) from the source or blame view, and blame with `-w -M -C`, re-blame at the previous revision, and blame of the working copy. The Worktrees dialog lists checkouts and can create, open, or remove linked worktrees.
 
+## November 28: tools, updater and installers
+
+Added:
+
+- **Tools:** submodules, Git LFS, bisect, patch creation and application (including `git am`), external diff and merge tools.
+- **Diffs and diagnostics:** image diffs, a rotating redacted log with Copy diagnostics.
+- **Desktop integration:** single-instance hand-off (`vijigit <path>`), the "Open in VijiGit" folder menu, opt-in author avatars.
+- **Updates and packaging:** the signed built-in updater, and `cargo xtask` installers for all three OSes.
+
+Verified on Windows 11:
+
+- **Tests:** `cargo test --workspace` and `cargo test --no-default-features` pass. That is 44 Git workflow tests, including new bisect, patch round-trip and submodule tests, plus unit tests for tools, the log, instance hand-off, updater version ordering, asset choice and minisign verification against a real key, and avatar URLs.
+- **Lint:** `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` are clean.
+- **Packaging:** `cargo xtask installer` (WiX 5.0.2) built `vijigit-0.2.0-windows-x64.msi`, and `cargo xtask package` built the portable zip.
+- **Per-user MSI:** a silent per-user install needed no elevation and installed to `%LOCALAPPDATA%\Apps\VijiGit` with the Start-menu shortcut. The installed copy's `--smoke-test` reported `Msi { per_user: true }`, and the uninstall removed the files and the shortcut.
+- **Explorer menu:** the "Open in VijiGit" registry entry was registered and removed by an ignored round-trip test.
+
+Not verified here:
+
+- The all-users MSI, the macOS `.pkg` and Quick Action, and the Linux `install.sh` and desktop entries. They are covered by the new CI `smoke` job, which has not run yet.
+- A real update end to end, which needs a signed release.
+- A live visual pass over the new dialogs.
+
 ## History and worktree validation
 
 - All 38 Windows release-profile tests passed. They cover interactive rebase with conflict recovery after reopening, amend with partially staged changes, cherry-pick and revert, snapshot comparison, rename-following history, blame, and worktree removal safeguards.
@@ -62,7 +85,15 @@ The Git tests cover:
 
 ## Artifacts
 
-`cargo build --release` produces `target/release/vijigit` (`vijigit.exe` on Windows; it carries the app icon). The desktop release workflow packages unsigned builds as a Windows ZIP, a Linux executable tarball, and macOS app bundle tarballs. Tagged builds publish a GitHub prerelease after the native checks and RustSec audit pass.
+`cargo build --release` produces `target/release/vijigit` (`vijigit.exe` on Windows; it carries the app icon). `cargo xtask installer` and `cargo xtask package` write release assets to `dist/`:
+
+| OS | Installer | Portable |
+| --- | --- | --- |
+| Windows | `vijigit-<v>-windows-x64.msi` | `vijigit-<v>-windows-x64.zip` |
+| macOS | `vijigit-<v>-macos-universal.pkg` | `vijigit-<v>-macos-universal.tar.gz` |
+| Linux | `vijigit-<v>-linux-x64-installer.tar.gz` (+ `.run` with makeself) | `vijigit-<v>-linux-x64.tar.gz` |
+
+Tagged builds publish a GitHub release with `SHA256SUMS` and `SHA256SUMS.minisig`. A release is stable only when the tag has no suffix and the minisign key is configured; otherwise it is a pre-release.
 
 ## Known limits
 
@@ -70,4 +101,6 @@ The Git tests cover:
 - External programs don't take part in VijiGit's per-repository mutex, so they can change a repository between two Git operations. The resulting errors ask for a refresh and retry.
 - Commit drafts are saved about 0.5 s after typing stops, and again on exit. If the process is killed inside that window, the last keystrokes can be lost.
 - Trusting a repository is consent, not a sandbox. Revoking trust can't undo hooks or tools that already ran. A cancelled clone may leave a partial directory for the user to inspect.
-- There is no installer, code signing, notarisation or auto-update yet.
+- Code signing and notarisation run only when the certificate secrets are configured. Until then, Windows SmartScreen and macOS Gatekeeper warn on first launch.
+- The updater installs only in builds compiled with `VIJIGIT_UPDATE_PUBLIC_KEY`; other builds just notify. Updates and avatars need `curl` on `PATH`. It ships with Windows 10 1803+ and macOS, and most Linux distributions have it.
+- External diff and merge tools must be configured in Git (`diff.tool` / `merge.tool`).

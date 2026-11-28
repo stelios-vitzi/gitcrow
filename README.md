@@ -2,7 +2,21 @@
 
 A quiet, capable desktop Git client for Windows, macOS and Linux. It is a single native Rust executable: the UI is drawn with [egui](https://github.com/emilk/egui) on OpenGL, Git runs as the system `git` binary, and preferences live in a small SQLite file. There is no webview or JavaScript runtime.
 
-VijiGit is an **unsigned development alpha**. It supports daily Git work and in-app merge and rebase recovery. See [the backlog](docs/backlog.md), [security notes](docs/security.md), and [validation status](docs/status.md) before relying on it.
+VijiGit is a **development alpha**. It supports daily Git work and in-app merge and rebase recovery. See [the backlog](docs/backlog.md), [security notes](docs/security.md), and [validation status](docs/status.md) before relying on it.
+
+## Install
+
+Download an installer from [Releases](../../releases). Each one asks whether to install for you only (no administrator rights) or for all users.
+
+| OS | File | Silent, just me | Silent, all users |
+| --- | --- | --- | --- |
+| Windows | `.msi` | `msiexec /i vijigit-<v>-windows-x64.msi /qn MSIINSTALLPERUSER=1 ALLUSERS=2` | `msiexec /i vijigit-<v>-windows-x64.msi /qn ALLUSERS=1` |
+| macOS | `.pkg` | `installer -pkg vijigit-<v>-macos-universal.pkg -target CurrentUserHomeDirectory` | `sudo installer -pkg vijigit-<v>-macos-universal.pkg -target /` |
+| Linux | `-installer.tar.gz` / `.run` | `./install.sh --user` | `./install.sh --system` |
+
+Per-user locations are `%LOCALAPPDATA%\Apps\VijiGit`, `~/Applications` and `~/.local`; all-users locations are `%ProgramFiles%\VijiGit`, `/Applications` and `/usr/local`. Uninstall from Apps & features on Windows, by deleting `VijiGit.app` on macOS, or with `~/.local/lib/dev.vijigit.desktop/uninstall.sh` (`sudo /usr/local/lib/dev.vijigit.desktop/uninstall.sh` for all users) on Linux.
+
+The zip and `.tar.gz` portable archives need no installation. VijiGit checks for updates once a day (Preferences → Updates), and installs only an update whose checksum list is signed with the release key.
 
 ## Run locally
 
@@ -30,6 +44,10 @@ Open a repository, clone into a new directory, or initialize an existing folder.
 | `cargo test --release --test large_history -- --ignored` | Generate 50,000 real commits and measure deep pagination |
 | `cargo fmt --check` / `cargo clippy --all-targets -- -D warnings` | Formatting and lints |
 | `cargo audit --deny warnings` | RustSec advisories (install with `cargo install cargo-audit --locked`) |
+| `cargo xtask installer` | Host OS installer in `dist/`: MSI (needs `dotnet tool install --global wix --version 5.0.2`), `.pkg` (Xcode tools), or Linux installer tarball (`.run` too with `makeself`) |
+| `cargo xtask package` | Portable zip / tarball in `dist/` |
+| `cargo xtask checksums` | `dist/SHA256SUMS`, signed when `MINISIGN_SECRET_KEY_FILE` is set |
+| `vijigit --smoke-test` | Prints version, Git, install kind and update-key status; exits non-zero on failure |
 
 ## Workflow
 
@@ -84,8 +102,27 @@ Repository contents and history are never copied into this database.
 - `assets/`: app icons, the bundled Inter / JetBrains Mono fonts (SIL Open Font License, see `assets/fonts/OFL.txt`), file-type icons from Material Icon Theme (MIT, see `assets/filetypes/LICENSE`) and Git host logos (see `assets/hosts/NOTICE.md`).
 - `docs/`: specification, architecture, security, validation status, backlog and the design mockup.
 
+## Tools and integration
+
+The command palette's **Tools** group opens **Submodules**, **Git LFS**, **Bisect** and **Apply patch**, and saves staged or unstaged changes as a patch. Right-click a commit for **Save as patch…** or to mark it good or bad during a bisect. File menus open the change in the external diff or merge tool configured in Git. Image files show a side-by-side preview instead of a binary note.
+
+Running `vijigit <path>` while VijiGit is open opens the path as a tab in the existing window. Preferences can add **Open in VijiGit** to the folder context menu in Explorer, Finder (Quick Actions) or the Linux file manager, and turn on author avatars from Gravatar and GitHub (off by default; see [security notes](docs/security.md)). **Help → Copy diagnostics** collects version, Git and log details for bug reports. Updates and avatars use the system `curl`.
+
 ## CI and releases
 
 The CI workflow runs formatting, Clippy, tests, release builds, and the RustSec audit. Run **Desktop build and release** manually in GitHub Actions to download unsigned packages from the workflow run.
 
-Push a tag matching the version in `Cargo.toml` (for example, `v0.2.0`) to publish an unsigned GitHub prerelease after CI passes. Releases include a Windows x64 ZIP, a Linux x64 tarball, macOS app bundles for Apple Silicon and Intel, and a `SHA256SUMS` file. Version changes belong in both `Cargo.toml` and `Cargo.lock` before tagging.
+Push a tag matching the version in `Cargo.toml` to publish a release after CI and the packaged smoke tests pass. `v0.3.0` produces a stable release; `v0.3.0-beta.1` produces a pre-release, which only the pre-release update channel sees. Every release holds the installers, the portable archives, `SHA256SUMS` and, when signing is configured, `SHA256SUMS.minisig`. Version changes belong in both `Cargo.toml` and `Cargo.lock` before tagging.
+
+Repository settings the release uses (each one is optional; without it, that step is skipped):
+
+| Name | Kind | Purpose |
+| --- | --- | --- |
+| `UPDATE_PUBLIC_KEY` | variable | Base64 line of the minisign public key, compiled into the app so its updater can verify releases |
+| `MINISIGN_SECRET_KEY` | secret | Matching minisign secret key, created with `minisign -G -W` (no password). Without it releases are pre-releases. |
+| `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | secrets | Base64 `.pfx` for Authenticode signing of the exe and MSI |
+| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD` | secrets | Base64 `.p12` holding the Developer ID Application and Installer identities |
+| `MACOS_SIGN_IDENTITY`, `MACOS_INSTALLER_IDENTITY` | secrets | Identity names, e.g. `Developer ID Application: VijiTek (TEAMID)` |
+| `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | secrets | Notarisation with `notarytool` |
+
+The MSI UpgradeCode in `Cargo.toml` (`4B2CFA83-1C9A-4DC9-A5D4-CAFBD3A45518`) is permanent: changing it makes Windows treat a new version as a different product.

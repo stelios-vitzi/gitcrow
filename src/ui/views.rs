@@ -6,13 +6,13 @@ use super::{
     icons::{self, Icon},
     logos, power,
     theme::{self, Theme, with_alpha},
-    time,
+    time, tools,
     widgets::{self, Button, ChipKind, SplitSide, Splitter},
     workflows,
 };
 use crate::model::{
-    DiscardTarget, FileChange, FlowKind, GitRef, IgnoreTarget, Integration, Preferences, Repository, Request,
-    StashAction,
+    BisectAction, BisectVerdict, DiscardTarget, FileChange, FlowKind, GitRef, IgnoreTarget, Integration, Preferences,
+    Repository, Request, StashAction,
 };
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, ResizeDirection, Sense, Shape, Stroke, Ui,
@@ -43,6 +43,7 @@ pub enum NoticeAction {
     Settings,
     Terminal,
     Resolve,
+    Bisect,
 }
 
 fn child(ui: &mut Ui, rect: Rect) -> Ui {
@@ -308,6 +309,15 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
         right -= 16.0;
     } else {
         right -= GAP + 4.0;
+    }
+    if let Some(label) = app.updates.attention() {
+        let w = Button::new(label).small().measure(&ui).x;
+        right -= w;
+        let r = Rect::from_min_size(pos2(right, cy - 12.0), vec2(w, 24.0));
+        if super::updates::title_button(app, &mut ui, t, r) {
+            app.intents.push(Intent::Updates);
+        }
+        right -= 8.0;
     }
     for (icon, tip, intent) in [
         (Icon::Settings, "Preferences · Ctrl ,", Intent::Settings),
@@ -814,11 +824,14 @@ fn notices(app: &App, tab: &Tab) -> Vec<Notice> {
     }
     if let Some(op) = operation.or(conflicts.then_some("Unresolved conflicts")) {
         let resolve = conflicts || Integration::in_progress(operation).is_some();
+        let bisect = !conflicts && op == "Bisect in progress";
         list.push(Notice {
             key: format!("operation:{op}"),
             icon: Icon::Alert,
             text: op.into(),
-            action: tab.can_write().then_some(if resolve {
+            action: tab.can_write().then_some(if bisect {
+                ("Continue bisect", NoticeAction::Bisect)
+            } else if resolve {
                 ("Review operation", NoticeAction::Resolve)
             } else {
                 ("Terminal", NoticeAction::Terminal)
@@ -1268,6 +1281,7 @@ fn paint_notice(ui: &mut Ui, t: &Theme, r: Rect, notice: &Notice, out: &mut Vec<
                 NoticeAction::Settings => Intent::Settings,
                 NoticeAction::Terminal => Intent::ToggleTerminal,
                 NoticeAction::Resolve => Intent::Integrate,
+                NoticeAction::Bisect => tools::Load::Bisect(None).intent(),
             });
         }
     }
@@ -2038,6 +2052,31 @@ fn history_panel(
                     );
                     ui.close();
                 }
+                if ui.button("Save as patch…").clicked() {
+                    out.push(tools::Dialog::export(commit).intent());
+                    ui.close();
+                }
+                if tab.status.operation.as_deref() == Some("Bisect in progress") {
+                    for (name, verdict) in [
+                        ("Mark as good (bisect)", BisectVerdict::Good),
+                        ("Mark as bad (bisect)", BisectVerdict::Bad),
+                    ] {
+                        if ui.add_enabled(can && !busy, egui::Button::new(name)).clicked() {
+                            out.push(Intent::Mutate(
+                                "Mark bisect commit",
+                                Request::BisectAction {
+                                    repo: tab.info.id.clone(),
+                                    action: BisectAction::Mark {
+                                        verdict,
+                                        oid: Some(commit.oid.clone()),
+                                    },
+                                },
+                                Then::Tool(Box::new(tools::Load::Bisect(None))),
+                            ));
+                            ui.close();
+                        }
+                    }
+                }
                 ui.separator();
                 comparison_menu(ui, tab, &commit.oid, out);
                 ui.separator();
@@ -2255,8 +2294,13 @@ fn compact_detail_height(ui: &Ui, tab: &Tab) -> f32 {
     detail_bar_height(ui) + summary_height(ui) + commit_files_height(tab) + INSET * 2.0 + 360.0
 }
 
-/// Round initials badge tinted from the author's email.
+/// The author's picture when avatars are on and one exists, otherwise a round
+/// initials badge tinted from the author's email.
 fn avatar(painter: &egui::Painter, t: &Theme, center: Pos2, radius: f32, name: &str, email: &str) {
+    if let Some(texture) = super::avatars::get(painter.ctx(), email) {
+        super::avatars::paint(painter, &texture, center, radius);
+        return;
+    }
     let hash = email
         .to_lowercase()
         .bytes()
@@ -2875,6 +2919,26 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, tree_pref: bo
                                     .clicked()
                                 {
                                     out.push(power::Load::blame(commit.oid.clone(), path.into()).intent());
+                                    ui.close();
+                                }
+                                if ui
+                                    .add_enabled(
+                                        tab.can_write() && change.is_some(),
+                                        egui::Button::new("Open in diff tool"),
+                                    )
+                                    .clicked()
+                                {
+                                    out.push(Intent::Mutate(
+                                        "Open diff tool",
+                                        Request::ExternalTool {
+                                            repo: tab.info.id.clone(),
+                                            merge: false,
+                                            path: path.into(),
+                                            staged: false,
+                                            oid: Some(commit.oid.clone()),
+                                        },
+                                        Then::Refresh,
+                                    ));
                                     ui.close();
                                 }
                             }
@@ -3616,6 +3680,28 @@ fn change_group(
                                 .clicked()
                             {
                                 out.push(Intent::External(true, Some(f.path.clone())));
+                                ui.close();
+                            }
+                            let (tool, merge) = if f.conflict {
+                                ("Open in merge tool", true)
+                            } else {
+                                ("Open in diff tool", false)
+                            };
+                            if ui
+                                .add_enabled(can && f.index != "?" && !f.submodule, egui::Button::new(tool))
+                                .clicked()
+                            {
+                                out.push(Intent::Mutate(
+                                    if merge { "Open merge tool" } else { "Open diff tool" },
+                                    Request::ExternalTool {
+                                        repo: tab.info.id.clone(),
+                                        merge,
+                                        path: f.path.clone(),
+                                        staged: staged_group,
+                                        oid: None,
+                                    },
+                                    Then::Refresh,
+                                ));
                                 ui.close();
                             }
                             ui.separator();
