@@ -1153,25 +1153,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                         }
                         widgets::context_menu(&response, |ui| {
                             comparison_menu(ui, tab, &r.oid, out);
-                            if ui
-                                .add_enabled(can_write, egui::Button::new("Check out with tracking"))
-                                .clicked()
-                            {
-                                out.push(tab.tracking_checkout(r, short));
-                                ui.close();
-                            }
-                            if ui
-                                .add_enabled(can_write, egui::Button::new("Check out under another name…"))
-                                .clicked()
-                            {
-                                out.push(Intent::BranchDialog("track", r.full_name.clone(), short.to_owned()));
-                                ui.close();
-                            }
-                            merge_item(ui, tab, r, out);
-                            if ui.button("Copy name").clicked() {
-                                out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
-                                ui.close();
-                            }
+                            remote_branch_actions(ui, tab, r, short, out);
                         });
                     }
                     if branches.len() > 400 {
@@ -1216,30 +1198,7 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                         {
                             out.push(Intent::Select(i));
                         }
-                        widgets::context_menu(&response, |ui| {
-                            if ui.add_enabled(can_write, egui::Button::new("Check out tag")).clicked() {
-                                out.push(Intent::Checkout(target.clone()));
-                                ui.close();
-                            }
-                            if ui
-                                .add_enabled(can_write && !tab.remotes.is_empty(), egui::Button::new("Push tag…"))
-                                .clicked()
-                            {
-                                out.push(Intent::PushTag(r.clone()));
-                                ui.close();
-                            }
-                            if ui
-                                .add_enabled(can_write, egui::Button::new("Delete local tag…"))
-                                .clicked()
-                            {
-                                out.push(Intent::DeleteTag(r.clone()));
-                                ui.close();
-                            }
-                            if ui.button("Copy name").clicked() {
-                                out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
-                                ui.close();
-                            }
-                        });
+                        widgets::context_menu(&response, |ui| tag_actions(ui, tab, r, out));
                     }
                     if tags.len() > 400 {
                         empty_row(ui, t, &format!("{} more…", tags.len() - 400), width);
@@ -1362,50 +1321,119 @@ fn local_branch(
     };
     widgets::context_menu(&response, |ui| {
         comparison_menu(ui, tab, &r.oid, out);
-        if ui
-            .add_enabled(can_write && !r.current, egui::Button::new("Switch to branch"))
-            .clicked()
-        {
-            out.push(Intent::Switch(r.name.clone()));
-            ui.close();
-        }
-        merge_item(ui, tab, r, out);
-        if let Some((kind, name)) = tab.flow.config.as_ref().and_then(|f| f.classify(&r.name))
-            && kind.finishes()
-        {
-            let enabled = can_write && r.current && tab.flow.pending.is_none();
-            let button = ui
-                .add_enabled(enabled, egui::Button::new(format!("Finish {}…", kind.name())))
-                .on_disabled_hover_text("Switch to the branch to finish it");
-            if button.clicked() {
-                out.push(super::flow::Dialog::finish(tab, kind, name).intent());
-                ui.close();
-            }
-        }
-        if ui
-            .add_enabled(can_write, egui::Button::new("Create branch from here…"))
-            .clicked()
-        {
-            out.push(Intent::BranchDialog("create", String::new(), r.oid.clone()));
-            ui.close();
-        }
-        if ui.add_enabled(can_write, egui::Button::new("Rename…")).clicked() {
-            out.push(Intent::BranchDialog("rename", r.name.clone(), r.name.clone()));
-            ui.close();
-        }
-        if ui
-            .add_enabled(can_write && !r.current, egui::Button::new("Delete…"))
-            .clicked()
-        {
-            out.push(Intent::BranchDialog("delete", r.name.clone(), String::new()));
-            ui.close();
-        }
-        ui.separator();
-        if ui.button("Copy name").clicked() {
-            out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
-            ui.close();
-        }
+        local_branch_actions(ui, tab, r, out);
     });
+}
+
+/// Actions on one local branch: shared by its sidebar row and the history row's
+/// per-branch submenu.
+fn local_branch_actions(ui: &mut Ui, tab: &Tab, r: &GitRef, out: &mut Vec<Intent>) {
+    let can_write = tab.can_write();
+    if ui
+        .add_enabled(can_write && !r.current, egui::Button::new("Switch to branch"))
+        .clicked()
+    {
+        out.push(Intent::Switch(r.name.clone()));
+        ui.close();
+    }
+    if r.current && !tab.remotes.is_empty() {
+        if ui.add_enabled(can_write, egui::Button::new("Pull")).clicked() {
+            out.push(Intent::Pull);
+            ui.close();
+        }
+        if ui.add_enabled(can_write, egui::Button::new("Push…")).clicked() {
+            out.push(Intent::Push);
+            ui.close();
+        }
+    }
+    merge_item(ui, tab, r, out);
+    if let Some((kind, name)) = tab.flow.config.as_ref().and_then(|f| f.classify(&r.name))
+        && kind.finishes()
+    {
+        let enabled = can_write && r.current && tab.flow.pending.is_none();
+        let button = ui
+            .add_enabled(enabled, egui::Button::new(format!("Finish {}…", kind.name())))
+            .on_disabled_hover_text("Switch to the branch to finish it");
+        if button.clicked() {
+            out.push(super::flow::Dialog::finish(tab, kind, name).intent());
+            ui.close();
+        }
+    }
+    if ui
+        .add_enabled(can_write, egui::Button::new("Create branch from here…"))
+        .clicked()
+    {
+        out.push(Intent::BranchDialog("create", String::new(), r.oid.clone()));
+        ui.close();
+    }
+    if ui.add_enabled(can_write, egui::Button::new("Rename…")).clicked() {
+        out.push(Intent::BranchDialog("rename", r.name.clone(), r.name.clone()));
+        ui.close();
+    }
+    if ui
+        .add_enabled(can_write && !r.current, egui::Button::new("Delete…"))
+        .clicked()
+    {
+        out.push(Intent::BranchDialog("delete", r.name.clone(), String::new()));
+        ui.close();
+    }
+    ui.separator();
+    if ui.button("Copy name").clicked() {
+        out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
+        ui.close();
+    }
+}
+
+/// Actions on one remote-tracking branch (`short` is its name without the remote).
+fn remote_branch_actions(ui: &mut Ui, tab: &Tab, r: &GitRef, short: &str, out: &mut Vec<Intent>) {
+    let can_write = tab.can_write();
+    if ui
+        .add_enabled(can_write, egui::Button::new("Check out with tracking"))
+        .clicked()
+    {
+        out.push(tab.tracking_checkout(r, short));
+        ui.close();
+    }
+    if ui
+        .add_enabled(can_write, egui::Button::new("Check out under another name…"))
+        .clicked()
+    {
+        out.push(Intent::BranchDialog("track", r.full_name.clone(), short.to_owned()));
+        ui.close();
+    }
+    merge_item(ui, tab, r, out);
+    if ui.button("Copy name").clicked() {
+        out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
+        ui.close();
+    }
+}
+
+/// Actions on one tag.
+fn tag_actions(ui: &mut Ui, tab: &Tab, r: &GitRef, out: &mut Vec<Intent>) {
+    let can_write = tab.can_write();
+    let target = if r.peeled_oid.is_empty() { &r.oid } else { &r.peeled_oid };
+    if ui.add_enabled(can_write, egui::Button::new("Check out tag")).clicked() {
+        out.push(Intent::Checkout(target.clone()));
+        ui.close();
+    }
+    if ui
+        .add_enabled(can_write && !tab.remotes.is_empty(), egui::Button::new("Push tag…"))
+        .clicked()
+    {
+        out.push(Intent::PushTag(r.clone()));
+        ui.close();
+    }
+    if ui
+        .add_enabled(can_write, egui::Button::new("Delete local tag…"))
+        .clicked()
+    {
+        out.push(Intent::DeleteTag(r.clone()));
+        ui.close();
+    }
+    if ui.button("Copy name").clicked() {
+        out.push(Intent::Copy(r.name.clone(), format!("Copied {}", r.name)));
+        ui.close();
+    }
 }
 
 /// Selects the commit a branch points at, when it is loaded in the history.
@@ -1912,17 +1940,37 @@ fn history_panel(
             }
             let can = tab.info.trusted && !tab.info.bare;
             widgets::context_menu(&response, |ui| {
+                // One submenu per ref on this commit, scoped to that branch or tag:
+                // the checked-out branch first, then other locals, remotes and tags.
+                let mut scoped: Vec<&GitRef> = branches_here.clone();
+                scoped.sort_by_key(|r| (!r.current, r.kind != "local"));
+                scoped.extend(
+                    tab.refs
+                        .iter()
+                        .filter(|r| r.kind == "tag" && (r.oid == commit.oid || r.peeled_oid == commit.oid)),
+                );
+                for r in &scoped {
+                    ui.add_enabled_ui(!busy, |ui| {
+                        ui.menu_button(&r.name, |ui| {
+                            if r.kind == "tag" {
+                                tag_actions(ui, tab, r, out);
+                            } else if let Some((_, short)) = tab.remote_branch(r) {
+                                remote_branch_actions(ui, tab, r, short, out);
+                            } else {
+                                local_branch_actions(ui, tab, r, out);
+                            }
+                        });
+                    });
+                }
+                if !scoped.is_empty() {
+                    ui.separator();
+                }
                 if ui
                     .add_enabled(can && !busy, egui::Button::new("Check out this commit"))
                     .clicked()
                 {
                     out.push(Intent::Checkout(commit.oid.clone()));
                     ui.close();
-                }
-                if !busy {
-                    for r in &branches_here {
-                        merge_item(ui, tab, r, out);
-                    }
                 }
                 if ui
                     .add_enabled(can && !busy, egui::Button::new("Create branch here…"))
