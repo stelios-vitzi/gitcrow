@@ -4,6 +4,12 @@ use std::{
     time::Duration,
 };
 
+/// The echoed command also contains the marker, so only accept it at the start of a line.
+/// Bash can first turn off bracketed paste, which ends in a carriage return.
+fn has_output_line(output: &str) -> bool {
+    output.contains("\nVIJIGIT_PTY_OK") || output.contains("\x1b[?2004l\rVIJIGIT_PTY_OK")
+}
+
 #[test]
 fn terminal_input_resize_output_and_cleanup() {
     let dir = tempfile::TempDir::new().unwrap();
@@ -45,14 +51,11 @@ fn terminal_input_resize_output_and_cleanup() {
                 t.writer.flush().unwrap();
                 sent = true;
             }
-            if output.contains("\nVIJIGIT_PTY_OK") {
+            if has_output_line(&output) {
                 break;
             }
         }
     }
-    assert!(
-        output.contains("\nVIJIGIT_PTY_OK"),
-        "Terminal did not produce output: {output}"
-    );
+    assert!(has_output_line(&output), "Terminal did not produce output: {output}");
     drop(terminal);
 }
