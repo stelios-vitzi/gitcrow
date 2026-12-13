@@ -115,6 +115,7 @@ History loads 100 commits per page in topological order.
 
 - **Graph layout** tracks pending parents through merges and rejoins. Each lane keeps its colour. The selected commit's lineage stays at full strength while the rest of the graph fades.
 - **Lists and diffs** are virtualised: only visible rows are laid out.
+- **File trees** (`ui/tree.rs`) share one component between the staged, unstaged, commit and full File Tree lists. Rows are rebuilt only when the file list changes; a collapsed folder is skipped by jumping over its range.
 - **Highlighting** comes from a small table-driven lexer covering about a dozen language families, cached per document.
 
 When the history is filtered by search, matching commits whose parents are filtered out may draw lanes that don't rejoin within the results.

@@ -25,6 +25,7 @@ pub enum Icon {
     Check,
     More,
     Folder,
+    FolderOpen,
     Clone,
     Sidebar,
     Checkout,
@@ -98,7 +99,7 @@ fn parts(icon: Icon) -> &'static [P] {
         ],
         Icon::Check => &[Path("m5 12.5 4.5 4.5L19 7.5")],
         Icon::More => &[Dot(5.5, 12.0, 1.3), Dot(12.0, 12.0, 1.3), Dot(18.5, 12.0, 1.3)],
-        Icon::Folder => &[Path(
+        Icon::Folder | Icon::FolderOpen => &[Path(
             "M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z",
         )],
         Icon::Clone => &[Path(
@@ -144,6 +145,16 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Rect::from_min_max(map(x0, y0), map(x1, y1));
         painter.rect_filled(rect(2.5, 4.5, 11.0, 10.0), 1.8 * scale, color);
         painter.rect_filled(rect(2.5, 7.0, 21.5, 19.5), 2.2 * scale, color);
+        return;
+    }
+    if matches!(icon, Icon::FolderOpen) {
+        // The same silhouette, dimmed, behind a front flap leaning out.
+        let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Rect::from_min_max(map(x0, y0), map(x1, y1));
+        let back = super::theme::with_alpha(color, 0.5);
+        painter.rect_filled(rect(2.5, 4.5, 10.5, 7.0), 1.0 * scale, back);
+        painter.rect_filled(rect(2.5, 7.0, 19.5, 19.5), 1.0 * scale, back);
+        let flap = [(6.5, 10.5), (23.5, 10.5), (20.0, 19.5), (2.5, 19.5)].map(|(x, y)| map(x, y));
+        painter.add(Shape::convex_polygon(flap.to_vec(), color, Stroke::NONE));
         return;
     }
     for part in parts(icon) {

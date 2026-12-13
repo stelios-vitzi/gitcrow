@@ -53,6 +53,8 @@ Open a repository, clone into a new directory, or initialize an existing folder.
 
 Open several repositories in tabs. Browse the commit graph, select a commit, then choose a changed file. Diffs switch between unified, split and full-source views; source is read-only and highlighted.
 
+In the file trees, the arrow keys move, open and close folders once a row has been clicked, and Space stages or unstages. Alt+click opens or closes a folder with everything below it. A double click stages a file or a whole folder.
+
 **Local changes** separates staged and unstaged files. Stage whole files with the row button or double-click, or stage single hunks from the diff. New, deleted, renamed and binary files are staged whole. Stale hunks are rejected and must be refreshed. Commit subject/body drafts persist per repository.
 
 **Pull** tries a fast-forward. If histories diverge, choose **Merge** or **Rebase** in **Integrate branches**. If the working tree is dirty, open **Stashes** to save your work, optionally including untracked files. Apply, pop, and drop are available in the same dialog.

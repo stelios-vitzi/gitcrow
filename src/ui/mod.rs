@@ -16,6 +16,7 @@ mod terminal;
 mod theme;
 mod time;
 mod tools;
+mod tree;
 mod updates;
 mod views;
 mod widgets;
@@ -101,6 +102,27 @@ pub enum Scope {
     Branches,
 }
 
+/// Folder, cursor and scroll state of a repository's file trees.
+pub struct Trees {
+    pub unstaged: tree::State,
+    pub staged: tree::State,
+    /// Files changed by the selected commit.
+    pub commit: tree::State,
+    /// Every file at the selected commit; folders start closed.
+    pub snapshot: tree::State,
+}
+
+impl Default for Trees {
+    fn default() -> Self {
+        Self {
+            unstaged: tree::State::default(),
+            staged: tree::State::default(),
+            commit: tree::State::default(),
+            snapshot: tree::State::closed(),
+        }
+    }
+}
+
 pub struct Tab {
     pub info: Repository,
     pub status: Status,
@@ -150,10 +172,7 @@ pub struct Tab {
     pub terminal: Option<terminal::TermView>,
     pub scroll_to_selected: bool,
     pub open_groups: HashSet<String>,
-    /// Collapsed folders in the changes trees, keyed `u:`/`s:`/`c:` + path.
-    pub collapsed_dirs: HashSet<String>,
-    /// Expanded folders in the commit's full file tree (collapsed by default).
-    pub expanded_dirs: HashSet<String>,
+    pub trees: Trees,
 }
 
 impl Tab {
@@ -216,8 +235,7 @@ impl Tab {
             terminal: None,
             scroll_to_selected: false,
             open_groups: HashSet::from(["remote:origin".to_owned()]),
-            collapsed_dirs: HashSet::new(),
-            expanded_dirs: HashSet::new(),
+            trees: Trees::default(),
         }
     }
     pub fn can_write(&self) -> bool {

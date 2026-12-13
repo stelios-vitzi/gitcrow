@@ -7,6 +7,7 @@ use super::{
     logos, power,
     theme::{self, Theme, with_alpha},
     time, tools,
+    tree::{self, Entry},
     widgets::{self, Button, ChipKind, SplitSide, Splitter},
     workflows,
 };
@@ -18,6 +19,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, ResizeDirection, Sense, Shape, Stroke, Ui,
     UiBuilder, Vec2, pos2, vec2,
 };
+use std::collections::HashMap;
 
 const GAP: f32 = widgets::SPLITTER_GAP;
 const INSET: f32 = 6.0;
@@ -2845,122 +2847,117 @@ fn commit_files(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, tree_pref: bo
         return;
     };
     let snapshot = tab.detail_tab == DetailTab::Tree;
-    // The tree listing arrives with the details; until then the changed files stand in.
-    let entries: Vec<(&str, Option<&str>)> = match &details.tree {
-        Some(tree) if snapshot => tree.iter().map(|p| (p.as_str(), None)).collect(),
-        _ if snapshot && tab.detail_loading => Vec::new(),
-        _ => details.changes.iter().map(|c| (c.path.as_str(), None)).collect(),
-    };
-    if entries.is_empty() {
+    // The full listing is still on its way.
+    if snapshot && details.tree.is_none() && tab.detail_loading {
+        return;
+    }
+    let changes: Vec<Entry> = details
+        .changes
+        .iter()
+        .map(|c| Entry {
+            additions: c.additions,
+            deletions: c.deletions,
+            ..Entry::new(&c.path, &c.status)
+        })
+        .collect();
+    // Taken out of the tab for the call, since the menus below read the rest of it.
+    let mut state = std::mem::take(if snapshot {
+        &mut tab.trees.snapshot
+    } else {
+        &mut tab.trees.commit
+    });
+    let listing = details.tree.as_ref().filter(|_| snapshot);
+    state.sync(snapshot || tree_pref, (listing, &changes), || match listing {
+        Some(paths) => {
+            let by_path: HashMap<&str, &Entry> = changes.iter().map(|e| (e.path.as_str(), e)).collect();
+            let entry = |path: &String| match by_path.get(path.as_str()) {
+                Some(&changed) => changed.clone(),
+                None => Entry::new(path, ""),
+            };
+            paths.iter().map(entry).collect()
+        }
+        None => changes.clone(),
+    });
+    if state.is_empty() {
         if !tab.detail_loading {
             diff::centered_note(ui, t, "No file changes against the first parent");
         }
-        return;
-    }
-    let tree = snapshot || tree_pref;
-    let prefix = if snapshot { "t:" } else { "c:" };
-    let rows = if snapshot {
-        change_rows(&entries, true, &|key| tab.expanded_dirs.contains(key), prefix)
     } else {
-        change_rows(&entries, tree, &|key| !tab.collapsed_dirs.contains(key), prefix)
-    };
-    let selected = tab.file.as_ref().map(|f| f.0.as_str());
-    let row_h = file_row_height(ui);
-    let width = rect.width();
-    let mut toggled = None;
-    ui.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical()
-        .id_salt(("files", &tab.info.id, snapshot))
-        .auto_shrink([false, false])
-        .show_rows(ui, row_h, rows.len(), |ui, range| {
-            for row in &rows[range] {
-                match row {
-                    ChangeRow::Dir { key, name, depth, open } => {
-                        let (response, _) = dir_row(ui, t, width, name, *depth, *open, None, row_h);
-                        if response.clicked() {
-                            toggled = Some(key.clone());
-                        }
-                        widgets::context_menu(&response, |ui| {
-                            if ui.button("Copy path").clicked() {
-                                out.push(Intent::Copy(key[prefix.len()..].to_owned(), "Copied path".into()));
-                                ui.close();
-                            }
-                        });
-                    }
-                    &ChangeRow::File(i, depth) => {
-                        let path = entries[i].0;
-                        let change = details.changes.iter().find(|c| c.path == path);
-                        let response = file_row(
-                            ui,
-                            t,
-                            width,
-                            path,
-                            change.map(|c| c.status.as_str()),
-                            change.map(|c| (c.additions, c.deletions)),
-                            selected == Some(path),
-                            None,
-                            tree.then_some(depth as f32 * TREE_INDENT + 12.0),
-                            row_h,
-                        );
-                        if response.0.clicked() {
-                            out.push(Intent::LoadFile(path.to_owned(), false));
-                        }
-                        widgets::context_menu(&response.0, |ui| {
-                            if let Some(commit) = tab.selected_commit() {
-                                if ui.button("File history…").clicked() {
-                                    out.push(power::Load::FileHistory(commit.oid.clone(), path.into(), 0).intent());
-                                    ui.close();
-                                }
-                                if ui
-                                    .add_enabled(
-                                        change.is_none_or(|file| file.status != "D"),
-                                        egui::Button::new("Blame…"),
-                                    )
-                                    .clicked()
-                                {
-                                    out.push(power::Load::blame(commit.oid.clone(), path.into()).intent());
-                                    ui.close();
-                                }
-                                if ui
-                                    .add_enabled(
-                                        tab.can_write() && change.is_some(),
-                                        egui::Button::new("Open in diff tool"),
-                                    )
-                                    .clicked()
-                                {
-                                    out.push(Intent::Mutate(
-                                        "Open diff tool",
-                                        Request::ExternalTool {
-                                            repo: tab.info.id.clone(),
-                                            merge: false,
-                                            path: path.into(),
-                                            staged: false,
-                                            oid: Some(commit.oid.clone()),
-                                        },
-                                        Then::Refresh,
-                                    ));
-                                    ui.close();
-                                }
-                            }
-                            if ui.button("Copy path").clicked() {
-                                out.push(Intent::Copy(path.to_owned(), "Copied path".into()));
-                                ui.close();
-                            }
-                        });
-                    }
+        let focus = tree::focus_target(ui, rect, Id::unique(("commit-files-focus", &tab.info.id, snapshot)));
+        let view = tree::View {
+            row_height: file_row_height(ui),
+            compact: compact(ui),
+            selected: tab.file.as_ref().map(|f| f.0.as_str()),
+            action: None,
+            fill: t.surface1,
+        };
+        let path_of = |i: usize| listing.map_or_else(|| changes[i].path.as_str(), |paths| paths[i].as_str());
+        let salt = ("files", &tab.info.id, snapshot);
+        let event = state.show(ui, t, &focus, salt, &view, &mut |ui, target| {
+            let path = match target {
+                tree::Target::File(i) => {
+                    commit_file_menu(ui, tab, details, path_of(i), out);
+                    path_of(i)
                 }
+                tree::Target::Folder { path, .. } => path,
+            };
+            if ui.button("Copy path").clicked() {
+                out.push(Intent::Copy(path.to_owned(), "Copied path".into()));
+                ui.close();
             }
         });
-    if let Some(key) = toggled {
-        if snapshot {
-            toggle(&mut tab.expanded_dirs, key);
-        } else {
-            toggle(&mut tab.collapsed_dirs, key);
+        if let Some(tree::Event::Open(i) | tree::Event::Show(i)) = event {
+            out.push(Intent::LoadFile(path_of(i).to_owned(), false));
         }
+    }
+    if snapshot {
+        tab.trees.snapshot = state;
+    } else {
+        tab.trees.commit = state;
     }
 }
 
-/// File row: status letter · base name · faint directory · stats or action button.
+fn commit_file_menu(ui: &mut Ui, tab: &Tab, details: &super::backend::Details, path: &str, out: &mut Vec<Intent>) {
+    let Some(commit) = tab.selected_commit() else {
+        return;
+    };
+    let change = details.changes.iter().find(|c| c.path == path);
+    if ui.button("File history…").clicked() {
+        out.push(power::Load::FileHistory(commit.oid.clone(), path.into(), 0).intent());
+        ui.close();
+    }
+    if ui
+        .add_enabled(
+            change.is_none_or(|file| file.status != "D"),
+            egui::Button::new("Blame…"),
+        )
+        .clicked()
+    {
+        out.push(power::Load::blame(commit.oid.clone(), path.into()).intent());
+        ui.close();
+    }
+    if ui
+        .add_enabled(
+            tab.can_write() && change.is_some(),
+            egui::Button::new("Open in diff tool"),
+        )
+        .clicked()
+    {
+        out.push(Intent::Mutate(
+            "Open diff tool",
+            Request::ExternalTool {
+                repo: tab.info.id.clone(),
+                merge: false,
+                path: path.into(),
+                staged: false,
+                oid: Some(commit.oid.clone()),
+            },
+            Then::Refresh,
+        ));
+        ui.close();
+    }
+}
+
 fn file_row_height(ui: &Ui) -> f32 {
     if compact(ui) { 36.0 } else { 19.0 }
 }
@@ -2968,95 +2965,6 @@ fn file_row_height(ui: &Ui) -> f32 {
 /// Staged/unstaged lists are denser than the commit file list.
 fn change_row_height(ui: &Ui) -> f32 {
     if compact(ui) { 36.0 } else { 17.0 }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn file_row(
-    ui: &mut Ui,
-    t: &Theme,
-    width: f32,
-    path: &str,
-    status: Option<&str>,
-    stats: Option<(Option<u32>, Option<u32>)>,
-    selected: bool,
-    action: Option<(Icon, &str, bool)>,
-    indent: Option<f32>,
-    height: f32,
-) -> (egui::Response, bool) {
-    let (r, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    widgets::row_bg(ui, t, r, &response, selected, t.accent_tint);
-    let painter = ui.painter().clone();
-    let cy = r.center().y;
-    let mut x = r.left() + 12.0 + indent.unwrap_or(0.0);
-    if let Some(status) = status {
-        painter.text(
-            pos2(x + 6.0, cy),
-            Align2::CENTER_CENTER,
-            status,
-            theme::mono_medium(10.0),
-            widgets::status_color(t, status),
-        );
-        x += 12.0 + 6.0;
-    }
-    logos::paint_file(
-        &painter,
-        Rect::from_center_size(pos2(x + 7.0, cy), Vec2::splat(14.0)),
-        path,
-        t,
-    );
-    x += 14.0 + 8.0;
-    let mut right = r.right() - 10.0;
-    let mut acted = false;
-    if let Some(action) = action {
-        (acted, right) = row_action(ui, t, &painter, r, &response, selected, action);
-    } else if let Some((add, del)) = stats {
-        let font = theme::mono(10.0);
-        for (text, color) in [
-            (del.filter(|d| *d > 0).map(|d| format!("−{d}")), t.del),
-            (add.filter(|a| *a > 0).map(|a| format!("+{a}")), t.add),
-        ] {
-            if let Some(text) = text {
-                let g = painter.layout_no_wrap(text, font.clone(), color);
-                right -= g.size().x;
-                painter.galley(pos2(right, cy - g.size().y / 2.0), g, color);
-                right -= 6.0;
-            }
-        }
-    }
-    let (dir, base) = widgets::split_path(path);
-    let g = widgets::elided(&painter, base, theme::sans(11.5), t.text1, (right - x).max(20.0));
-    let bw = g.size().x;
-    painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text1);
-    let dir_w = right - x - bw - 8.0;
-    if indent.is_none() && !dir.is_empty() && dir_w > 24.0 {
-        // Show the end of long directories: the closest folders say the most.
-        let mut shown = dir.to_owned();
-        let full = painter.layout_no_wrap(shown.clone(), theme::sans(10.5), t.text3);
-        if full.size().x > dir_w {
-            let chars: Vec<char> = dir.chars().collect();
-            let mut keep = chars.len();
-            while keep > 1 {
-                keep -= 1;
-                shown = format!("…{}", chars[chars.len() - keep..].iter().collect::<String>());
-                if painter
-                    .layout_no_wrap(shown.clone(), theme::sans(10.5), t.text3)
-                    .size()
-                    .x
-                    <= dir_w
-                {
-                    break;
-                }
-            }
-        }
-        painter.text(
-            pos2(x + bw + 8.0, cy + 0.5),
-            Align2::LEFT_CENTER,
-            shown,
-            theme::sans(10.5),
-            t.text3,
-        );
-    }
-    (response.on_hover_text(path), acted)
 }
 
 fn unstaged_file_menu(ui: &mut Ui, file: &FileChange, enabled: bool, out: &mut Vec<Intent>) {
@@ -3298,7 +3206,6 @@ const SUBJECT_H: f32 = 26.0;
 const COMPOSER_CHROME: f32 = 10.0 + SUBJECT_H + 6.0 + 8.0 + 28.0 + 10.0;
 pub(super) const COMPOSER_DEFAULT: f32 = COMPOSER_CHROME + 72.0;
 const COMPOSER_MIN: f32 = COMPOSER_CHROME + 40.0;
-const TREE_INDENT: f32 = 12.0;
 
 #[allow(clippy::too_many_arguments)]
 fn changes_view(
@@ -3463,93 +3370,6 @@ fn change_lists(
     change_group(ui, bottom, t, tab, true, tree, can, out);
 }
 
-enum ChangeRow {
-    Dir {
-        key: String,
-        name: String,
-        depth: usize,
-        open: bool,
-    },
-    File(usize, usize),
-}
-
-/// A listed path and, for renames, where it came from.
-type TreeEntry<'a> = (&'a str, Option<&'a str>);
-
-#[derive(Default)]
-struct DirNode {
-    dirs: std::collections::BTreeMap<String, DirNode>,
-    files: Vec<usize>,
-}
-
-impl DirNode {
-    /// Folders first, then files; single-child folder chains collapse into one row.
-    fn flatten(
-        &self,
-        parent: &str,
-        depth: usize,
-        is_open: &dyn Fn(&str) -> bool,
-        prefix: &str,
-        rows: &mut Vec<ChangeRow>,
-    ) {
-        for (name, mut node) in &self.dirs {
-            let mut name = name.clone();
-            let mut full = if parent.is_empty() {
-                name.clone()
-            } else {
-                format!("{parent}/{name}")
-            };
-            while node.files.is_empty() && node.dirs.len() == 1 {
-                let (next, child) = node.dirs.iter().next().expect("one child");
-                name = format!("{name}/{next}");
-                full = format!("{full}/{next}");
-                node = child;
-            }
-            let key = format!("{prefix}{full}");
-            let open = is_open(&key);
-            rows.push(ChangeRow::Dir { key, name, depth, open });
-            if open {
-                node.flatten(&full, depth + 1, is_open, prefix, rows);
-            }
-        }
-        rows.extend(self.files.iter().map(|&i| ChangeRow::File(i, depth)));
-    }
-}
-
-/// Paths under folder `dir` (renames include their old path), for folder-wide actions.
-fn dir_paths(entries: &[TreeEntry], dir: &str) -> Vec<String> {
-    let under = format!("{dir}/");
-    let mut out = Vec::new();
-    for (path, old) in entries.iter().filter(|(path, _)| path.starts_with(&under)) {
-        if let Some(old) = old {
-            out.push((*old).to_owned());
-        }
-        out.push((*path).to_owned());
-    }
-    out
-}
-
-/// Rows for `entries`: flat, or a folder tree where `is_open(prefix + folder)` decides expansion.
-fn change_rows(entries: &[TreeEntry], tree: bool, is_open: &dyn Fn(&str) -> bool, prefix: &str) -> Vec<ChangeRow> {
-    if !tree {
-        return (0..entries.len()).map(|i| ChangeRow::File(i, 0)).collect();
-    }
-    let mut root = DirNode::default();
-    for (i, (path, _)) in entries.iter().enumerate() {
-        let (dir, _) = widgets::split_path(path);
-        let mut node = &mut root;
-        if !dir.is_empty() {
-            for part in dir.split('/') {
-                node = node.dirs.entry(part.to_owned()).or_default();
-            }
-        }
-        node.files.push(i);
-    }
-    let mut rows = Vec::new();
-    root.flatten("", 0, is_open, prefix, &mut rows);
-    rows
-}
-
 #[allow(clippy::too_many_arguments)]
 fn change_group(
     ui: &mut Ui,
@@ -3613,256 +3433,163 @@ fn change_group(
         );
         return;
     }
-    let prefix = if staged_group { "s:" } else { "u:" };
-    let entries: Vec<TreeEntry> = files.iter().map(|f| (f.path.as_str(), f.old_path.as_deref())).collect();
-    let rows = change_rows(&entries, tree, &|key| !tab.collapsed_dirs.contains(key), prefix);
-    let selected = tab.file.clone();
+    let entries: Vec<Entry> = files
+        .iter()
+        .map(|f| {
+            let status = if f.conflict {
+                "!"
+            } else if staged_group {
+                f.index.as_str()
+            } else if f.worktree == "?" {
+                "U"
+            } else {
+                f.worktree.as_str()
+            };
+            Entry {
+                old_path: f.old_path.clone(),
+                locked: f.conflict,
+                ..Entry::new(&f.path, status)
+            }
+        })
+        .collect();
     let (stage_icon, stage_label) = if staged_group {
         (Icon::Minus, "Unstage")
     } else {
         (Icon::Plus, "Stage")
     };
-    let mut toggled = None;
-    c.spacing_mut().item_spacing.y = 0.0;
-    let row_h = change_row_height(&c);
-    egui::ScrollArea::vertical()
-        .id_salt(("stage", &tab.info.id, staged_group))
-        .auto_shrink([false, false])
-        .show_rows(&mut c, row_h, rows.len(), |ui, range| {
-            for row in &rows[range] {
-                match row {
-                    ChangeRow::Dir { key, name, depth, open } => {
-                        let (response, acted) = dir_row(
-                            ui,
-                            t,
-                            width,
-                            name,
-                            *depth,
-                            *open,
-                            Some((stage_icon, &format!("{stage_label} folder"), can)),
-                            row_h,
-                        );
-                        let paths = || dir_paths(&entries, &key[prefix.len()..]);
-                        if acted {
-                            out.push(Intent::Stage(paths(), staged_group));
-                        } else if response.double_clicked() && can {
-                            // The first click of the pair already toggled the folder;
-                            // toggle it back so a double click only moves it.
-                            out.push(Intent::Stage(paths(), staged_group));
-                            toggled = Some(key.clone());
-                        } else if response.clicked() {
-                            toggled = Some(key.clone());
-                        }
-                        widgets::context_menu(&response, |ui| {
-                            if ui
-                                .add_enabled(can, egui::Button::new(format!("{stage_label} folder")))
-                                .clicked()
-                            {
-                                out.push(Intent::Stage(paths(), staged_group));
-                                ui.close();
-                            }
-                            if ui.button("Copy path").clicked() {
-                                out.push(Intent::Copy(key[prefix.len()..].to_owned(), "Copied path".into()));
-                                ui.close();
-                            }
-                        });
-                    }
-                    &ChangeRow::File(i, depth) => {
-                        let f = &files[i];
-                        let status = if f.conflict {
-                            "!"
-                        } else if staged_group {
-                            f.index.as_str()
-                        } else if f.worktree == "?" {
-                            "U"
-                        } else {
-                            f.worktree.as_str()
-                        };
-                        let is_selected = selected
-                            .as_ref()
-                            .is_some_and(|(p, s)| p == &f.path && *s == staged_group);
-                        let (response, acted) = file_row(
-                            ui,
-                            t,
-                            width,
-                            &f.path,
-                            Some(status),
-                            None,
-                            is_selected,
-                            Some((stage_icon, stage_label, can && !f.conflict)),
-                            tree.then_some(depth as f32 * TREE_INDENT + 12.0),
-                            row_h,
-                        );
-                        let mut paths = vec![f.path.clone()];
-                        if let Some(old) = &f.old_path {
-                            paths.insert(0, old.clone());
-                        }
-                        if acted || (response.double_clicked() && can && !f.conflict) {
-                            out.push(Intent::Stage(paths, staged_group));
-                        } else if response.clicked() {
-                            if can && f.conflict {
-                                out.push(Intent::ResolveConflict(f.path.clone()));
-                            } else {
-                                out.push(Intent::LoadFile(f.path.clone(), staged_group));
-                            }
-                        }
-                        widgets::context_menu(&response, |ui| {
-                            if !staged_group {
-                                unstaged_file_menu(ui, f, can, out);
-                            }
-                            ignore_menu(ui, f, can, out);
-                            if ui
-                                .add_enabled(can && !f.conflict, egui::Button::new(stage_label))
-                                .clicked()
-                            {
-                                out.push(Intent::Stage(vec![f.path.clone()], staged_group));
-                                ui.close();
-                            }
-                            if ui
-                                .add_enabled(can && f.worktree != "D", egui::Button::new("Open in editor"))
-                                .clicked()
-                            {
-                                out.push(Intent::External(true, Some(f.path.clone())));
-                                ui.close();
-                            }
-                            let (tool, merge) = if f.conflict {
-                                ("Open in merge tool", true)
-                            } else {
-                                ("Open in diff tool", false)
-                            };
-                            if ui
-                                .add_enabled(can && f.index != "?" && !f.submodule, egui::Button::new(tool))
-                                .clicked()
-                            {
-                                out.push(Intent::Mutate(
-                                    if merge { "Open merge tool" } else { "Open diff tool" },
-                                    Request::ExternalTool {
-                                        repo: tab.info.id.clone(),
-                                        merge,
-                                        path: f.path.clone(),
-                                        staged: staged_group,
-                                        oid: None,
-                                    },
-                                    Then::Refresh,
-                                ));
-                                ui.close();
-                            }
-                            ui.separator();
-                            if ui
-                                .add_enabled(can && !f.conflict, egui::Button::new("Stash this file…"))
-                                .clicked()
-                            {
-                                let mut paths = vec![f.path.clone()];
-                                paths.extend(f.old_path.clone());
-                                out.push(Intent::StashPaths(paths));
-                                ui.close();
-                            }
-                            if f.index != "?" && crate::git::validate_oid(&tab.status.head).is_ok() {
-                                let path = f.old_path.clone().unwrap_or_else(|| f.path.clone());
-                                if ui.button("File history…").clicked() {
-                                    out.push(power::Load::FileHistory(tab.status.head.clone(), path, 0).intent());
-                                    ui.close();
-                                }
-                            }
-                            if f.worktree != "D"
-                                && !f.submodule
-                                && ui
-                                    .add_enabled(tab.info.trusted, egui::Button::new("Blame working copy…"))
-                                    .on_disabled_hover_text("Trust this repository to blame uncommitted files")
-                                    .clicked()
-                            {
-                                out.push(power::Load::blame(String::new(), f.path.clone()).intent());
-                                ui.close();
-                            }
-                            ui.separator();
-                            if ui.button("Copy path").clicked() {
-                                out.push(Intent::Copy(f.path.clone(), "Copied path".into()));
-                                ui.close();
-                            }
-                        });
-                    }
-                }
-            }
-        });
-    if let Some(key) = toggled {
-        toggle(&mut tab.collapsed_dirs, key);
-    }
-}
-
-/// Folder row in the tree: chevron · folder icon · name · hover stage button.
-#[allow(clippy::too_many_arguments)]
-fn dir_row(
-    ui: &mut Ui,
-    t: &Theme,
-    width: f32,
-    name: &str,
-    depth: usize,
-    open: bool,
-    action: Option<(Icon, &str, bool)>,
-    height: f32,
-) -> (egui::Response, bool) {
-    let (r, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    widgets::row_bg(ui, t, r, &response, false, t.press);
-    let painter = ui.painter().clone();
-    let cy = r.center().y;
-    let mut x = r.left() + 10.0 + depth as f32 * TREE_INDENT;
-    icons::paint(
-        &painter,
-        Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(12.0)),
-        if open { Icon::ChevDown } else { Icon::ChevRight },
-        t.text3,
-    );
-    x += 16.0;
-    icons::paint(
-        &painter,
-        Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(13.0)),
-        Icon::Folder,
-        t.folder,
-    );
-    x += 18.0;
-    let (acted, right) = match action {
-        Some(action) => row_action(ui, t, &painter, r, &response, false, action),
-        None => (false, r.right() - 10.0),
+    // Taken out of the tab for the call, since the menus below read the rest of it.
+    let mut state = std::mem::take(if staged_group {
+        &mut tab.trees.staged
+    } else {
+        &mut tab.trees.unstaged
+    });
+    state.sync(tree, &entries, || entries.clone());
+    let view = tree::View {
+        row_height: change_row_height(&c),
+        compact: compact(&c),
+        selected: tab
+            .file
+            .as_ref()
+            .filter(|(_, staged)| *staged == staged_group)
+            .map(|(path, _)| path.as_str()),
+        action: Some((stage_icon, stage_label, can)),
+        fill: t.surface1,
     };
-    let g = widgets::elided(&painter, name, theme::sans(11.5), t.text2, (right - x).max(20.0));
-    painter.galley(pos2(x, cy - g.size().y / 2.0), g, t.text2);
-    (response, acted)
+    // Renames move together with the path they came from.
+    let paths = |indices: &[usize]| -> Vec<String> {
+        indices
+            .iter()
+            .flat_map(|&i| files[i].old_path.iter().chain([&files[i].path]).cloned())
+            .collect()
+    };
+    let salt = ("stage", &tab.info.id, staged_group);
+    let event = state.show(&mut c, t, &background, salt, &view, &mut |ui, target| match target {
+        tree::Target::File(i) => change_file_menu(ui, tab, &files[i], staged_group, can, out),
+        tree::Target::Folder { path, files } => {
+            if ui
+                .add_enabled(can, egui::Button::new(format!("{stage_label} folder")))
+                .clicked()
+            {
+                out.push(Intent::Stage(paths(&files), staged_group));
+                ui.close();
+            }
+            if ui.button("Copy path").clicked() {
+                out.push(Intent::Copy(path.to_owned(), "Copied path".into()));
+                ui.close();
+            }
+        }
+    });
+    match event {
+        Some(tree::Event::Act(indices)) => out.push(Intent::Stage(paths(&indices), staged_group)),
+        Some(tree::Event::Open(i)) if can && files[i].conflict => {
+            out.push(Intent::ResolveConflict(files[i].path.clone()));
+        }
+        Some(tree::Event::Open(i) | tree::Event::Show(i)) => {
+            out.push(Intent::LoadFile(files[i].path.clone(), staged_group));
+        }
+        None => {}
+    }
+    if staged_group {
+        tab.trees.staged = state;
+    } else {
+        tab.trees.unstaged = state;
+    }
 }
 
-/// Hover-revealed icon button at a row's right edge; returns (clicked, space left of it).
-fn row_action(
-    ui: &mut Ui,
-    t: &Theme,
-    painter: &egui::Painter,
-    r: Rect,
-    response: &egui::Response,
-    selected: bool,
-    (icon, tip, enabled): (Icon, &str, bool),
-) -> (bool, f32) {
-    let compact = compact(ui);
-    let size = if compact { 36.0 } else { r.height().min(20.0) };
-    let br = Rect::from_center_size(pos2(r.right() - 6.0 - size / 2.0, r.center().y), Vec2::splat(size));
-    let show = compact || response.hovered() || selected || ui.rect_contains_pointer(br);
-    let b = ui.interact(
-        br,
-        response.id.with("act"),
-        if enabled { Sense::click() } else { Sense::hover() },
-    );
-    if show {
-        if b.hovered() && enabled {
-            painter.rect_filled(br, 4, t.press);
-        }
-        icons::paint(
-            painter,
-            Rect::from_center_size(br.center(), Vec2::splat(14.0)),
-            icon,
-            with_alpha(
-                if b.hovered() { t.text1 } else { t.text2 },
-                if enabled { 1.0 } else { 0.4 },
-            ),
-        );
+fn change_file_menu(ui: &mut Ui, tab: &Tab, f: &FileChange, staged_group: bool, can: bool, out: &mut Vec<Intent>) {
+    let stage_label = if staged_group { "Unstage" } else { "Stage" };
+    if !staged_group {
+        unstaged_file_menu(ui, f, can, out);
     }
-    (b.on_hover_text(tip).clicked(), br.left() - 4.0)
+    ignore_menu(ui, f, can, out);
+    if ui
+        .add_enabled(can && !f.conflict, egui::Button::new(stage_label))
+        .clicked()
+    {
+        out.push(Intent::Stage(vec![f.path.clone()], staged_group));
+        ui.close();
+    }
+    if ui
+        .add_enabled(can && f.worktree != "D", egui::Button::new("Open in editor"))
+        .clicked()
+    {
+        out.push(Intent::External(true, Some(f.path.clone())));
+        ui.close();
+    }
+    let (tool, merge) = if f.conflict {
+        ("Open in merge tool", true)
+    } else {
+        ("Open in diff tool", false)
+    };
+    if ui
+        .add_enabled(can && f.index != "?" && !f.submodule, egui::Button::new(tool))
+        .clicked()
+    {
+        out.push(Intent::Mutate(
+            if merge { "Open merge tool" } else { "Open diff tool" },
+            Request::ExternalTool {
+                repo: tab.info.id.clone(),
+                merge,
+                path: f.path.clone(),
+                staged: staged_group,
+                oid: None,
+            },
+            Then::Refresh,
+        ));
+        ui.close();
+    }
+    ui.separator();
+    if ui
+        .add_enabled(can && !f.conflict, egui::Button::new("Stash this file…"))
+        .clicked()
+    {
+        let mut paths = vec![f.path.clone()];
+        paths.extend(f.old_path.clone());
+        out.push(Intent::StashPaths(paths));
+        ui.close();
+    }
+    if f.index != "?" && crate::git::validate_oid(&tab.status.head).is_ok() {
+        let path = f.old_path.clone().unwrap_or_else(|| f.path.clone());
+        if ui.button("File history…").clicked() {
+            out.push(power::Load::FileHistory(tab.status.head.clone(), path, 0).intent());
+            ui.close();
+        }
+    }
+    if f.worktree != "D"
+        && !f.submodule
+        && ui
+            .add_enabled(tab.info.trusted, egui::Button::new("Blame working copy…"))
+            .on_disabled_hover_text("Trust this repository to blame uncommitted files")
+            .clicked()
+    {
+        out.push(power::Load::blame(String::new(), f.path.clone()).intent());
+        ui.close();
+    }
+    ui.separator();
+    if ui.button("Copy path").clicked() {
+        out.push(Intent::Copy(f.path.clone(), "Copied path".into()));
+        ui.close();
+    }
 }
 
 /// Summary, description and commit button; the description takes the spare height.
@@ -4398,68 +4125,5 @@ fn status_pill(app: &mut App, ui: &mut Ui, full: Rect, t: &Theme) {
             with_alpha(t.add, alpha),
         );
         painter.galley(pos2(r.left() + 36.0, r.center().y - g.size().y / 2.0), g, t.text1);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn file(path: &str) -> FileChange {
-        FileChange {
-            path: path.into(),
-            old_path: None,
-            index: " ".into(),
-            worktree: "M".into(),
-            conflict: false,
-            submodule: false,
-        }
-    }
-
-    fn describe(rows: &[ChangeRow], entries: &[TreeEntry]) -> Vec<String> {
-        rows.iter()
-            .map(|row| match row {
-                ChangeRow::Dir { key, name, depth, .. } => {
-                    format!("{depth}:{name}/ ({})", dir_paths(entries, &key[2..]).len())
-                }
-                ChangeRow::File(i, depth) => format!("{depth}:{}", entries[*i].0),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn change_tree_groups_folders_first_and_compacts_chains() {
-        let files: Vec<_> = [
-            "README.md",
-            "src/ui/views.rs",
-            "src/ui/diff.rs",
-            "src/lib.rs",
-            "docs/a/b/c.md",
-        ]
-        .into_iter()
-        .map(file)
-        .collect();
-        let files: Vec<TreeEntry> = files.iter().map(|f| (f.path.as_str(), f.old_path.as_deref())).collect();
-        let rows = change_rows(&files, true, &|_| true, "u:");
-        assert_eq!(
-            describe(&rows, &files),
-            [
-                "0:docs/a/b/ (1)",
-                "1:docs/a/b/c.md",
-                "0:src/ (3)",
-                "1:ui/ (2)",
-                "2:src/ui/views.rs",
-                "2:src/ui/diff.rs",
-                "1:src/lib.rs",
-                "0:README.md",
-            ]
-        );
-        let collapsed = |key: &str| key != "u:src";
-        let rows = change_rows(&files, true, &collapsed, "u:");
-        assert_eq!(
-            describe(&rows, &files),
-            ["0:docs/a/b/ (1)", "1:docs/a/b/c.md", "0:src/ (3)", "0:README.md"]
-        );
-        assert_eq!(change_rows(&files, false, &collapsed, "u:").len(), files.len());
     }
 }
