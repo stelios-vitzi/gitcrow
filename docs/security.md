@@ -1,6 +1,6 @@
 # Security verification — 28 November 2026
 
-This is a development alpha. **Do not label it vulnerability-free or release-ready.** `Cargo.lock` records the exact resolved dependency graph.
+GitCrow is new software. **Do not label it vulnerability-free.** `Cargo.lock` records the exact resolved dependency graph.
 
 ## Attack surface after the native rewrite
 
@@ -64,12 +64,12 @@ GitHub, the TLS chain and the release page are therefore not trusted on their ow
 
 ## Production release procedure
 
-GitHub Actions publishes development prereleases as unsigned packages. Complete the following before distributing a signed production release.
+Releases have signed update checksums, but their Windows packages have no code-signing certificate. Work through the following for each stable release.
 
 1. Update to the latest compatible stable crates (`cargo update`) and run fmt, clippy and the full test suite on all three OSes.
 2. Run `cargo audit --deny warnings`. Review every entry in `.cargo/audit.toml`, and remove any exception that is no longer needed.
 3. Recheck Git advisories and the supported OS and GPU driver baselines.
 4. Exercise real HTTPS/SSH credentials, signed commits, PTY behaviour and packaged builds on every target platform.
-5. Configure signing and notarisation through CI secrets (`WINDOWS_CERTIFICATE`, `MACOS_CERTIFICATE`, the Apple notarisation secrets) and the minisign key (`MINISIGN_SECRET_KEY`, plus the `UPDATE_PUBLIC_KEY` variable). Never commit signing keys.
+5. Configure signing and notarisation through CI secrets (`WINDOWS_CERTIFICATE`, `MACOS_CERTIFICATE`, the Apple notarisation secrets) and the minisign key (`GITCROW_MINISIGN_SECRET_KEY`, plus the `GITCROW_UPDATE_PUBLIC_KEY` variable, in `desktop-builder`). Never commit signing keys.
 
 Repository trust lets hooks, filters, helper programs, signing and terminals run with the user's OS permissions. It is a consent boundary, not a sandbox for trusted programs. Don't open unknown repositories with an outdated system Git. Revoking trust closes the active terminal and disables writes. It cannot undo code that already ran, or stop a Git operation that is already in progress.

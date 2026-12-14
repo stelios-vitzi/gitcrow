@@ -2,11 +2,11 @@
 
 A quiet, capable desktop Git client for Windows, macOS and Linux. It is a single native Rust executable: the UI is drawn with [egui](https://github.com/emilk/egui) on OpenGL, Git runs as the system `git` binary, and preferences live in a small SQLite file. There is no webview or JavaScript runtime.
 
-GitCrow is a **development alpha**. It supports daily Git work and in-app merge and rebase recovery. See [the backlog](docs/backlog.md), [security notes](docs/security.md), and [validation status](docs/status.md) before relying on it.
+GitCrow is new software. It supports daily Git work and in-app merge and rebase recovery. See [the backlog](docs/backlog.md), [security notes](docs/security.md), and [validation status](docs/status.md) before relying on it.
 
 ## Install
 
-Download an installer from [Releases](../../releases). Each one asks whether to install for you only (no administrator rights) or for all users.
+Download an installer from [Releases](../../releases). macOS packages are not published yet; on a Mac, build from source. Each installer asks whether to install for you only (no administrator rights) or for all users.
 
 | OS | File | Silent, just me | Silent, all users |
 | --- | --- | --- | --- |
