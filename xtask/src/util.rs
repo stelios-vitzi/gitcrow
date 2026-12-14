@@ -117,6 +117,9 @@ pub fn copy(from: &Path, to: &Path) -> Result<()> {
 }
 
 pub fn write(path: &Path, text: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("creating {}: {e}", parent.display()))?;
+    }
     std::fs::write(path, text).map_err(|e| format!("writing {}: {e}", path.display()))
 }
 
