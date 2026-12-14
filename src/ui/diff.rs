@@ -577,7 +577,7 @@ impl Doc {
                         if bg.a() > 0 {
                             painter.rect_filled(band, 0.0, bg);
                         }
-                        let num_color = with_alpha(t.text3, 0.8);
+                        let num_color = t.text3;
                         let number = |n: u32| if n == 0 { String::new() } else { n.to_string() };
                         let mut x = x0;
                         let put_number = |n: u32, x: f32| {

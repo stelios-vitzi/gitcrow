@@ -16,6 +16,7 @@ mod terminal;
 mod theme;
 mod time;
 mod tools;
+mod tree;
 mod updates;
 mod views;
 mod widgets;
@@ -101,6 +102,27 @@ pub enum Scope {
     Branches,
 }
 
+/// Folder, cursor and scroll state of a repository's file trees.
+pub struct Trees {
+    pub unstaged: tree::State,
+    pub staged: tree::State,
+    /// Files changed by the selected commit.
+    pub commit: tree::State,
+    /// Every file at the selected commit; folders start closed.
+    pub snapshot: tree::State,
+}
+
+impl Default for Trees {
+    fn default() -> Self {
+        Self {
+            unstaged: tree::State::default(),
+            staged: tree::State::default(),
+            commit: tree::State::default(),
+            snapshot: tree::State::closed(),
+        }
+    }
+}
+
 pub struct Tab {
     pub info: Repository,
     pub status: Status,
@@ -150,10 +172,7 @@ pub struct Tab {
     pub terminal: Option<terminal::TermView>,
     pub scroll_to_selected: bool,
     pub open_groups: HashSet<String>,
-    /// Collapsed folders in the changes trees, keyed `u:`/`s:`/`c:` + path.
-    pub collapsed_dirs: HashSet<String>,
-    /// Expanded folders in the commit's full file tree (collapsed by default).
-    pub expanded_dirs: HashSet<String>,
+    pub trees: Trees,
 }
 
 impl Tab {
@@ -216,8 +235,7 @@ impl Tab {
             terminal: None,
             scroll_to_selected: false,
             open_groups: HashSet::from(["remote:origin".to_owned()]),
-            collapsed_dirs: HashSet::new(),
-            expanded_dirs: HashSet::new(),
+            trees: Trees::default(),
         }
     }
     pub fn can_write(&self) -> bool {
@@ -327,7 +345,11 @@ pub enum Intent {
     StageHunk(u32),
     DiscardFile(String, DiscardTarget),
     DiscardHunk(u32),
-    Ignore(String, IgnoreTarget),
+    /// Add a .gitignore rule; `true` also stops tracking the matching files.
+    Ignore(String, IgnoreTarget, bool),
+    /// Open the template picker (true when the repository already has a .gitignore).
+    GitignoreDialog(bool),
+    IgnoreTemplates(Vec<String>),
     Commit,
     /// Toggle amending HEAD from the commit composer.
     SetAmend(bool),
@@ -610,16 +632,11 @@ impl App {
 
     fn paint_logo(&self, painter: &egui::Painter, rect: egui::Rect) {
         if let Some(logo) = &self.logo {
-            let tint = if self.t.dark {
-                self.t.text2
-            } else {
-                egui::Color32::from_rgb(46, 59, 66)
-            };
             painter.image(
                 logo.id(),
                 rect,
                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                tint,
+                self.t.accent_text,
             );
         }
     }
@@ -2175,12 +2192,32 @@ Recent log:
                     ));
                 }
             }
-            Intent::Ignore(path, target) => {
+            Intent::Ignore(path, target, untrack) => {
                 if let Some(repo) = self.repo_id() {
                     self.mutate(
                         "Add .gitignore rule",
-                        Request::Ignore { repo, path, target },
-                        Some("Added rule to .gitignore".into()),
+                        Request::Ignore {
+                            repo,
+                            path,
+                            target,
+                            untrack,
+                        },
+                        Some(if untrack {
+                            "Added rule to .gitignore and stopped tracking".into()
+                        } else {
+                            "Added rule to .gitignore".into()
+                        }),
+                        Then::Refresh,
+                    );
+                }
+            }
+            Intent::GitignoreDialog(exists) => self.overlay = overlays::Overlay::gitignore(exists),
+            Intent::IgnoreTemplates(templates) => {
+                if let Some(repo) = self.repo_id() {
+                    self.mutate(
+                        "Add .gitignore templates",
+                        Request::IgnoreTemplates { repo, templates },
+                        Some("Updated .gitignore".into()),
                         Then::Refresh,
                     );
                 }

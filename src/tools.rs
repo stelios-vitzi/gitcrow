@@ -258,9 +258,15 @@ pub fn bisect(git: &Git) -> Result<BisectState> {
 }
 
 /// The culprit recorded by `git bisect log` once the search has finished.
+/// Newer Git versions quote the term: `# first 'bad' commit: [`.
 fn first_bad(log: &str) -> Option<String> {
     log.lines()
-        .filter_map(|line| line.strip_prefix("# first bad commit: [")?.split(']').next())
+        .filter_map(|line| {
+            line.strip_prefix("# first bad commit: [")
+                .or_else(|| line.strip_prefix("# first 'bad' commit: ["))?
+                .split(']')
+                .next()
+        })
         .find(|oid| validate_oid(oid).is_ok())
         .map(str::to_owned)
 }
@@ -544,8 +550,10 @@ mod tests {
     #[test]
     fn finds_first_bad_commit_in_log() {
         let oid = "b".repeat(40);
-        let log = format!("git bisect start\n# first bad commit: [{oid}] Break things\n");
-        assert_eq!(first_bad(&log), Some(oid));
+        for label in ["first bad commit", "first 'bad' commit"] {
+            let log = format!("git bisect start\n# {label}: [{oid}] Break things\n");
+            assert_eq!(first_bad(&log), Some(oid.clone()));
+        }
         assert_eq!(first_bad("git bisect start\n"), None);
     }
 }

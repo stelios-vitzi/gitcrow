@@ -22,6 +22,8 @@ pub enum Overlay {
     /// The tab bar's + button: open, clone or initialize a repository.
     AddRepository,
     Update,
+    /// Pick built-in .gitignore templates to create or extend the root .gitignore.
+    Gitignore(GitignoreForm),
 }
 
 pub struct Palette {
@@ -42,6 +44,12 @@ pub struct BranchForm {
     name: String,
     target: String,
     confirmed: bool,
+    focus: bool,
+}
+pub struct GitignoreForm {
+    exists: bool,
+    query: String,
+    selected: Vec<&'static str>,
     focus: bool,
 }
 pub struct IdentityForm {
@@ -78,6 +86,14 @@ impl Overlay {
             name,
             target,
             confirmed: false,
+            focus: true,
+        })
+    }
+    pub fn gitignore(exists: bool) -> Self {
+        Self::Gitignore(GitignoreForm {
+            exists,
+            query: String::new(),
+            selected: Vec::new(),
             focus: true,
         })
     }
@@ -185,6 +201,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Overlay::Identity(form) => identity_dialog(app, ctx, &t, form),
         Overlay::Update => super::updates::show(app, ctx, &t),
         Overlay::AddRepository => add_repository_dialog(app, ctx, &t),
+        Overlay::Gitignore(form) => gitignore_dialog(app, ctx, &t, form),
     }
     if matches!(app.overlay, Overlay::None)
         && let Some(error) = app.error.clone()
@@ -1650,6 +1667,108 @@ fn identity_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: Identit
         Some(false) => {}
         None if closed => {}
         None => app.overlay = Overlay::Identity(f),
+    }
+}
+
+fn gitignore_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: GitignoreForm) {
+    use crate::ignore_templates::{GROUPS, TEMPLATES};
+    let mut result = None;
+    let title = if f.exists {
+        "Add to .gitignore"
+    } else {
+        "Create .gitignore"
+    };
+    let closed = dialog(ctx, t, "gitignore", title, 520.0, |ui| {
+        let w = ui.available_width();
+        ui.label(
+            egui::RichText::new(if f.exists {
+                "Choose the languages, frameworks and tools this project uses. Their rules are appended to the root .gitignore; rules it already has are skipped."
+            } else {
+                "Choose the languages, frameworks and tools this project uses. Their rules are combined into a new .gitignore at the repository root."
+            })
+            .color(t.text2),
+        );
+        ui.add_space(6.0);
+        let r = widgets::field(
+            ui,
+            t,
+            Id::unique("gitignore-query"),
+            &mut f.query,
+            "Filter templates",
+            Some(Icon::Search),
+            w,
+            30.0,
+            false,
+        );
+        if std::mem::take(&mut f.focus) {
+            r.request_focus();
+        }
+        let q = f.query.trim().to_lowercase();
+        let matches = |name: &str| q.is_empty() || name.to_lowercase().contains(&q);
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical()
+            .id_salt("gitignore-templates")
+            .max_height(340.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let mut any = false;
+                for group in GROUPS {
+                    let items: Vec<_> = TEMPLATES
+                        .iter()
+                        .filter(|tpl| tpl.group == group && matches(tpl.name))
+                        .collect();
+                    if items.is_empty() {
+                        continue;
+                    }
+                    any = true;
+                    label(ui, t, group);
+                    let col_w = (ui.available_width() - 8.0) / 3.0;
+                    for row in items.chunks(3) {
+                        ui.horizontal(|ui| {
+                            for tpl in row {
+                                ui.allocate_ui(vec2(col_w, 22.0), |ui| {
+                                    let mut on = f.selected.contains(&tpl.name);
+                                    if widgets::check(ui, t, &mut on, tpl.name).changed() {
+                                        if on {
+                                            f.selected.push(tpl.name);
+                                        } else {
+                                            f.selected.retain(|name| *name != tpl.name);
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    }
+                    ui.add_space(4.0);
+                }
+                if !any {
+                    ui.label(egui::RichText::new("No templates match this filter.").color(t.text3));
+                }
+            });
+        ui.add_space(4.0);
+        let summary = if f.selected.is_empty() {
+            "Nothing selected yet".to_owned()
+        } else {
+            f.selected.join(", ")
+        };
+        ui.label(egui::RichText::new(summary).font(theme::sans(10.5)).color(t.text3));
+        let primary = if f.exists { "Add rules" } else { "Create .gitignore" };
+        result = buttons(
+            ui,
+            t,
+            "Cancel",
+            primary,
+            !f.selected.is_empty() && app.busy.is_none(),
+            false,
+        );
+    });
+    match result {
+        Some(true) => app.intents.push(Intent::IgnoreTemplates(
+            f.selected.iter().map(|s| (*s).to_owned()).collect(),
+        )),
+        Some(false) => {}
+        None if closed => {}
+        None => app.overlay = Overlay::Gitignore(f),
     }
 }
 

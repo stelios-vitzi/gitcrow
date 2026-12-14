@@ -111,3 +111,28 @@ Items are listed in the suggested build order. Earlier sections provide storage 
 ## Deliberate exclusions
 
 Full source editing, arbitrary individual-line staging, provider pull requests and bundled Git remain out of scope. Automatic updates moved into Milestone 3. Files with unsupported encodings or platform-invalid names require external tools. Binary/new/deleted/renamed files stage as whole files.
+
+# Milestone 4: working releases and everyday gaps
+
+From a review on December 13, 2026. Items are listed in the suggested build order.
+
+## 1. Broken now
+
+- [ ] Release workflow: `.github/workflows/desktop-release.yml` is invalid YAML at line 81 (the `printf '%s\n'` holds a real line break), so every run fails at once and no release exists. The updater and the README download link depend on it.
+- [ ] Bisect: the first bad commit is never shown on newer Git. The log line changed from `# first bad commit: [` to `# first 'bad' commit: [`, and `first_bad()` in `src/tools.rs` matches only the old form. Accept both. Fails in CI on Git 2.56.1, passes on 2.46.2.
+- [ ] Askpass: `git_can_invoke_the_packaged_helper_from_a_path_with_spaces` fails on the macOS x64 runner only ("unable to read askpass response"). Cause unknown; check whether real credential prompts are affected.
+- [ ] Get CI green on all platforms. The packaged `smoke` job is skipped until the `desktop` jobs pass, so the all-users MSI, macOS `.pkg` and Linux installers are still untested.
+- [ ] Publish a first pre-release and test a real update end to end.
+
+## 2. Missing features
+
+- [ ] Undo for the last commit, reset, branch deletion and similar actions. Recovery refs and the recovery history dialog exist, but the dialog only offers "Create branch here".
+- [ ] Drop and edit (split) in interactive rebase, which supports only pick, reword, squash and fixup.
+- [ ] Diff options: ignore whitespace (blame only today), adjustable context (fixed at 3 lines), and find in diff.
+- [ ] Line staging. Currently a deliberate exclusion (see above); decide whether to bring it into scope.
+- [ ] Open a commit, file or "create pull request" page on GitHub/GitLab in the browser. Links only, no provider API.
+- [ ] Keyboard shortcuts for staging, fetch/pull/push, switching tabs and search, plus a shortcut list.
+- [ ] Commit extras: co-authors, sign-off, commit templates, and skipping hooks.
+- [ ] Filter boxes for sidebar branches and changed files.
+
+Signing certificates, the screen-reader review and the manual credential/signing checks stay under the Milestone 3 release gates.

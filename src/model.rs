@@ -859,6 +859,14 @@ pub enum Request {
         repo: String,
         path: String,
         target: IgnoreTarget,
+        /// Also remove the now-ignored files from the index (they stay on disk).
+        #[serde(default)]
+        untrack: bool,
+    },
+    /// Append built-in .gitignore templates by name.
+    IgnoreTemplates {
+        repo: String,
+        templates: Vec<String>,
     },
     Reset {
         repo: String,

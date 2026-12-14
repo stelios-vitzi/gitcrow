@@ -6,11 +6,11 @@ use eframe::egui::{
 };
 use std::sync::Arc;
 
-/// Neutral hue (the mockup's `--H`): the faint cool tint in canvases, surfaces and text.
-const H: f32 = 256.0;
-/// Accent hue: the complement of the neutral hue, a warm amber-gold that stands off the
-/// cool canvas instead of blending into it.
-const ACCENT_H: f32 = (H + 180.0) % 360.0;
+/// Neutral hue (the mockup's `--H`): the indigo tint in canvases, surfaces and text.
+const H: f32 = 280.0;
+/// Accent hue: a blue-violet periwinkle, next to the neutral hue so the whole UI reads as
+/// one family. The accent stands out by chroma and lightness, not by a clashing hue.
+const ACCENT_H: f32 = 284.0;
 
 /// OKLCH to linear sRGB (unclamped).
 fn oklch_linear(l: f32, c: f32, h: f32) -> [f32; 3] {
@@ -57,41 +57,52 @@ fn acc(l: f32, c: f32, a: f32) -> Color32 {
 /// Number of distinct branch colours in the history graph.
 pub const LANE_COLORS: usize = 12;
 
-/// Branch colours: vivid, each hue at the most saturated colour sRGB can show for it.
-/// Every hue peaks at its own lightness (blues and violets dark, yellows and greens
-/// light), so instead of forcing one shared lightness, which turns yellows olive and
-/// blues pastel, each hue takes the lightness of its chroma peak within `lo..=hi`, the
-/// band that stays legible on the theme's canvas. Chroma is capped at `cap` so magentas
-/// and reds don't glare. Hues are 30° apart and visited in 150° steps, so neighbouring
-/// indices land far apart on the wheel. Index 0 (usually main) is `main`, the muted
-/// accent itself, so the default branch reads calm while the side branches stay vivid.
-fn lane_palette(lo: f32, hi: f32, cap: f32, main: Color32) -> [Color32; LANE_COLORS] {
+/// Branch hues after the accent: an arc from teal through blue and violet to soft rose,
+/// 18° apart, skipping the accent's own neighbourhood. Ordered so that neighbouring
+/// indices land far apart on the arc.
+const LANE_HUES: [f32; LANE_COLORS - 1] = [188.0, 344.0, 242.0, 20.0, 206.0, 326.0, 170.0, 2.0, 224.0, 308.0, 260.0];
+
+/// Branch colours: soft, at most `cap` chroma (less where sRGB can't show it). Hues that
+/// sit side by side on the arc alternate between the `deep` and `pale` lightness, so close
+/// hues still differ. Index 0 (usually main) is `main`, the accent itself.
+fn lane_palette(deep: f32, pale: f32, cap: f32, main: Color32) -> [Color32; LANE_COLORS] {
     let in_gamut = |l: f32, c: f32, h: f32| oklch_linear(l, c, h).iter().all(|v| (-0.001..=1.001).contains(v));
-    let max_chroma = |l: f32, h: f32| {
-        let (mut a, mut b) = (0.0f32, 0.4f32);
-        for _ in 0..20 {
-            let m = (a + b) / 2.0;
-            if in_gamut(l, m, h) { a = m } else { b = m }
-        }
-        a
-    };
     std::array::from_fn(|i| {
         if i == 0 {
             return main;
         }
-        let h = (ACCENT_H + ((i * 5) % LANE_COLORS) as f32 * 30.0) % 360.0;
-        let steps = ((hi - lo) / 0.01).round() as usize;
-        let (mut best_c, mut best_l) = (0.0, lo);
-        for s in 0..=steps {
-            let l = lo + s as f32 * 0.01;
-            let c = max_chroma(l, h);
-            // Only move lighter for a real gain, so flat peaks keep the darker, more legible end.
-            if c > best_c + 0.004 {
-                (best_c, best_l) = (c, l);
-            }
+        let h = LANE_HUES[i - 1];
+        // 170, 206, 242, 308, 344, 20 are deep; the hues between them are pale.
+        let l = if matches!(h as u32, 170 | 206 | 242 | 308 | 344 | 20) {
+            deep
+        } else {
+            pale
+        };
+        let mut c = cap;
+        while c > 0.0 && !in_gamut(l, c, h) {
+            c -= 0.005;
         }
-        oklch(best_l, (best_c * 0.98).min(cap), h, 1.0)
+        oklch(l, c, h, 1.0)
     })
+}
+
+/// WCAG relative luminance of an opaque colour.
+fn luminance(c: Color32) -> f32 {
+    let lin = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+}
+
+/// WCAG contrast ratio between two opaque colours (1 to 21).
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
@@ -135,121 +146,119 @@ pub struct Theme {
     pub syn_var: Color32,
     pub scrim: Color32,
     pub danger: Color32,
-    /// Tag chips: warm amber, same chroma family as the accent.
+    /// Tag chips: plum, the warm end of the palette, apart from most branch colours.
     pub tag: Color32,
     /// Commit hashes: the accent hue at low chroma, so ids read as data, not as links.
     pub hash: Color32,
-    /// Folder glyphs in file trees: a warm, sunny yellow.
+    /// Folder glyphs in file trees: a soft blue, quieter than the accent.
     pub folder: Color32,
+    /// Yellow in the terminal, where programs pick the colour by name.
+    pub ansi_yellow: Color32,
     shadow_color: (f32, f32),
 }
 
-// Palette rule: neutrals stay almost colourless (chroma <= 0.01) so the colour that is
-// there reads clean and bright; everything that means something (accent, lanes, status,
-// syntax, folders, tags) is saturated (chroma ~0.15-0.20) at one shared lightness per theme.
+// Palette rule: everything sits on the cool side of the wheel around one indigo. Neutrals
+// carry a light tint of it (chroma <= 0.05); colours that mean something (accent, lanes,
+// status, syntax, folders, tags) stay soft (chroma ~0.08-0.16) and lean teal for added,
+// rose for removed, blue for modified and orchid for renamed. Contrast comes from
+// lightness: the tests below hold text at 4.5:1 and glyphs at 3:1 on every surface.
 impl Theme {
     pub fn light() -> Self {
         Self {
             dark: false,
-            canvas: n(0.952, 0.008, 1.0),
-            canvas_glow: n(0.992, 0.014, 1.0),
-            surface1: n(0.991, 0.004, 1.0),
-            surface2: n(0.997, 0.002, 1.0),
-            sunken: n(0.952, 0.008, 1.0),
-            hover: n(0.50, 0.02, 0.06),
-            press: n(0.50, 0.02, 0.10),
-            hairline: n(0.50, 0.01, 0.09),
-            text1: n(0.22, 0.010, 1.0),
-            text2: n(0.42, 0.012, 1.0),
-            text3: n(0.53, 0.012, 1.0),
-            accent: acc(0.74, 0.12, 1.0),
-            accent_hover: acc(0.78, 0.12, 1.0),
-            accent_text: acc(0.50, 0.09, 1.0),
-            on_accent: n(0.22, 0.010, 1.0),
-            accent_tint: acc(0.74, 0.12, 0.20),
-            accent_glow: acc(0.78, 0.12, 0.28),
-            focus_ring: acc(0.62, 0.11, 0.70),
-            add: oklch(0.56, 0.16, 150.0, 1.0),
-            del: oklch(0.56, 0.20, 25.0, 1.0),
-            modified: oklch(0.64, 0.15, 65.0, 1.0),
-            renamed: oklch(0.55, 0.20, 300.0, 1.0),
-            add_bg: oklch(0.72, 0.16, 150.0, 0.16),
-            del_bg: oklch(0.68, 0.18, 25.0, 0.14),
-            add_mark: oklch(0.56, 0.16, 150.0, 0.26),
-            del_mark: oklch(0.56, 0.20, 25.0, 0.26),
-            lanes: lane_palette(0.55, 0.72, 0.24, acc(0.74, 0.12, 1.0)),
-            syn_kw: oklch(0.52, 0.20, 305.0, 1.0),
-            syn_str: oklch(0.54, 0.14, 150.0, 1.0),
-            syn_num: oklch(0.60, 0.16, 50.0, 1.0),
-            syn_var: acc(0.52, 0.09, 1.0),
-            scrim: n(0.30, 0.03, 0.22),
-            danger: oklch(0.58, 0.21, 25.0, 1.0),
-            tag: oklch(0.64, 0.17, 50.0, 1.0),
-            hash: acc(0.50, 0.06, 1.0),
-            folder: oklch(0.78, 0.15, 82.0, 1.0),
-            shadow_color: (0.30, 0.04),
+            canvas: n(0.955, 0.014, 1.0),
+            canvas_glow: n(0.985, 0.022, 1.0),
+            surface1: n(0.988, 0.006, 1.0),
+            surface2: n(0.997, 0.003, 1.0),
+            sunken: n(0.955, 0.014, 1.0),
+            hover: n(0.50, 0.06, 0.07),
+            press: n(0.50, 0.06, 0.12),
+            hairline: n(0.50, 0.04, 0.12),
+            text1: n(0.25, 0.035, 1.0),
+            text2: n(0.41, 0.035, 1.0),
+            text3: n(0.47, 0.032, 1.0),
+            accent: acc(0.53, 0.14, 1.0),
+            accent_hover: acc(0.48, 0.14, 1.0),
+            accent_text: acc(0.46, 0.14, 1.0),
+            on_accent: n(0.99, 0.004, 1.0),
+            accent_tint: acc(0.60, 0.14, 0.13),
+            accent_glow: acc(0.60, 0.14, 0.22),
+            focus_ring: acc(0.53, 0.14, 0.90),
+            add: oklch(0.48, 0.085, 168.0, 1.0),
+            del: oklch(0.50, 0.14, 12.0, 1.0),
+            modified: oklch(0.48, 0.11, 246.0, 1.0),
+            renamed: oklch(0.49, 0.13, 320.0, 1.0),
+            add_bg: oklch(0.70, 0.10, 168.0, 0.16),
+            del_bg: oklch(0.68, 0.14, 12.0, 0.13),
+            add_mark: oklch(0.62, 0.10, 168.0, 0.17),
+            del_mark: oklch(0.62, 0.14, 12.0, 0.15),
+            lanes: lane_palette(0.47, 0.545, 0.115, acc(0.53, 0.14, 1.0)),
+            syn_kw: oklch(0.46, 0.15, 300.0, 1.0),
+            syn_str: oklch(0.45, 0.08, 178.0, 1.0),
+            syn_num: oklch(0.47, 0.13, 350.0, 1.0),
+            syn_var: oklch(0.46, 0.11, 252.0, 1.0),
+            scrim: n(0.30, 0.05, 0.24),
+            danger: oklch(0.50, 0.16, 15.0, 1.0),
+            tag: oklch(0.50, 0.12, 334.0, 1.0),
+            hash: acc(0.47, 0.07, 1.0),
+            folder: oklch(0.56, 0.11, 264.0, 1.0),
+            ansi_yellow: oklch(0.49, 0.09, 75.0, 1.0),
+            shadow_color: (0.30, 0.06),
         }
     }
-    /// Soft graphite, not black: base lightness ~30% with only a hint of hue, so the
-    /// saturated accents, lanes and status colours sit on it bright and clean.
+    /// Soft indigo slate, not black: base lightness ~28% with a clear but quiet tint, so
+    /// pale accents, lanes and status colours sit on it without glare.
     pub fn dark() -> Self {
         Self {
             dark: true,
-            canvas: n(0.300, 0.008, 1.0),
-            canvas_glow: n(0.335, 0.016, 1.0),
-            surface1: n(0.338, 0.009, 1.0),
-            surface2: n(0.382, 0.010, 1.0),
-            sunken: n(0.310, 0.008, 1.0),
-            hover: n(0.92, 0.01, 0.07),
-            press: n(0.92, 0.01, 0.11),
-            hairline: Color32::from_rgba_unmultiplied(255, 255, 255, 17),
-            text1: n(0.97, 0.003, 1.0),
-            text2: n(0.86, 0.008, 1.0),
-            text3: n(0.76, 0.010, 1.0),
-            accent: acc(0.80, 0.12, 1.0),
-            accent_hover: acc(0.84, 0.11, 1.0),
-            accent_text: acc(0.87, 0.08, 1.0),
-            on_accent: n(0.20, 0.02, 1.0),
-            accent_tint: acc(0.80, 0.12, 0.22),
-            accent_glow: acc(0.82, 0.12, 0.26),
-            focus_ring: acc(0.80, 0.12, 0.70),
-            add: oklch(0.79, 0.18, 148.0, 1.0),
-            del: oklch(0.72, 0.19, 25.0, 1.0),
-            modified: oklch(0.83, 0.16, 75.0, 1.0),
-            renamed: oklch(0.75, 0.17, 300.0, 1.0),
-            add_bg: oklch(0.70, 0.17, 148.0, 0.17),
-            del_bg: oklch(0.66, 0.19, 25.0, 0.17),
-            add_mark: oklch(0.79, 0.18, 148.0, 0.30),
-            del_mark: oklch(0.72, 0.19, 25.0, 0.30),
-            lanes: lane_palette(0.62, 0.84, 0.24, acc(0.80, 0.12, 1.0)),
-            syn_kw: oklch(0.76, 0.17, 305.0, 1.0),
-            syn_str: oklch(0.80, 0.15, 150.0, 1.0),
-            syn_num: oklch(0.82, 0.15, 60.0, 1.0),
-            syn_var: acc(0.82, 0.10, 1.0),
-            scrim: n(0.14, 0.01, 0.45),
-            danger: oklch(0.64, 0.21, 25.0, 1.0),
-            tag: oklch(0.78, 0.16, 55.0, 1.0),
-            hash: acc(0.78, 0.06, 1.0),
-            folder: oklch(0.84, 0.16, 88.0, 1.0),
-            shadow_color: (0.12, 0.01),
+            canvas: n(0.268, 0.032, 1.0),
+            canvas_glow: n(0.305, 0.048, 1.0),
+            surface1: n(0.305, 0.035, 1.0),
+            surface2: n(0.342, 0.038, 1.0),
+            sunken: n(0.276, 0.032, 1.0),
+            hover: n(0.90, 0.03, 0.07),
+            press: n(0.90, 0.03, 0.11),
+            hairline: n(0.90, 0.03, 0.08),
+            text1: n(0.965, 0.008, 1.0),
+            text2: n(0.865, 0.020, 1.0),
+            text3: n(0.80, 0.028, 1.0),
+            accent: acc(0.77, 0.10, 1.0),
+            accent_hover: acc(0.81, 0.085, 1.0),
+            accent_text: acc(0.85, 0.07, 1.0),
+            on_accent: n(0.21, 0.04, 1.0),
+            accent_tint: acc(0.77, 0.10, 0.16),
+            accent_glow: acc(0.77, 0.10, 0.24),
+            focus_ring: acc(0.77, 0.10, 0.80),
+            add: oklch(0.81, 0.10, 168.0, 1.0),
+            del: oklch(0.81, 0.095, 12.0, 1.0),
+            modified: oklch(0.80, 0.09, 240.0, 1.0),
+            renamed: oklch(0.81, 0.11, 320.0, 1.0),
+            add_bg: oklch(0.55, 0.09, 168.0, 0.20),
+            del_bg: oklch(0.52, 0.12, 12.0, 0.22),
+            add_mark: oklch(0.44, 0.085, 168.0, 0.50),
+            del_mark: oklch(0.46, 0.12, 12.0, 0.50),
+            lanes: lane_palette(0.73, 0.83, 0.10, acc(0.77, 0.10, 1.0)),
+            syn_kw: oklch(0.83, 0.10, 302.0, 1.0),
+            syn_str: oklch(0.83, 0.09, 178.0, 1.0),
+            syn_num: oklch(0.83, 0.09, 350.0, 1.0),
+            syn_var: oklch(0.82, 0.08, 248.0, 1.0),
+            scrim: n(0.14, 0.03, 0.50),
+            danger: oklch(0.81, 0.10, 15.0, 1.0),
+            tag: oklch(0.80, 0.10, 334.0, 1.0),
+            hash: acc(0.82, 0.055, 1.0),
+            folder: oklch(0.77, 0.09, 262.0, 1.0),
+            ansi_yellow: oklch(0.85, 0.09, 88.0, 1.0),
+            shadow_color: (0.12, 0.025),
         }
     }
-    /// Text and glyphs drawn on a solid colour (head chip, avatars): near-black on light
-    /// fills like amber and lime, white on deep ones like violet, whichever reads better.
+    /// Text and glyphs drawn on a solid colour (head chip, avatars): near-black or
+    /// near-white, whichever has the higher contrast.
     pub fn ink_on(&self, bg: Color32) -> Color32 {
-        let lin = |v: u8| {
-            let v = v as f32 / 255.0;
-            if v <= 0.040_45 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let y = 0.2126 * lin(bg.r()) + 0.7152 * lin(bg.g()) + 0.0722 * lin(bg.b());
-        if y > 0.24 {
-            n(0.20, 0.02, 1.0)
+        let (dark, light) = (n(0.20, 0.03, 1.0), n(0.99, 0.004, 1.0));
+        if contrast(dark, bg) >= contrast(light, bg) {
+            dark
         } else {
-            n(0.99, 0.004, 1.0)
+            light
         }
     }
     pub fn lane(&self, i: usize) -> Color32 {
@@ -565,4 +574,128 @@ pub fn apply(ctx: &egui::Context, t: &Theme) {
         .into();
         style.animation_time = 0.14;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `top` painted over an opaque `under`, as the sRGB blend on screen.
+    fn over(top: Color32, under: Color32) -> Color32 {
+        let [r, g, b, a] = top.to_srgba_unmultiplied();
+        let k = a as f32 / 255.0;
+        let mix = |t: u8, u: u8| (t as f32 * k + u as f32 * (1.0 - k)).round() as u8;
+        Color32::from_rgb(mix(r, under.r()), mix(g, under.g()), mix(b, under.b()))
+    }
+
+    fn check(failures: &mut Vec<String>, t: &Theme, what: &str, fg: Color32, bg: Color32, min: f32) {
+        let ratio = contrast(fg, bg);
+        if ratio < min {
+            let theme = if t.dark { "dark" } else { "light" };
+            failures.push(format!("{theme}: {what} {ratio:.2} < {min}"));
+        }
+    }
+
+    /// Every surface text can sit on, including hovered and selected rows.
+    fn surfaces(t: &Theme) -> Vec<(String, Color32)> {
+        let base = [
+            ("canvas", t.canvas),
+            ("glow", t.canvas_glow),
+            ("surface1", t.surface1),
+            ("surface2", t.surface2),
+            ("sunken", t.sunken),
+        ];
+        // Wells hold inputs and segmented controls, which have no hover or selected rows.
+        base.iter()
+            .flat_map(|&(name, bg)| {
+                [
+                    (name.to_owned(), bg),
+                    (format!("{name}+hover"), over(t.hover, bg)),
+                    (format!("{name}+selected"), over(t.accent_tint, bg)),
+                ]
+            })
+            .chain([("well".to_owned(), t.carved_fill())])
+            .collect()
+    }
+
+    #[test]
+    fn colours_meet_wcag_aa() {
+        let mut failures = Vec::new();
+        for t in [Theme::light(), Theme::dark()] {
+            let f = &mut failures;
+            for (name, bg) in surfaces(&t) {
+                for (what, fg) in [
+                    ("text1", t.text1),
+                    ("text2", t.text2),
+                    ("text3", t.text3),
+                    ("accent_text", t.accent_text),
+                    ("add", t.add),
+                    ("del", t.del),
+                    ("modified", t.modified),
+                    ("renamed", t.renamed),
+                    ("danger", t.danger),
+                    ("hash", t.hash),
+                    ("ansi_yellow", t.ansi_yellow),
+                ] {
+                    check(f, &t, &format!("{what} on {name}"), fg, bg, 4.5);
+                }
+                // Glyphs, graph lines and control fills need 3:1.
+                check(f, &t, &format!("folder on {name}"), t.folder, bg, 3.0);
+                check(f, &t, &format!("accent on {name}"), t.accent, bg, 3.0);
+                check(f, &t, &format!("focus ring on {name}"), over(t.focus_ring, bg), bg, 3.0);
+                for (i, lane) in t.lanes.iter().enumerate() {
+                    check(f, &t, &format!("lane {i} on {name}"), *lane, bg, 3.0);
+                }
+            }
+            for base in [t.sunken, t.surface1, t.surface2] {
+                for (name, bg) in [("context", base), ("added", t.add_bg), ("removed", t.del_bg)] {
+                    let row = over(bg, base);
+                    let mark = match name {
+                        "added" => over(t.add_mark, row),
+                        "removed" => over(t.del_mark, row),
+                        _ => row,
+                    };
+                    let marks = [("", row), (" mark", mark)];
+                    for (suffix, bg) in marks {
+                        for (what, fg) in [
+                            ("plain", t.text1),
+                            ("comment", t.text3),
+                            ("keyword", t.syn_kw),
+                            ("string", t.syn_str),
+                            ("number", t.syn_num),
+                            ("variable", t.syn_var),
+                        ] {
+                            check(f, &t, &format!("{what} on {name}{suffix}"), fg, bg, 4.5);
+                        }
+                    }
+                }
+            }
+            let selection = over(t.accent_tint, t.carved_fill());
+            check(f, &t, "selected input text", t.text1, selection, 4.5);
+            check(f, &t, "button", t.on_accent, t.accent, 4.5);
+            check(f, &t, "hovered button", t.on_accent, t.accent_hover, 4.5);
+            for (i, lane) in t.lanes.iter().enumerate() {
+                check(f, &t, &format!("ink on lane {i}"), t.ink_on(*lane), *lane, 4.5);
+            }
+            for (i, c) in t.lanes.iter().chain([&t.tag]).enumerate() {
+                for base in [t.canvas, t.surface1, over(t.accent_tint, t.surface1)] {
+                    let text = super::super::widgets::chip_text(&t, *c);
+                    check(f, &t, &format!("chip {i}"), text, over(with_alpha(*c, 0.20), base), 4.5);
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn branch_colours_are_distinct() {
+        for t in [Theme::light(), Theme::dark()] {
+            for (i, a) in t.lanes.iter().enumerate() {
+                for (j, b) in t.lanes.iter().enumerate().skip(i + 1) {
+                    let d: i32 = (0..3).map(|k| (a[k] as i32 - b[k] as i32).pow(2)).sum();
+                    assert!(d > 24 * 24, "lanes {i} and {j} look alike: {a:?} {b:?}");
+                }
+            }
+        }
+    }
 }

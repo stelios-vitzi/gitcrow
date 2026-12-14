@@ -105,7 +105,7 @@ The view paints the parsed screen with a 256-colour palette and has bounded scro
 
 ## Presentation
 
-The design follows `docs/mockups/vijigit-sleek.html`. Colour tokens are written in OKLCH and converted to sRGB at startup for the light and dark themes. Elevation uses layered soft shadows instead of outlines.
+The design follows `docs/mockups/vijigit-sleek.html`. Colour tokens are written in OKLCH and converted to sRGB at startup for the light and dark themes. The palette is a soft blue-violet family defined in `ui/theme.rs`; its tests hold text at 4.5:1 and glyphs, graph lines and focus rings at 3:1 on every surface. Elevation uses layered soft shadows instead of outlines.
 
 - **Fonts:** Geist and Geist Mono are embedded. OS fonts serve only as a fallback for symbols and scripts that Geist does not cover.
 - **Icons:** SVG path data, flattened by a tiny built-in parser, so no SVG library is needed.
@@ -115,6 +115,7 @@ History loads 100 commits per page in topological order.
 
 - **Graph layout** tracks pending parents through merges and rejoins. Each lane keeps its colour. The selected commit's lineage stays at full strength while the rest of the graph fades.
 - **Lists and diffs** are virtualised: only visible rows are laid out.
+- **File trees** (`ui/tree.rs`) share one component between the staged, unstaged, commit and full File Tree lists. Rows are rebuilt only when the file list changes; a collapsed folder is skipped by jumping over its range.
 - **Highlighting** comes from a small table-driven lexer covering about a dozen language families, cached per document.
 
 When the history is filtered by search, matching commits whose parents are filtered out may draw lanes that don't rejoin within the results.

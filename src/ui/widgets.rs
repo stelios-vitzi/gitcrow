@@ -466,7 +466,8 @@ pub fn paint_kbd(painter: &Painter, t: &Theme, left_center: Pos2, text: &str, on
         rect,
         4,
         if on_accent {
-            with_alpha(t.on_accent, 0.14)
+            // Darker, not lighter: keeps the key legible on the accent in both themes.
+            with_alpha(Color32::BLACK, 0.12)
         } else {
             t.hover
         },
@@ -850,10 +851,10 @@ pub enum ChipKind {
 }
 
 /// Push a lane colour towards the text colour so chip labels stay readable at 10px.
-fn chip_text(t: &Theme, c: Color32) -> Color32 {
+pub(super) fn chip_text(t: &Theme, c: Color32) -> Color32 {
     let [r, g, b, _] = c.to_array();
     let [tr, tg, tb, _] = t.text1.to_array();
-    let k = if t.dark { 0.15 } else { 0.3 };
+    let k = if t.dark { 0.6 } else { 0.4 };
     let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * k).round() as u8;
     Color32::from_rgb(mix(r, tr), mix(g, tg), mix(b, tb))
 }
@@ -862,14 +863,14 @@ fn chip_text(t: &Theme, c: Color32) -> Color32 {
 pub fn paint_chip(painter: &Painter, t: &Theme, x: f32, cy: f32, text: &str, kind: ChipKind) -> f32 {
     let (bg, fg, outline, font) = match kind {
         ChipKind::Head(c, _) => (c, t.ink_on(c), None, theme::semibold(10.0)),
-        ChipKind::Lane(c, _) => (with_alpha(c, 0.26), chip_text(t, c), None, theme::medium(10.0)),
+        ChipKind::Lane(c, _) => (with_alpha(c, 0.20), chip_text(t, c), None, theme::medium(10.0)),
         ChipKind::Remote(c, _) => (
             with_alpha(c, 0.10),
             chip_text(t, c),
             Some(with_alpha(c, 0.75)),
             theme::medium(10.0),
         ),
-        ChipKind::Tag => (with_alpha(t.tag, 0.24), chip_text(t, t.tag), None, theme::medium(10.0)),
+        ChipKind::Tag => (with_alpha(t.tag, 0.20), chip_text(t, t.tag), None, theme::medium(10.0)),
     };
     let g = painter.layout_no_wrap(text.to_owned(), font, fg);
     let icon_w = if matches!(

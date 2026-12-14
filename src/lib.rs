@@ -4,6 +4,7 @@ mod flow;
 pub mod git;
 mod history_tools;
 pub mod http;
+mod ignore_templates;
 pub mod instance;
 pub mod log;
 pub mod model;
