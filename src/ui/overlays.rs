@@ -211,6 +211,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 }
 
 /// A centred sheet on a scrim. Returns true when dismissed (Esc / scrim click).
+/// It never grows past the window: taller content scrolls inside it.
 pub(super) fn dialog(
     ctx: &egui::Context,
     t: &Theme,
@@ -224,7 +225,11 @@ pub(super) fn dialog(
         .corner_radius(16)
         .shadow(t.shadows(3)[1])
         .inner_margin(egui::Margin::same(20));
-    let width = width.min(ctx.content_rect().width() - 48.0);
+    let screen = ctx.content_rect();
+    let width = width.min(screen.width() - 48.0);
+    // The window less a margin around the sheet, its padding and the title.
+    let title_height = if title.is_empty() { 0.0 } else { 30.0 };
+    let max_height = (screen.height() - 48.0 - 40.0 - title_height).max(80.0);
     let response = egui::Modal::new(Id::unique(("dialog", id)))
         .backdrop_color(t.scrim)
         .frame(frame)
@@ -235,7 +240,11 @@ pub(super) fn dialog(
                 ui.label(egui::RichText::new(title).font(theme::semibold(14.0)).color(t.text1));
                 ui.add_space(10.0);
             }
-            content(ui);
+            egui::ScrollArea::vertical()
+                .id_salt(("dialog-scroll", id))
+                .max_height(max_height)
+                .auto_shrink([false, true])
+                .show(ui, content);
         });
     response.should_close()
 }
@@ -1339,6 +1348,7 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Pre
     let mut result = None;
     let mut git_settings = false;
     let mut check_now = false;
+    let mut open_update = false;
     let closed = dialog(ctx, t, "settings", "Preferences", 480.0, |ui| {
         let w = ui.available_width();
         let row = |ui: &mut Ui, text: &str, add: &mut dyn FnMut(&mut Ui)| {
@@ -1439,6 +1449,17 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Pre
         );
         ui.add_space(8.0);
         label(ui, t, "Updates");
+        row(ui, "Version", &mut |ui| {
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} · {}",
+                    crate::updater::CURRENT,
+                    crate::updater::install_kind().describe()
+                ))
+                .color(t.text2),
+            );
+        });
+        open_update = super::updates::status(app, ui, t);
         row(ui, "Channel", &mut |ui| {
             use crate::updater::Channel;
             widgets::choice(
@@ -1504,7 +1525,11 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Pre
         return;
     }
     if check_now {
-        app.check_updates(true);
+        // Check from here, so unsaved preferences stay open.
+        app.start_update_check(true, false);
+    }
+    if open_update {
+        app.overlay = Overlay::Update;
         return;
     }
     match result {

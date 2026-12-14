@@ -107,17 +107,23 @@ impl App {
     }
 
     pub(super) fn check_updates(&mut self, manual: bool) {
+        self.start_update_check(manual, manual);
+    }
+
+    /// `open` shows the update dialog; `manual` reports the outcome even when there is
+    /// nothing new or the check fails.
+    pub(super) fn start_update_check(&mut self, manual: bool, open: bool) {
         if matches!(
             self.updates.phase,
             Phase::Checking | Phase::Downloading(_) | Phase::Installing
         ) {
-            if manual {
+            if open {
                 self.overlay = Overlay::Update;
             }
             return;
         }
         self.updates.phase = Phase::Checking;
-        if manual {
+        if open {
             self.overlay = Overlay::Update;
         }
         let channel = self.prefs.updates.channel;
@@ -154,9 +160,7 @@ impl App {
                     self.updates.next_check = Some(Instant::now() + Duration::from_secs(u64::from(hours) * 3600));
                 }
                 match found {
-                    None => {
-                        self.updates.phase = if manual { Phase::UpToDate } else { Phase::Idle };
-                    }
+                    None => self.updates.phase = Phase::UpToDate,
                     Some(update) if !manual && update.version == self.prefs.updates.skipped => {
                         self.updates.phase = Phase::Idle;
                     }
@@ -270,6 +274,43 @@ enum Choice {
     Skip(String),
     Check,
     Close,
+}
+
+/// One line in Preferences on the state of updates. Returns true when the user asks
+/// to see the update.
+pub fn status(app: &App, ui: &mut egui::Ui, t: &Theme) -> bool {
+    let (text, color, action) = match &app.updates.phase {
+        Phase::Idle => ("Not checked since GitCrow started.".to_owned(), t.text2, None),
+        Phase::Checking => ("Checking for updates…".to_owned(), t.text2, None),
+        Phase::UpToDate => ("GitCrow is up to date.".to_owned(), t.text2, None),
+        Phase::Available(update) => (
+            format!("GitCrow {} is available.", update.version),
+            t.accent_text,
+            Some("View update"),
+        ),
+        Phase::Downloading(update) => (format!("Downloading GitCrow {}…", update.version), t.text2, None),
+        Phase::Ready(update, _) => (
+            format!("GitCrow {} is ready to install.", update.version),
+            t.accent_text,
+            Some("Restart to update…"),
+        ),
+        Phase::Installing => ("Installing the update…".to_owned(), t.text2, None),
+        Phase::Failed(_, error) => (format!("The last check failed: {error}"), t.del, Some("Details")),
+    };
+    let mut open = false;
+    ui.horizontal_wrapped(|ui| {
+        if matches!(
+            app.updates.phase,
+            Phase::Checking | Phase::Downloading(_) | Phase::Installing
+        ) {
+            ui.spinner();
+        }
+        ui.label(RichText::new(text).color(color));
+        if let Some(label) = action {
+            open = widgets::Button::new(label).small().show(ui, t).clicked();
+        }
+    });
+    open
 }
 
 pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme) {
