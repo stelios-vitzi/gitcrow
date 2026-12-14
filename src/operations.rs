@@ -497,7 +497,14 @@ pub fn integration_step(git: &Git, kind: Integration, step: IntegrationStep) -> 
         IntegrationStep::Abort => "--abort",
         IntegrationStep::Skip => return Err(AppError::new("operation", "A merge cannot skip commits.")),
     };
-    run_integration(git, &[kind.command(), flag])
+    if let Some(oid) = &status.split {
+        crate::rewrite::split_step(git, oid, &status, step)?;
+    }
+    run_integration(git, &[kind.command(), flag])?;
+    if kind == Integration::Rebase && step != IntegrationStep::Abort {
+        crate::rewrite::start_split(git)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn run_integration(git: &Git, args: &[&str]) -> Result<()> {

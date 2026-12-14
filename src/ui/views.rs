@@ -828,9 +828,15 @@ fn notices(app: &App, tab: &Tab) -> Vec<Notice> {
         let resolve = conflicts || Integration::in_progress(operation).is_some();
         let bisect = !conflicts && op == "Bisect in progress";
         list.push(Notice {
-            key: format!("operation:{op}"),
+            key: match &tab.status.split {
+                Some(oid) => format!("split:{oid}"),
+                None => format!("operation:{op}"),
+            },
             icon: Icon::Alert,
-            text: op.into(),
+            text: match &tab.status.split {
+                Some(oid) => format!("Splitting {}. Commit its changes in parts.", &oid[..7.min(oid.len())]),
+                None => op.into(),
+            },
             action: tab.can_write().then_some(if bisect {
                 ("Continue bisect", NoticeAction::Bisect)
             } else if resolve {
@@ -3662,7 +3668,9 @@ fn commit_composer(
     }
     y += body_h + 8.0;
     let staged_n = tab.staged_files().count();
-    let branch = if tab.status.branch.is_empty() {
+    let branch = if tab.status.split.is_some() {
+        "the split"
+    } else if tab.status.branch.is_empty() {
         "HEAD"
     } else {
         &tab.status.branch
@@ -3713,7 +3721,7 @@ fn commit_composer(
         out.push(Intent::Commit);
     }
     // Amend toggle, left of the commit button.
-    let enabled = can && !tab.status.head.is_empty();
+    let enabled = can && !tab.status.head.is_empty() && tab.status.split.is_none();
     let painter = ui.painter().clone();
     let text = painter.layout_no_wrap(
         "Amend".to_owned(),

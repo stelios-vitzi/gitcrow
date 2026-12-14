@@ -188,6 +188,7 @@ impl Tab {
                 files: Vec::new(),
                 operation: None,
                 operation_progress: None,
+                split: None,
             },
             refs: Vec::new(),
             remote_tips: HashSet::new(),
@@ -968,6 +969,17 @@ Recent log:
                     }
                 }
             }
+            Tag::SplitMessage { repo, oid } => {
+                if let Some(tab) = self.tab_by_id(&repo)
+                    && let Ok(Payload::Draft(draft)) = result
+                    && tab.status.split == Some(oid)
+                    && tab.draft.subject.trim().is_empty()
+                    && tab.draft.body.trim().is_empty()
+                {
+                    tab.draft = draft;
+                    tab.draft_dirty = Some(Instant::now());
+                }
+            }
             Tag::Trust { repo } => match result {
                 Ok(Payload::Repo(info)) => {
                     if let Some(tab) = self.tab_by_id(&repo) {
@@ -1101,7 +1113,15 @@ Recent log:
             return;
         };
         tab.fingerprint = backend::fingerprint(&data.status, &data.refs.refs);
+        let split = data
+            .status
+            .split
+            .clone()
+            .filter(|oid| tab.status.split.as_ref() != Some(oid));
         tab.status = data.status;
+        if split.is_some() {
+            tab.amend = false;
+        }
         tab.refs = data.refs.refs;
         tab.remote_tips = tab
             .refs
@@ -1157,6 +1177,28 @@ Recent log:
         } else if let Some((path, staged)) = reload {
             self.load_file(path, staged, true);
         }
+        if let Some(oid) = split {
+            self.begin_split(repo, oid);
+        }
+    }
+
+    /// A rebase paused to split `oid`: show its changes and offer its message.
+    fn begin_split(&mut self, repo: &str, oid: String) {
+        if self.repo_id().as_deref() == Some(repo) {
+            self.set_view(View::Changes);
+            self.toast(format!(
+                "Splitting {}. Commit its changes in parts, then choose Review to continue.",
+                &oid[..7.min(oid.len())]
+            ));
+        }
+        self.load_message(
+            Tag::SplitMessage {
+                repo: repo.to_owned(),
+                oid: oid.clone(),
+            },
+            repo.to_owned(),
+            oid,
+        );
     }
 
     // ── Actions ────────────────────────────────────────────────────
@@ -1646,6 +1688,8 @@ Recent log:
         let text = matches!(then, Then::Tool(_));
         let undone = matches!(then, Then::Undone { .. });
         let undo = match &request {
+            // Parts of a split are not in the undo journal.
+            Request::Commit { .. } if self.tab().is_some_and(|tab| tab.status.split.is_some()) => None,
             Request::Commit { repo, .. } | Request::Amend { repo, .. } | Request::Reset { repo, .. } => {
                 Some(repo.clone())
             }
@@ -1784,12 +1828,21 @@ Recent log:
         }
         let repo = tab.info.id.clone();
         let head = tab.status.head.clone();
-        self.runner.request(
+        self.load_message(
             Tag::AmendMessage {
                 repo: repo.clone(),
                 head: head.clone(),
             },
-            Request::CommitMessage { repo, oid: head },
+            repo,
+            head,
+        );
+    }
+
+    /// Load a commit message as a composer draft.
+    fn load_message(&self, tag: Tag, repo: String, oid: String) {
+        self.runner.request(
+            tag,
+            Request::CommitMessage { repo, oid },
             Arc::new(AtomicBool::new(false)),
             |v| {
                 let message: String = backend::decode(v)?;
@@ -1813,7 +1866,7 @@ Recent log:
                     t.staged_files().next().is_some()
                 }
                 && !t.draft.subject.trim().is_empty()
-                && t.status.operation.is_none()
+                && (t.status.operation.is_none() || (t.status.split.is_some() && !t.amend))
                 && !t.status.files.iter().any(|f| f.conflict)
         })
     }
@@ -1854,7 +1907,11 @@ Recent log:
         let toast = format!(
             "Committed {count} file{} to {}",
             if count == 1 { "" } else { "s" },
-            tab.status.branch
+            if tab.status.split.is_some() {
+                "the split"
+            } else {
+                &tab.status.branch
+            }
         );
         let request = Request::Commit {
             repo: tab.info.id.clone(),

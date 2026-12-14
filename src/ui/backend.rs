@@ -151,6 +151,11 @@ pub enum Tag {
         repo: String,
         head: String,
     },
+    /// The message of the commit being split, loaded into an empty composer.
+    SplitMessage {
+        repo: String,
+        oid: String,
+    },
     Trust {
         repo: String,
     },

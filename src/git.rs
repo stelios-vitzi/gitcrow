@@ -304,6 +304,7 @@ impl Git {
                 files: vec![],
                 operation: None,
                 operation_progress: None,
+                split: None,
             });
         }
         let data = self.run(
@@ -331,6 +332,9 @@ impl Git {
             let path = self.cwd.join(path);
             if path.exists() {
                 status.operation = Some(label.into());
+                if marker == "rebase-merge" {
+                    status.split = crate::rewrite::splitting(&path);
+                }
                 let step_paths = match marker {
                     "rebase-merge" => Some(("msgnum", "end")),
                     "rebase-apply" => Some(("next", "last")),
@@ -744,6 +748,7 @@ pub fn parse_status(data: &[u8]) -> Result<Status> {
         files: vec![],
         operation: None,
         operation_progress: None,
+        split: None,
     };
     let mut rows = data.split(|b| *b == 0);
     while let Some(row) = rows.next() {

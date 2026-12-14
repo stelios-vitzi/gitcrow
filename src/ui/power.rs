@@ -647,11 +647,12 @@ fn rebase(ui: &mut Ui, t: &Theme, tab: &Tab, plan: &RebasePlan, edits: &mut [Reb
     ui.label(format!("{} commits on {} · oldest first", edits.len(), plan.branch));
     ui.label(
         RichText::new(
-            "A recovery ref keeps the original tip. Squash combines messages. Fixup keeps the previous message.",
+            "A recovery ref keeps the original tip. Squash combines messages. Fixup keeps the previous message. Split pauses so you can commit the changes in parts. Drop removes the commit.",
         )
         .color(t.text2),
     );
     let len = edits.len();
+    let first_kept = edits.iter().position(|edit| edit.action != RebaseAction::Drop);
     let mut swap = None;
     ScrollArea::vertical()
         .id_salt("rebase-plan")
@@ -680,9 +681,11 @@ fn rebase(ui: &mut Ui, t: &Theme, tab: &Tab, plan: &RebasePlan, edits: &mut [Reb
                                     RebaseAction::Reword,
                                     RebaseAction::Squash,
                                     RebaseAction::Fixup,
+                                    RebaseAction::Split,
+                                    RebaseAction::Drop,
                                 ] {
                                     ui.add_enabled_ui(
-                                        index > 0 || matches!(action, RebaseAction::Pick | RebaseAction::Reword),
+                                        !action.melds() || first_kept.is_some_and(|first| first < index),
                                         |ui| {
                                             ui.selectable_value(&mut edit.action, action, action_label(action));
                                         },
@@ -690,7 +693,12 @@ fn rebase(ui: &mut Ui, t: &Theme, tab: &Tab, plan: &RebasePlan, edits: &mut [Reb
                                 }
                             });
                         ui.label(RichText::new(short(&commit.oid)).monospace().color(t.hash));
-                        ui.add(egui::Label::new(&commit.subject).truncate())
+                        let subject = if edit.action == RebaseAction::Drop {
+                            RichText::new(&commit.subject).strikethrough().color(t.text3)
+                        } else {
+                            RichText::new(&commit.subject)
+                        };
+                        ui.add(egui::Label::new(subject).truncate())
                             .on_hover_text(&commit.subject);
                     });
                     if edit.action == RebaseAction::Reword {
@@ -702,12 +710,17 @@ fn rebase(ui: &mut Ui, t: &Theme, tab: &Tab, plan: &RebasePlan, edits: &mut [Reb
     if let Some((index, other)) = swap {
         edits.swap(index, other);
     }
-    let valid_first = matches!(
-        edits.first().map(|e| e.action),
-        Some(RebaseAction::Pick | RebaseAction::Reword)
-    );
-    if !valid_first {
-        ui.label(RichText::new("The first commit must use Pick or Reword.").color(t.danger));
+    let root = plan.commits.first().is_some_and(|commit| commit.parents.is_empty());
+    let problem = match edits.iter().find(|edit| edit.action != RebaseAction::Drop) {
+        None => Some("Keep at least one commit. To remove them all, reset the branch to an earlier commit."),
+        Some(first) if first.action.melds() => Some("The first kept commit must use Pick, Reword or Split."),
+        Some(first) if root && first.action == RebaseAction::Split => {
+            Some("The first commit of the repository cannot be split.")
+        }
+        Some(_) => None,
+    };
+    if let Some(problem) = problem {
+        ui.label(RichText::new(problem).color(t.danger));
     }
     if !tab.status.files.is_empty() {
         ui.label("Commit or stash local changes before running this plan.");
@@ -716,7 +729,7 @@ fn rebase(ui: &mut Ui, t: &Theme, tab: &Tab, plan: &RebasePlan, edits: &mut [Reb
         .iter()
         .zip(&plan.commits)
         .any(|(edit, commit)| edit.oid != commit.oid || edit.action != RebaseAction::Pick);
-    let valid = valid_first
+    let valid = problem.is_none()
         && changed
         && edits
             .iter()
@@ -743,6 +756,8 @@ fn action_label(action: RebaseAction) -> &'static str {
         RebaseAction::Reword => "Reword",
         RebaseAction::Squash => "Squash",
         RebaseAction::Fixup => "Fixup",
+        RebaseAction::Split => "Split",
+        RebaseAction::Drop => "Drop",
     }
 }
 

@@ -334,6 +334,8 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                     let skipping = *step == IntegrationStep::Skip;
                     let text = if skipping {
                         "Skip the current commit and discard its in-progress conflict resolution?"
+                    } else if tab.status.split.is_some() {
+                        "Abort the rebase? The branch returns to its original commits, and the parts committed so far and any uncommitted changes are discarded."
                     } else {
                         "Abort the operation and discard its in-progress conflict resolutions?"
                     };
@@ -604,7 +606,19 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String, autostash
     if status.operation.is_some() || !conflicts.is_empty() {
         ui.label(status.operation.as_deref().unwrap_or("Unresolved conflicts"));
         if let Some((current, total)) = status.operation_progress {
-            ui.label(format!("Commit {current} of {total}"));
+            ui.label(format!("Step {current} of {total}"));
+        }
+        if let Some(oid) = &status.split {
+            ui.label(format!("Splitting commit {}", &oid[..8.min(oid.len())]));
+            let left = status.files.len();
+            ui.label(if left == 0 {
+                "Continue to replay the remaining commits.".to_owned()
+            } else {
+                format!(
+                    "Stage and commit the changes in parts. {left} {} left to commit.",
+                    if left == 1 { "file" } else { "files" }
+                )
+            });
         }
         if !conflicts.is_empty() {
             label(ui, t, "Files to resolve");
@@ -644,7 +658,11 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String, autostash
                 .horizontal_wrapped(|ui| {
                     if Button::new("Continue")
                         .primary(true)
-                        .enabled(tab.can_write() && conflicts.is_empty())
+                        .enabled(
+                            tab.can_write()
+                                && conflicts.is_empty()
+                                && (status.split.is_none() || status.files.is_empty()),
+                        )
                         .show(ui, t)
                         .clicked()
                     {
@@ -658,7 +676,7 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String, autostash
                             Then::Integration,
                         ))
                     } else if Button::new("Skip commit")
-                        .enabled(tab.can_write() && kind.can_skip())
+                        .enabled(tab.can_write() && kind.can_skip() && status.split.is_none())
                         .show(ui, t)
                         .clicked()
                     {

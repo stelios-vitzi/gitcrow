@@ -58,6 +58,9 @@ pub struct Status {
     pub operation: Option<String>,
     #[serde(default)]
     pub operation_progress: Option<(u32, u32)>,
+    /// The original commit that a paused interactive rebase is waiting for the user to split.
+    #[serde(default)]
+    pub split: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +108,16 @@ pub enum RebaseAction {
     Reword,
     Squash,
     Fixup,
+    /// Pause after the commit with its changes uncommitted, to commit them in parts.
+    Split,
+    Drop,
+}
+
+impl RebaseAction {
+    /// Squash and Fixup meld into the previous commit, so they need one that is kept.
+    pub fn melds(self) -> bool {
+        matches!(self, Self::Squash | Self::Fixup)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

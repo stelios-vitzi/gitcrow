@@ -502,18 +502,23 @@ impl Workspace {
                             return Err(AppError::new("message", "Enter a single-line commit subject."));
                         }
                         let status = git.status(false)?;
-                        if status.operation.is_some() || status.files.iter().any(|f| f.conflict) {
+                        let paused = status.operation.is_some() && status.split.is_none();
+                        if paused || status.files.iter().any(|f| f.conflict) {
                             return Err(AppError::new(
                                 "conflict",
                                 "Finish or abort the in-progress operation before committing.",
                             ));
                         }
-                        git.run(
-                            &["commit", "-F", "-"],
-                            true,
-                            Some(format!("{}\n\n{}", subject.trim(), body).as_bytes()),
-                        )?;
-                        undo::record_head(&git, HeadChange::Commit, &status);
+                        let mut command = git.command(true);
+                        command.args(["commit", "-F", "-"]);
+                        if let Some(oid) = &status.split {
+                            rewrite::keep_author(&git, oid, &mut command)?;
+                        }
+                        let message = format!("{}\n\n{}", subject.trim(), body);
+                        git.run_command(command, Some(message.as_bytes()))?;
+                        if status.split.is_none() {
+                            undo::record_head(&git, HeadChange::Commit, &status);
+                        }
                         self.store.lock().unwrap().draft(
                             &info.path,
                             Some(Draft {

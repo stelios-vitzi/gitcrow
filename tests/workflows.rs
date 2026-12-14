@@ -3080,3 +3080,233 @@ fn undo_skips_overtaken_entries_requires_trust_and_warns_about_published_commits
     assert_eq!(run(Request::Undo { repo, id }).unwrap_err().code, "trust");
     assert_eq!(f.head(), mine);
 }
+
+fn rebase_request(f: &Fixture, start: &str, steps: &[(&str, RebaseAction)]) -> Request {
+    Request::InteractiveRebase {
+        repo: f.repo.id.clone(),
+        head: f.head(),
+        branch: "main".into(),
+        start: start.into(),
+        edits: steps
+            .iter()
+            .map(|(oid, action)| RebaseEdit {
+                oid: (*oid).into(),
+                action: *action,
+                message: String::new(),
+            })
+            .collect(),
+    }
+}
+
+fn rebase_step(f: &Fixture, step: IntegrationStep) -> Result<serde_json::Value> {
+    f.run(Request::IntegrationStep {
+        repo: f.repo.id.clone(),
+        kind: Integration::Rebase,
+        step,
+    })
+}
+
+fn subjects(f: &Fixture) -> Vec<String> {
+    f.git()
+        .text(&["log", "--reverse", "--format=%s"], false)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Commits that each add a file named after their subject.
+fn commit_files(f: &Fixture, names: &[&str]) -> Vec<String> {
+    names
+        .iter()
+        .map(|name| {
+            f.write(name, format!("{name}\n"));
+            f.commit(name);
+            f.head()
+        })
+        .collect()
+}
+
+#[test]
+fn interactive_rebase_drops_commits() {
+    use RebaseAction::{Drop, Fixup, Pick, Split};
+    let f = Fixture::new();
+    f.trust();
+    let c = commit_files(&f, &["root", "one", "two", "three"]);
+    for steps in [
+        [(c[1].as_str(), Drop), (&c[2], Drop), (&c[3], Drop)],
+        [(c[1].as_str(), Drop), (&c[2], Fixup), (&c[3], Pick)],
+    ] {
+        assert_eq!(f.run(rebase_request(&f, &c[1], &steps)).unwrap_err().code, "rebase");
+    }
+    // The root commit has no parent to return its changes to.
+    let steps = [(c[0].as_str(), Split), (&c[1], Pick), (&c[2], Pick), (&c[3], Pick)];
+    assert_eq!(f.run(rebase_request(&f, &c[0], &steps)).unwrap_err().code, "rebase");
+    assert_eq!(f.head(), c[3]);
+
+    let steps = [(c[1].as_str(), Drop), (&c[2], Pick), (&c[3], Drop)];
+    f.run(rebase_request(&f, &c[1], &steps)).unwrap();
+    assert_eq!(subjects(&f), ["root", "two"]);
+    let root = Path::new(&f.repo.path);
+    assert!(!root.join("one").exists() && root.join("two").exists() && !root.join("three").exists());
+
+    let two = f.head();
+    f.run(rebase_request(&f, &c[0], &[(&c[0], Drop), (&two, Pick)]))
+        .unwrap();
+    assert_eq!(subjects(&f), ["two"]);
+    assert!(status(&f).operation.is_none());
+}
+
+#[test]
+fn interactive_rebase_splits_a_commit_and_resumes() {
+    use RebaseAction::{Pick, Split};
+    let mut f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    f.write(".gitignore", "*.log\n");
+    let root = commit_files(&f, &["root"]).remove(0);
+    f.write("root", "changed\n");
+    f.write("new file", "new\n");
+    f.write("kept.log", "ignored but committed\n");
+    git.run(&["add", "--all", "--force"], true, None).unwrap();
+    git.run(
+        &[
+            "commit",
+            "-m",
+            "Big",
+            "--author=Ana Other <ana@example.test>",
+            "--date=2020-01-02T03:04:05+02:00",
+        ],
+        true,
+        None,
+    )
+    .unwrap();
+    let big = f.head();
+    let later = commit_files(&f, &["later", "last"]);
+    let original = f.head();
+    // Git then writes `p`, `l` and `b` to its list of finished steps.
+    git.run(&["config", "rebase.abbreviateCommands", "true"], true, None)
+        .unwrap();
+
+    let steps = [(later[0].as_str(), Pick), (&big, Split), (&later[1], Split)];
+    f.run(rebase_request(&f, &big, &steps)).unwrap();
+    let paused = status(&f);
+    assert_eq!(paused.operation.as_deref(), Some("Rebase in progress"));
+    assert_eq!(paused.split.as_deref(), Some(big.as_str()));
+    let mut files = paused
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), file.index.as_str()))
+        .collect::<Vec<_>>();
+    files.sort();
+    assert_eq!(files, [("kept.log", "A"), ("new file", "?"), ("root", ".")]);
+    assert_eq!(subjects(&f), ["root", "later"]);
+
+    assert_eq!(rebase_step(&f, IntegrationStep::Continue).unwrap_err().code, "dirty");
+    assert_eq!(rebase_step(&f, IntegrationStep::Skip).unwrap_err().code, "split");
+    let amend = Request::Amend {
+        repo: f.repo.id.clone(),
+        head: f.head(),
+        branch: paused.branch.clone(),
+        message: "No".into(),
+    };
+    assert_eq!(f.run(amend).unwrap_err().code, "operation");
+
+    git.run(&["add", "root"], true, None).unwrap();
+    f.run(commit_request(&f, "Part one", "")).unwrap();
+    // The split is found again after reopening the repository.
+    f.run(Request::Close {
+        repo: f.repo.id.clone(),
+    })
+    .unwrap();
+    f.repo = f.workspace.open(&f.repo.path).unwrap();
+    assert_eq!(status(&f).split.as_deref(), Some(big.as_str()));
+    git.run(&["add", "new file"], true, None).unwrap();
+    f.run(commit_request(&f, "Part two", "")).unwrap();
+    assert_eq!(
+        git.text(&["log", "-2", "--format=%an %ae %aI"], false).unwrap(),
+        "Ana Other ana@example.test 2020-01-02T03:04:05+02:00\n".repeat(2)
+    );
+
+    // The next split starts by itself, and cannot end without a commit.
+    rebase_step(&f, IntegrationStep::Continue).unwrap();
+    assert_eq!(status(&f).split.as_deref(), Some(later[1].as_str()));
+    let last = Path::new(&f.repo.path).join("last");
+    fs::remove_file(&last).unwrap();
+    assert_eq!(rebase_step(&f, IntegrationStep::Continue).unwrap_err().code, "split");
+    fs::write(&last, "last\n").unwrap();
+    git.run(&["add", "last"], true, None).unwrap();
+    f.run(commit_request(&f, "Last part", "")).unwrap();
+    rebase_step(&f, IntegrationStep::Continue).unwrap();
+
+    let done = status(&f);
+    assert!(done.operation.is_none() && done.split.is_none() && done.files.is_empty());
+    assert_eq!(done.branch, "main");
+    assert_eq!(subjects(&f), ["root", "later", "Part one", "Part two", "Last part"]);
+    assert_eq!(git.text(&["diff", &original, "HEAD"], false).unwrap(), "");
+    assert_eq!(git.text(&["for-each-ref", "refs/rewritten"], false).unwrap(), "");
+    assert!(undo_preview(&f).is_none());
+    assert_eq!(git.text(&["rev-parse", "HEAD~4"], false).unwrap().trim(), root);
+}
+
+#[test]
+fn aborting_a_split_restores_the_branch_with_its_new_files() {
+    use RebaseAction::{Pick, Split};
+    let f = Fixture::new();
+    f.trust();
+    let c = commit_files(&f, &["root", "one"]);
+    fs::remove_file(Path::new(&f.repo.path).join("one")).unwrap();
+    f.write("two", "two\n");
+    f.commit("Two");
+    let two = f.head();
+    f.run(rebase_request(&f, &c[1], &[(&c[1], Split), (&two, Pick)]))
+        .unwrap();
+    // Both the branch's own file and a file of the user's are untracked here.
+    f.write("one", "edited\n");
+    f.write("mine", "mine\n");
+    rebase_step(&f, IntegrationStep::Abort).unwrap();
+    let after = status(&f);
+    assert!(after.operation.is_none());
+    assert_eq!((f.head(), after.branch.as_str()), (two, "main"));
+    assert_eq!(
+        after.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
+        ["mine"]
+    );
+    assert_eq!(f.git().text(&["for-each-ref", "refs/rewritten"], false).unwrap(), "");
+}
+
+#[test]
+fn a_split_survives_a_conflict_and_ends_when_its_commit_is_skipped() {
+    use RebaseAction::{Pick, Split};
+    for skip in [false, true] {
+        let f = Fixture::new();
+        f.trust();
+        f.write("file", "base\n");
+        f.commit("Base");
+        f.write("file", "one\n");
+        f.commit("One");
+        let one = f.head();
+        f.write("file", "two\n");
+        f.write("extra", "extra\n");
+        f.commit("Two");
+        let two = f.head();
+        let error = f
+            .run(rebase_request(&f, &one, &[(&two, Split), (&one, Pick)]))
+            .unwrap_err();
+        assert_eq!(error.code, "conflict");
+        assert!(status(&f).split.is_none());
+        if skip {
+            rebase_step(&f, IntegrationStep::Skip).unwrap();
+            assert!(status(&f).operation.is_none());
+            assert_eq!(subjects(&f), ["Base", "One"]);
+            continue;
+        }
+        f.write("file", "two\n");
+        f.git().run(&["add", "file"], true, None).unwrap();
+        rebase_step(&f, IntegrationStep::Continue).unwrap();
+        let paused = status(&f);
+        assert_eq!(paused.split.as_deref(), Some(two.as_str()));
+        assert_eq!(paused.files.len(), 2);
+        assert_eq!(subjects(&f), ["Base"]);
+    }
+}
