@@ -49,6 +49,8 @@ impl Bridge {
         std::thread::spawn(move || {
             while !done.load(Ordering::Relaxed) && !cancelled.load(Ordering::Relaxed) {
                 if let Ok((mut stream, _)) = listener.accept() {
+                    // Windows and macOS sockets inherit non-blocking mode from the listener.
+                    let _ = stream.set_nonblocking(false);
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                     let mut line = String::new();
                     let read = BufReader::new(&stream).take_line(&mut line);
@@ -187,5 +189,24 @@ mod tests {
         BufReader::new(stream).read_line(&mut response).unwrap();
         assert_eq!(serde_json::from_str::<String>(&response).unwrap(), "fixture-response");
         assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+    #[test]
+    fn bridge_waits_for_a_prompt_that_arrives_after_the_connection() {
+        let bridge = Bridge::start(
+            Arc::new(|_, _| Ok("fixture-response".into())),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        let mut stream = TcpStream::connect(&bridge.endpoint).unwrap();
+        // Long enough for the bridge to accept and start reading first.
+        std::thread::sleep(Duration::from_millis(300));
+        let message = Message {
+            token: bridge.token.clone(),
+            prompt: "Password for fixture".into(),
+        };
+        writeln!(stream, "{}", serde_json::to_string(&message).unwrap()).unwrap();
+        let mut response = String::new();
+        BufReader::new(stream).read_line(&mut response).unwrap();
+        assert_eq!(serde_json::from_str::<String>(&response).unwrap(), "fixture-response");
     }
 }

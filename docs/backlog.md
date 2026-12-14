@@ -118,10 +118,10 @@ From a review on December 13, 2026. Items are listed in the suggested build orde
 
 ## 1. Broken now
 
-- [ ] Release workflow: `.github/workflows/desktop-release.yml` is invalid YAML at line 81 (the `printf '%s\n'` holds a real line break), so every run fails at once and no release exists. The updater and the README download link depend on it.
-- [ ] Bisect: the first bad commit is never shown on newer Git. The log line changed from `# first bad commit: [` to `# first 'bad' commit: [`, and `first_bad()` in `src/tools.rs` matches only the old form. Accept both. Fails in CI on Git 2.56.1, passes on 2.46.2.
-- [ ] Askpass: `git_can_invoke_the_packaged_helper_from_a_path_with_spaces` fails on the macOS x64 runner only ("unable to read askpass response"). Cause unknown; check whether real credential prompts are affected.
-- [ ] Get CI green on all platforms. The packaged `smoke` job is skipped until the `desktop` jobs pass, so the all-users MSI, macOS `.pkg` and Linux installers are still untested.
+- [x] Release workflow: `.github/workflows/desktop-release.yml` is invalid YAML at line 81 (the `printf '%s\n'` holds a real line break), so every run fails at once and no release exists. The updater and the README download link depend on it. Fixed in `fffdfb4`; no release has been run yet.
+- [x] Bisect: the first bad commit is never shown on newer Git. The log line changed from `# first bad commit: [` to `# first 'bad' commit: [`, and `first_bad()` in `src/tools.rs` matches only the old form. Accept both. Fails in CI on Git 2.56.1, passes on 2.46.2. Fixed in `fffdfb4`.
+- [x] Askpass: prompts could fail at random on Windows and macOS ("unable to read askpass response" in CI). Accepted connections inherited non-blocking mode from the listener, so a prompt that arrived a moment late was dropped. Real credential prompts were affected too.
+- [ ] Run the packaged `smoke` job. It only runs for packaging builds (the release workflow), not for pushes to `main`, so the all-users MSI, macOS `.pkg` and Linux installers are still untested. The `desktop` jobs pass on all platforms.
 - [ ] Publish a first pre-release and test a real update end to end.
 
 ## 2. Missing features
