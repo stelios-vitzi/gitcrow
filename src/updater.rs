@@ -221,11 +221,13 @@ pub enum Install {
     LinuxUser,
     /// Linux `install.sh --system`: updating needs administrator rights.
     LinuxSystem,
+    /// Debian package: updates come through the package manager.
+    Deb,
 }
 
 impl Install {
     pub fn can_install(self) -> bool {
-        self != Self::LinuxSystem
+        !matches!(self, Self::LinuxSystem | Self::Deb)
     }
 
     pub fn describe(self) -> &'static str {
@@ -236,6 +238,7 @@ impl Install {
             Self::Pkg => "macOS installer package",
             Self::LinuxUser => "installed for you",
             Self::LinuxSystem => "installed for all users",
+            Self::Deb => "Debian package",
         }
     }
 }
@@ -271,6 +274,7 @@ pub fn install_kind() -> Install {
         "pkg" => Install::Pkg,
         "linux-user" => Install::LinuxUser,
         "linux-system" => Install::LinuxSystem,
+        "deb" => Install::Deb,
         _ => Install::Portable,
     }
 }
@@ -285,6 +289,8 @@ pub fn asset_suffix(install: Install) -> Option<&'static str> {
         ("windows", "aarch64", _) => "-windows-arm64.zip",
         ("macos", _, Install::Pkg) => "-macos-universal.pkg",
         ("macos", _, _) => "-macos-universal.tar.gz",
+        ("linux", "x86_64", Install::Deb) => "-linux-x64.deb",
+        ("linux", "aarch64", Install::Deb) => "-linux-arm64.deb",
         ("linux", "x86_64", _) => "-linux-x64.tar.gz",
         ("linux", "aarch64", _) => "-linux-arm64.tar.gz",
         _ => return None,
@@ -499,6 +505,10 @@ pub fn install(file: &Path, install: Install) -> Result<After> {
             Command::new("open").arg(file).spawn()?;
             Ok(After::Exit)
         }
+        Install::Deb => Err(AppError::new(
+            "update",
+            "GitCrow was installed from a Debian package. Install the new .deb from the release page.",
+        )),
         Install::LinuxSystem => Err(AppError::new(
             "update",
             "GitCrow is installed for all users. Run the new installer with administrator rights to update.",

@@ -12,6 +12,7 @@ Download an installer from [Releases](../../releases). macOS packages are not pu
 | --- | --- | --- | --- |
 | Windows | `-setup.exe` | `gitcrow-<v>-windows-x64-setup.exe /VERYSILENT /CURRENTUSER` | `gitcrow-<v>-windows-x64-setup.exe /VERYSILENT /ALLUSERS` |
 | macOS | `.pkg` | `installer -pkg gitcrow-<v>-macos-universal.pkg -target CurrentUserHomeDirectory` | `sudo installer -pkg gitcrow-<v>-macos-universal.pkg -target /` |
+| Debian, Ubuntu | `.deb` | — | `sudo apt install ./gitcrow-<v>-linux-x64.deb` |
 | Linux | `-installer.tar.gz` / `.run` | `./install.sh --user` | `./install.sh --system` |
 
 Per-user locations are `%LOCALAPPDATA%\Programs\GitCrow`, `~/Applications` and `~/.local`; all-users locations are `%ProgramFiles%\GitCrow`, `/Applications` and `/usr/local`. Uninstall from Apps & features on Windows, by deleting `GitCrow.app` on macOS, or with `~/.local/lib/dev.gitcrow.desktop/uninstall.sh` (`sudo /usr/local/lib/dev.gitcrow.desktop/uninstall.sh` for all users) on Linux.

@@ -381,6 +381,8 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme) {
                     Some(
                         "This build has no update key, so it cannot verify downloads. Get the new version from the release page.",
                     )
+                } else if install == Install::Deb {
+                    Some("GitCrow was installed from a Debian package. Download the new .deb from the release page.")
                 } else if !install.can_install() {
                     Some("GitCrow is installed for all users. Run the new installer with administrator rights.")
                 } else if asset.is_none() {
