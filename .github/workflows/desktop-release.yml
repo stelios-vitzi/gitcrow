@@ -77,8 +77,7 @@ jobs:
           if [ "$HAS_MINISIGN_KEY" = true ]; then
             key="$RUNNER_TEMP/minisign.key"
             umask 077
-            printf '%s
-' "$MINISIGN_SECRET_KEY" > "$key"
+            printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
             export MINISIGN_SECRET_KEY_FILE="$key"
           fi
           cargo xtask checksums
