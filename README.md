@@ -61,6 +61,8 @@ In the file trees, the arrow keys move, open and close folders once a row has be
 
 Use **Review** to resume a paused merge or rebase, including after reopening the repository. Select a conflicted file to read Base, Ours, and Theirs and edit the result or choose a side. The **Recovery history** command shows recent HEAD reflog entries and saved tips, and can create a branch at any listed commit. Rebase flattens local merges and saves the original tip before starting.
 
+**Undo** reverses the latest commit, amend, reset or branch deletion made in VijiGit. Use the button in the message that follows the action, **Undo last commit, reset or branch deletion** in the command palette, or Ctrl+Z (⌘Z) outside text fields and the terminal. An undone commit leaves its changes staged and puts its message back in the composer. An undone reset also restores the uncommitted changes to tracked files that it dropped; untracked files a hard reset overwrote cannot be restored. Undo is not offered once the branch has moved on, and it never changes a remote.
+
 In **History**, right-click a commit to cherry-pick, revert, or start an interactive rebase from that commit. The rebase plan supports reorder, reword, squash, and fixup for up to 100 commits in a linear range on the current branch. **Amend latest commit** updates the message and includes any staged changes. Use **Review** for conflicts from these operations.
 
 Right-click a branch or commit to compare it or set it as the comparison base. The comparison shows commits unique to each side and file diffs between the two snapshots. Right-click a file in History for **File history** or **Blame**. Select a result to jump to its commit.

@@ -205,6 +205,7 @@ pub fn amend(git: &Git, head: &str, branch: &str, message: &str) -> Result<()> {
         true,
         Some(message.as_bytes()),
     )?;
+    crate::undo::record_head(git, HeadChange::Amend, &status);
     Ok(())
 }
 

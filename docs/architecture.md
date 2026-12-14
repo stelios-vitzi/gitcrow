@@ -34,6 +34,7 @@ Sessions expose opaque UUIDs, never caller-chosen working directories.
 - Whole-file operations use literal pathspecs and explicit argument arrays. Commands are never passed through a shell.
 - Git Flow (`flow.rs`) is implemented natively on the `gitflow.*` keys. A finish is a list of idempotent steps (checkout, merge, tag, delete, push) saved to `.git/vijigit-flow.json` before each step, so a conflict pauses it and **Review** continues from the saved step.
 - Autostash uses Git's own `--autostash` for pull, merge and rebase, which survives a conflict. Switches stash, switch and reapply with `--index`; on a conflict the stash is kept.
+- Undo (`undo.rs`) keeps the last 20 commits, amends, resets and branch deletions in `vijigit-undo.json` in the worktree's Git directory. An entry is offered only while HEAD and the branch are exactly where the operation left them (or the deleted branch is still missing), so overtaken entries are skipped. Before a mixed or hard reset drops changes to tracked files, `git stash create` saves them under `refs/vijigit/recovery/reset-changes/`. Undoing a reset refuses to replace newer staged or working changes, and saves the undone tip as a recovery ref.
 - Blame of the working copy reads the file through Git's clean filters, so it requires a trusted repository.
 
 ## Inspection

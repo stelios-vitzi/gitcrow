@@ -126,7 +126,7 @@ From a review on December 13, 2026. Items are listed in the suggested build orde
 
 ## 2. Missing features
 
-- [ ] Undo for the last commit, reset, branch deletion and similar actions. Recovery refs and the recovery history dialog exist, but the dialog only offers "Create branch here".
+- [x] Undo for commits, amends, resets (including the uncommitted changes they drop) and branch deletions, from the toast, the command palette or Ctrl+Z.
 - [ ] Drop and edit (split) in interactive rebase, which supports only pick, reword, squash and fixup.
 - [ ] Diff options: ignore whitespace (blame only today), adjustable context (fixed at 3 lines), and find in diff.
 - [ ] Line staging. Currently a deliberate exclusion (see above); decide whether to bring it into scope.

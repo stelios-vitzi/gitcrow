@@ -4096,18 +4096,20 @@ fn status_pill(app: &mut App, ui: &mut Ui, full: Rect, t: &Theme) {
         return;
     }
     if let Some(toast) = &app.toast {
+        let undo = toast.undo.is_some() && app.tab().map(|tab| &tab.info.id) == toast.undo.as_ref();
+        let action_w = if undo { 58.0 } else { 0.0 };
         let age = toast.at.elapsed().as_secs_f32();
         let appear = (age / 0.18).min(1.0);
-        let fade = ((2.6 - age) / 0.25).clamp(0.0, 1.0);
+        let fade = ((toast.seconds() - age) / 0.25).clamp(0.0, 1.0);
         let alpha = appear.min(fade);
         let g = widgets::elided(
             &painter,
             &toast.text,
             theme::medium(11.5),
             with_alpha(t.text1, alpha),
-            (full.width() - 66.0).max(1.0),
+            (full.width() - 66.0 - action_w).max(1.0),
         );
-        let w = g.size().x + 50.0;
+        let w = g.size().x + 50.0 + action_w;
         let offset = (1.0 - appear) * 8.0;
         let r = Rect::from_min_size(pos2(full.center().x - w / 2.0, bottom - 34.0 + offset), vec2(w, 34.0));
         let fill = with_alpha(t.surface2, alpha);
@@ -4125,5 +4127,22 @@ fn status_pill(app: &mut App, ui: &mut Ui, full: Rect, t: &Theme) {
             with_alpha(t.add, alpha),
         );
         painter.galley(pos2(r.left() + 36.0, r.center().y - g.size().y / 2.0), g, t.text1);
+        if undo {
+            let br = Rect::from_min_size(pos2(r.right() - 58.0, r.center().y - 11.0), vec2(50.0, 22.0));
+            let mut c = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(br)
+                    .layer_id(egui::LayerId::new(egui::Order::Tooltip, Id::unique("pill"))),
+            );
+            c.set_opacity(alpha);
+            if Button::new("Undo")
+                .small()
+                .width(50.0)
+                .show_at(&mut c, t, br, Id::unique("undo-toast"))
+                .clicked()
+            {
+                app.intents.push(Intent::Undo);
+            }
+        }
     }
 }

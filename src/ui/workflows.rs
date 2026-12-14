@@ -24,6 +24,7 @@ pub enum Load {
     /// The diff of one file in an open stash view (`true` for an untracked file).
     StashFile(Box<StashView>, String, bool),
     Reflog,
+    Undo,
     Power(Box<power::Load>),
     Tools(Box<super::tools::Load>),
 }
@@ -69,6 +70,7 @@ pub enum Workflow {
     Flow(Box<super::flow::Dialog>),
     DropStash(RecoveryEntry),
     Reflog(Vec<RecoveryEntry>),
+    Undo(Option<Box<UndoPreview>>),
     Remotes(String, String, bool),
     RemoveRemote(String),
     Push(PushForm),
@@ -164,6 +166,7 @@ impl Load {
                 Workflow::Stash(view)
             }
             Self::Reflog => Workflow::Reflog(backend::call(ws, Request::Reflog { repo }, cancel)?),
+            Self::Undo => Workflow::Undo(backend::call(ws, Request::UndoPreview { repo }, cancel)?),
             Self::Power(load) => Workflow::Power(Box::new(load.run(ws, repo, cancel)?)),
             Self::Tools(load) => load.run(ws, repo, cancel)?,
         })
@@ -267,6 +270,8 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
         Workflow::Flow(form) => form.size(),
         Workflow::DropStash(_) => ("Drop stash", 440.0),
         Workflow::Reflog(_) => ("Recovery history", 660.0),
+        Workflow::Undo(None) => ("Nothing to undo", 440.0),
+        Workflow::Undo(Some(preview)) => (undo_title(&preview.entry.action), 460.0),
         Workflow::Remotes(..) => ("Manage remotes", 460.0),
         Workflow::RemoveRemote(_) => ("Remove remote", 440.0),
         Workflow::Push(_) => ("Push branch", 460.0),
@@ -393,6 +398,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                     )
                 }
                 Workflow::Reflog(entries) => reflog(ui, t, tab, entries),
+                Workflow::Undo(preview) => undo(ui, t, tab, preview.as_deref()),
                 Workflow::Remotes(name, url, adding) => remotes(ui, t, tab, name, url, adding),
                 Workflow::RemoveRemote(name) => {
                     ui.label(format!("Remove {name} and its local remote-tracking refs?"));
@@ -493,7 +499,14 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
     match action {
         Some(Action::Navigate(next)) => app.overlay = Overlay::Workflow(next),
         Some(Action::Intent(intent)) => app.apply(ctx, intent),
-        Some(Action::Mutate(label, request, then)) => app.mutate(label, request, None, then),
+        Some(Action::Mutate(label, request, then)) => {
+            let toast = match &request {
+                Request::Reset { oid, .. } => Some(format!("Reset to {}", &oid[..7.min(oid.len())])),
+                Request::Undo { .. } => Some("Undone".into()),
+                _ => None,
+            };
+            app.mutate(label, request, toast, then)
+        }
         Some(Action::Autostash(target, stash)) => app.run_autostash_target(target, stash),
         Some(Action::Close) => {}
         None if closed => {}
@@ -1160,6 +1173,97 @@ fn autostash(ui: &mut Ui, t: &Theme, tab: &Tab, target: &AutostashTarget) -> Opt
     .inner
 }
 
+fn undo_title(action: &UndoAction) -> &'static str {
+    match action {
+        UndoAction::Head { change, .. } => match change {
+            HeadChange::Commit => "Undo commit",
+            HeadChange::Amend => "Undo amend",
+            HeadChange::Reset { .. } => "Undo reset",
+        },
+        UndoAction::DeleteBranch { .. } => "Restore branch",
+    }
+}
+
+fn undo(ui: &mut Ui, t: &Theme, tab: &Tab, preview: Option<&UndoPreview>) -> Option<Action> {
+    let Some(preview) = preview else {
+        ui.label(
+            "VijiGit can undo its own commits, amends, resets and branch deletions while the branch is still where they left it. Recovery history lists earlier commits.",
+        );
+        return match buttons(ui, t, "Close", "Recovery history", true, false) {
+            Some(true) => Some(Action::Intent(Intent::Reflog)),
+            Some(false) => Some(Action::Close),
+            None => None,
+        };
+    };
+    let short = |oid: &str| oid.get(..7).unwrap_or(oid).to_owned();
+    let (commit, effect) = match &preview.entry.action {
+        UndoAction::Head {
+            change,
+            branch,
+            before,
+            after,
+        } => match change {
+            HeadChange::Commit => (
+                after,
+                format!(
+                    "Removes this commit from {branch}. Its changes stay staged, and its message returns to the composer if that is empty."
+                ),
+            ),
+            HeadChange::Amend => (
+                after,
+                format!(
+                    "Returns {branch} to the commit as it was before the amend. Changes the amend added stay staged."
+                ),
+            ),
+            HeadChange::Reset { changes, .. } => (
+                before.as_ref().unwrap_or(after),
+                if changes.is_some() {
+                    format!("Returns {branch} to this commit and restores the uncommitted changes the reset dropped.")
+                } else {
+                    format!("Returns {branch} to this commit.")
+                },
+            ),
+        },
+        UndoAction::DeleteBranch { name, oid, .. } => (
+            oid,
+            format!("Creates {name} again at this commit, with its upstream settings."),
+        ),
+    };
+    ui.label(RichText::new(format!("{}  {}", short(commit), preview.subject)).strong());
+    ui.label(effect);
+    if preview.published {
+        ui.label(
+            RichText::new("This commit is already on a remote. Undoing it here does not change the remote, and the branches will differ.")
+                .color(t.text2),
+        );
+    }
+    if let Some(reason) = &preview.blocked {
+        ui.label(RichText::new(reason).color(t.del));
+    }
+    let title = undo_title(&preview.entry.action);
+    match buttons(
+        ui,
+        t,
+        "Cancel",
+        title,
+        tab.can_write() && preview.blocked.is_none(),
+        false,
+    ) {
+        Some(true) => Some(Action::Mutate(
+            title,
+            Request::Undo {
+                repo: tab.info.id.clone(),
+                id: preview.entry.id.clone(),
+            },
+            Then::Undone {
+                repo: tab.info.id.clone(),
+            },
+        )),
+        Some(false) => Some(Action::Close),
+        None => None,
+    }
+}
+
 fn reflog(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry]) -> Option<Action> {
     if entries.is_empty() {
         ui.label("No recovery entries");
@@ -1168,12 +1272,19 @@ fn reflog(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry]) -> Optio
         .max_height(360.0)
         .show(ui, |ui| {
             for entry in entries {
-                let selector = if entry.selector.starts_with("refs/vijigit/recovery/push/") {
-                    "Before push"
-                } else if entry.selector.starts_with("refs/vijigit/recovery/") {
-                    "Before rebase"
-                } else {
-                    &entry.selector
+                let kind = entry
+                    .selector
+                    .strip_prefix("refs/vijigit/recovery/")
+                    .and_then(|rest| rest.split('/').next());
+                let selector = match kind {
+                    Some("push") => "Before push",
+                    Some("reset") => "Before reset",
+                    Some("reset-changes") => "Uncommitted changes before reset",
+                    Some("amend") => "Before amend",
+                    Some("undo") => "Before undo",
+                    Some("branch-delete") => "Deleted branch",
+                    Some(_) => "Before rebase",
+                    None => &entry.selector,
                 };
                 let oid = entry.oid.get(..12).unwrap_or(&entry.oid);
                 ui.label(RichText::new(format!("{selector}  {oid}")).monospace());

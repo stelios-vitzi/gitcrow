@@ -103,6 +103,10 @@ pub enum Then {
     Resolve(Box<super::workflows::ConflictForm>),
     Stashes,
     Worktrees,
+    /// Put an undone commit's message back into an empty composer.
+    Undone {
+        repo: String,
+    },
     /// Reopen a tools dialog, showing Git's output.
     Tool(Box<super::tools::Load>),
     /// Clear the composer if it still holds the committed subject.
@@ -153,6 +157,8 @@ pub enum Tag {
     Mutation {
         label: String,
         toast: Option<String>,
+        /// The repository whose toast offers to undo this.
+        undo: Option<String>,
         then: Then,
     },
     Quiet,

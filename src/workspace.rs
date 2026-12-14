@@ -1,4 +1,4 @@
-use crate::{flow, git::*, history_tools, model::*, operations, rewrite, stash, store::Store, tools, worktrees};
+use crate::{flow, git::*, history_tools, model::*, operations, rewrite, stash, store::Store, tools, undo, worktrees};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -243,6 +243,7 @@ impl Workspace {
                         | Request::Ignore { .. }
                         | Request::IgnoreTemplates { .. }
                         | Request::Reset { .. }
+                        | Request::Undo { .. }
                         | Request::Fetch { .. }
                         | Request::Commit { .. }
                         | Request::Amend { .. }
@@ -512,6 +513,7 @@ impl Workspace {
                             true,
                             Some(format!("{}\n\n{}", subject.trim(), body).as_bytes()),
                         )?;
+                        undo::record_head(&git, HeadChange::Commit, &status);
                         self.store.lock().unwrap().draft(
                             &info.path,
                             Some(Draft {
@@ -624,7 +626,7 @@ impl Workspace {
                                 operations::checkout_tracking(&git, &name, &target)?;
                             }
                             "delete" => {
-                                git.run(&["branch", "-d", "--", &name], true, None)?;
+                                undo::delete_branch(&git, &name)?;
                             }
                             _ => return Err(AppError::new("action", "Unknown branch action.")),
                         }
@@ -805,6 +807,8 @@ impl Workspace {
                         Ok(Value::Null)
                     }
                     Request::Reflog { .. } => Ok(json!(operations::entries(&git, false)?)),
+                    Request::UndoPreview { .. } => Ok(json!(undo::preview(&git)?)),
+                    Request::Undo { id, .. } => Ok(json!(undo::undo(&git, &id)?)),
                     Request::Identity { name, email, .. } => {
                         crate::settings::set_identity(&git, &name, &email, None)?;
                         Ok(Value::Null)
@@ -959,6 +963,8 @@ fn request_repo(request: &Request) -> Option<&str> {
         | Request::SaveStash { repo, .. }
         | Request::UseStash { repo, .. }
         | Request::Reflog { repo }
+        | Request::UndoPreview { repo }
+        | Request::Undo { repo, .. }
         | Request::Identity { repo, .. }
         | Request::Draft { repo, .. }
         | Request::OpenExternal { repo, .. }

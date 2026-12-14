@@ -491,7 +491,7 @@ impl Dialog {
             } => {
                 ui.label(format!("{}  {}", short(&commit.oid), commit.subject));
                 ui.label(format!("Current checkout  {branch}"));
-                ui.label("A recovery ref keeps the current commit.");
+                ui.label("A recovery ref keeps the current commit, and Undo can return to it.");
                 let previous = *mode;
                 super::widgets::choice(
                     ui,
@@ -511,7 +511,7 @@ impl Dialog {
                     ResetMode::Soft => ui.label("Move HEAD and preserve the index and working files."),
                     ResetMode::Mixed => ui.label("Move HEAD, reset the index, and preserve working files."),
                     ResetMode::Hard => {
-                        ui.label("Reset the index and working files. Untracked paths in the way may be removed.");
+                        ui.label("Reset the index and working files. Undo can restore changes to tracked files. Untracked paths in the way may be removed for good.");
                         super::widgets::check(ui, t, confirmed, "Discard staged and unstaged changes")
                     }
                 };

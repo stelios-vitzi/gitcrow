@@ -19,6 +19,7 @@ pub mod terminal;
 mod tools;
 #[cfg(feature = "desktop")]
 pub mod ui;
+mod undo;
 pub mod updater;
 pub mod workspace;
 mod worktrees;

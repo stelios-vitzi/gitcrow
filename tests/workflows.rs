@@ -2818,3 +2818,265 @@ fn submodules_are_listed_and_initialized() {
         .is_err()
     );
 }
+
+fn undo_preview(f: &Fixture) -> Option<UndoPreview> {
+    decode(f.run(Request::UndoPreview {
+        repo: f.repo.id.clone(),
+    }))
+}
+
+fn undo(f: &Fixture) -> Result<Option<Draft>> {
+    let preview = undo_preview(f).expect("something to undo");
+    f.run(Request::Undo {
+        repo: f.repo.id.clone(),
+        id: preview.entry.id,
+    })
+    .map(|value| serde_json::from_value(value).unwrap())
+}
+
+fn commit_request(f: &Fixture, subject: &str, body: &str) -> Request {
+    Request::Commit {
+        repo: f.repo.id.clone(),
+        subject: subject.into(),
+        body: body.into(),
+    }
+}
+
+fn reset_request(f: &Fixture, oid: &str, mode: ResetMode) -> Request {
+    Request::Reset {
+        repo: f.repo.id.clone(),
+        oid: oid.into(),
+        head: f.head(),
+        branch: "main".into(),
+        mode,
+    }
+}
+
+fn branch_request(f: &Fixture, action: &str, name: &str) -> Request {
+    Request::Branch {
+        repo: f.repo.id.clone(),
+        action: action.into(),
+        name: name.into(),
+        target: String::new(),
+        autostash: false,
+    }
+}
+
+fn index_text(f: &Fixture, name: &str) -> String {
+    f.git().text(&["show", &format!(":{name}")], false).unwrap()
+}
+
+#[test]
+fn undo_commits_back_to_an_unborn_branch_and_returns_their_messages() {
+    let f = Fixture::new();
+    f.trust();
+    assert!(undo_preview(&f).is_none());
+    f.write("a.txt", "one");
+    f.git().run(&["add", "--all"], true, None).unwrap();
+    f.run(commit_request(&f, "First", "")).unwrap();
+    let first = f.head();
+    f.write("a.txt", "two");
+    f.git().run(&["add", "--all"], true, None).unwrap();
+    f.write("a.txt", "two, edited");
+    f.run(commit_request(&f, "Second", "Why\n\nit changed")).unwrap();
+    let second = f.head();
+
+    let preview = undo_preview(&f).unwrap();
+    assert_eq!(preview.subject, "Second");
+    assert!(!preview.published && preview.blocked.is_none());
+    let draft = undo(&f).unwrap().unwrap();
+    assert_eq!(
+        (draft.subject.as_str(), draft.body.as_str()),
+        ("Second", "Why\n\nit changed")
+    );
+    assert_eq!(f.head(), first);
+    assert_eq!(index_text(&f, "a.txt"), "two");
+    assert_eq!(read(&f, "a.txt"), "two, edited");
+    assert_eq!(tip(&f, &format!("refs/vijigit/recovery/undo/{second}")), second);
+
+    assert_eq!(undo(&f).unwrap().unwrap().subject, "First");
+    assert_eq!(status(&f).head, "(initial)");
+    assert_eq!(status(&f).branch, "main");
+    assert_eq!(index_text(&f, "a.txt"), "two");
+    assert!(undo_preview(&f).is_none());
+}
+
+#[test]
+fn undo_amend_restores_the_original_commit_and_keeps_additions_staged() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("a.txt", "one");
+    f.commit("Original");
+    let original = f.head();
+    f.write("b.txt", "added");
+    f.git().run(&["add", "--all"], true, None).unwrap();
+    f.run(Request::Amend {
+        repo: f.repo.id.clone(),
+        head: original.clone(),
+        branch: "main".into(),
+        message: "Amended\n".into(),
+    })
+    .unwrap();
+    assert_eq!(undo_preview(&f).unwrap().subject, "Amended");
+    assert!(undo(&f).unwrap().is_none());
+    assert_eq!(f.head(), original);
+    let files = status(&f).files;
+    assert_eq!(files.len(), 1);
+    assert_eq!((files[0].path.as_str(), files[0].index.as_str()), ("b.txt", "A"));
+}
+
+#[test]
+fn undo_reset_restores_the_tip_index_and_working_files() {
+    for mode in [ResetMode::Soft, ResetMode::Mixed, ResetMode::Hard] {
+        let f = Fixture::new();
+        f.trust();
+        f.write("file.txt", "base");
+        f.commit("Base");
+        let base = f.head();
+        f.write("file.txt", "committed");
+        f.write("later.txt", "later");
+        f.commit("Tip");
+        let tip_oid = f.head();
+        f.write("file.txt", "staged");
+        f.write("new.txt", "new");
+        f.git().run(&["add", "--all"], true, None).unwrap();
+        f.write("file.txt", "working");
+        f.write("untracked.txt", "mine");
+        f.run(reset_request(&f, &base, mode)).unwrap();
+        assert_eq!(f.head(), base);
+        assert!(stash_list(&f).is_empty());
+
+        assert_eq!(undo_preview(&f).unwrap().subject, "Tip");
+        assert!(undo(&f).unwrap().is_none());
+        assert_eq!(f.head(), tip_oid);
+        assert_eq!(index_text(&f, "file.txt"), "staged", "{mode:?}");
+        assert_eq!(index_text(&f, "new.txt"), "new", "{mode:?}");
+        assert_eq!(index_text(&f, "later.txt"), "later", "{mode:?}");
+        assert_eq!(read(&f, "file.txt"), "working", "{mode:?}");
+        assert_eq!(read(&f, "later.txt"), "later", "{mode:?}");
+        assert_eq!(read(&f, "untracked.txt"), "mine", "{mode:?}");
+        assert!(stash_list(&f).is_empty());
+        assert!(undo_preview(&f).is_none());
+    }
+}
+
+#[test]
+fn undo_reset_never_overwrites_newer_work() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("file.txt", "base");
+    f.commit("Base");
+    let base = f.head();
+    f.write("later.txt", "later");
+    f.commit("Tip");
+    let tip_oid = f.head();
+    f.run(reset_request(&f, &base, ResetMode::Hard)).unwrap();
+
+    // Tracked edits block it, and an untracked file in the way is kept.
+    f.write("file.txt", "newer");
+    assert!(undo_preview(&f).unwrap().blocked.is_some());
+    assert_eq!(undo(&f).unwrap_err().code, "dirty");
+    f.write("file.txt", "base");
+    f.write("later.txt", "precious");
+    assert!(undo(&f).is_err());
+    assert_eq!(f.head(), base);
+    assert_eq!(read(&f, "later.txt"), "precious");
+    fs::remove_file(f.git().cwd.join("later.txt")).unwrap();
+    undo(&f).unwrap();
+    assert_eq!(f.head(), tip_oid);
+
+    // A hard reset to HEAD only drops changes; undo brings them back.
+    f.run(reset_request(&f, &tip_oid, ResetMode::Hard)).unwrap();
+    assert!(undo_preview(&f).is_none());
+    f.write("file.txt", "unsaved");
+    f.run(reset_request(&f, &tip_oid, ResetMode::Hard)).unwrap();
+    assert_eq!(read(&f, "file.txt"), "base");
+    undo(&f).unwrap();
+    assert_eq!(read(&f, "file.txt"), "unsaved");
+
+    // Replacing an index staged after a mixed reset would lose it.
+    f.run(reset_request(&f, &base, ResetMode::Mixed)).unwrap();
+    f.git().run(&["add", "file.txt"], true, None).unwrap();
+    assert_eq!(undo(&f).unwrap_err().code, "dirty");
+}
+
+#[test]
+fn undo_branch_deletion_restores_the_tip_and_only_its_own_settings() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("a.txt", "one");
+    f.commit("Base");
+    let base = f.head();
+    let git = f.git();
+    for name in ["topic", "topic.two"] {
+        git.run(&["branch", name], true, None).unwrap();
+        for (key, value) in [("remote", "."), ("merge", "refs/heads/main")] {
+            git.run(&["config", &format!("branch.{name}.{key}"), value], true, None)
+                .unwrap();
+        }
+    }
+    f.run(branch_request(&f, "delete", "topic")).unwrap();
+    assert!(branch_gone(&f, "topic"));
+    // Work done since does not matter: the branch is still gone.
+    f.write("a.txt", "two");
+    f.commit("Outside VijiGit");
+    let preview = undo_preview(&f).unwrap();
+    assert!(matches!(&preview.entry.action, UndoAction::DeleteBranch { name, .. } if name == "topic"));
+    undo(&f).unwrap();
+    assert_eq!(tip(&f, "refs/heads/topic"), base);
+    assert_eq!(
+        git.text(&["rev-parse", "--abbrev-ref", "topic@{upstream}"], false)
+            .unwrap()
+            .trim(),
+        "main"
+    );
+    assert_eq!(
+        git.text(&["config", "--get-all", "branch.topic.two.merge"], false)
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    assert!(undo_preview(&f).is_none());
+}
+
+#[test]
+fn undo_skips_overtaken_entries_requires_trust_and_warns_about_published_commits() {
+    let f = Fixture::new();
+    f.trust();
+    f.write("a.txt", "one");
+    f.commit("Base");
+    f.write("a.txt", "two");
+    f.git().run(&["add", "--all"], true, None).unwrap();
+    f.run(commit_request(&f, "In VijiGit", "")).unwrap();
+    let mine = f.head();
+    let old = undo_preview(&f).unwrap();
+    f.git()
+        .run(&["update-ref", "refs/remotes/origin/main", &mine], true, None)
+        .unwrap();
+    assert!(undo_preview(&f).unwrap().published);
+
+    // Another branch, or a commit from elsewhere, hides the entry and rejects it.
+    f.run(branch_request(&f, "create", "other")).unwrap();
+    assert!(undo_preview(&f).is_none());
+    f.run(branch_request(&f, "switch", "main")).unwrap();
+    assert!(undo_preview(&f).is_some());
+    f.write("a.txt", "three");
+    f.commit("Elsewhere");
+    assert!(undo_preview(&f).is_none());
+    let request = Request::Undo {
+        repo: f.repo.id.clone(),
+        id: old.entry.id,
+    };
+    assert_eq!(f.run(request.clone()).unwrap_err().code, "stale");
+
+    // The journal survives a restart, and undoing needs trust like any other write.
+    f.git().run(&["reset", "--hard", &mine], true, None).unwrap();
+    let workspace = Workspace::new(&f.dir.path().join("other.sqlite")).unwrap();
+    let repo = workspace.open(&f.repo.path).unwrap().id;
+    let run = |request| workspace.dispatch(request, Arc::new(AtomicBool::new(false)), Arc::new(|_| {}));
+    let preview: Option<UndoPreview> = decode(run(Request::UndoPreview { repo: repo.clone() }));
+    let id = preview.unwrap().entry.id;
+    assert_eq!(run(Request::Undo { repo, id }).unwrap_err().code, "trust");
+    assert_eq!(f.head(), mine);
+}

@@ -1,6 +1,7 @@
 use crate::{
     git::{Git, read_worktree, validate_oid, validate_path},
     model::*,
+    undo,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -31,12 +32,23 @@ pub fn reset(git: &Git, oid: &str, head: &str, branch: &str, mode: ResetMode) ->
         ));
     }
     save_recovery_ref(git, "reset", head)?;
-    let mode = match mode {
+    let changes = match undo::snapshot(git, mode, &status) {
+        Err(error) if error.code == "cancelled" => return Err(error),
+        changes => changes,
+    };
+    let flag = match mode {
         ResetMode::Soft => "--soft",
         ResetMode::Mixed => "--mixed",
         ResetMode::Hard => "--hard",
     };
-    git.run(&["reset", mode, "--no-recurse-submodules", oid, "--"], true, None)?;
+    git.run(&["reset", flag, "--no-recurse-submodules", oid, "--"], true, None)?;
+    match changes {
+        // Resetting to HEAD without losing anything leaves nothing to undo.
+        Ok(None) if oid == head => {}
+        Ok(changes) => undo::record_head(git, HeadChange::Reset { mode, changes }, &status),
+        // Undoing would bring back the commit but not the changes, so do not offer it.
+        Err(error) => crate::log::warn(&format!("This reset cannot be undone: {}", error.message)),
+    }
     Ok(())
 }
 

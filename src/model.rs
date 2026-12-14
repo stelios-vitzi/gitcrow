@@ -558,6 +558,54 @@ pub struct RecoveryEntry {
     pub subject: String,
 }
 
+/// How HEAD moved, and so how to move it back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum HeadChange {
+    Commit,
+    Amend,
+    Reset {
+        mode: ResetMode,
+        /// A stash commit (not in the stash list) with the uncommitted changes it dropped.
+        changes: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum UndoAction {
+    Head {
+        change: HeadChange,
+        branch: String,
+        /// `None` when the branch had no commits yet.
+        before: Option<String>,
+        after: String,
+    },
+    DeleteBranch {
+        name: String,
+        oid: String,
+        /// The `branch.<name>.*` settings Git removes with the branch.
+        config: Vec<(String, String)>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UndoEntry {
+    pub id: String,
+    pub action: UndoAction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UndoPreview {
+    pub entry: UndoEntry,
+    /// Subject of the commit that is undone, or that the branch returns to.
+    pub subject: String,
+    /// The commit is already on a remote-tracking branch.
+    pub published: bool,
+    /// Why it cannot be undone yet.
+    pub blocked: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConflictVersion {
     pub text: Option<String>,
@@ -1052,6 +1100,15 @@ pub enum Request {
     },
     Reflog {
         repo: String,
+    },
+    /// The latest commit, amend, reset or branch deletion that can be undone, if any.
+    UndoPreview {
+        repo: String,
+    },
+    /// Undo the previewed entry.
+    Undo {
+        repo: String,
+        id: String,
     },
     Clone {
         url: String,

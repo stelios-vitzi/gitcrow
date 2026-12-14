@@ -367,6 +367,8 @@ pub enum Intent {
     ResolveConflict(String),
     Stashes,
     Reflog,
+    /// Review and undo the latest commit, amend, reset or branch deletion.
+    Undo,
     Remotes,
     Init,
     Trust(bool),
@@ -398,6 +400,15 @@ pub struct Busy {
 pub struct Toast {
     text: String,
     at: Instant,
+    /// Offers Undo while this repository's tab is active.
+    undo: Option<String>,
+}
+
+impl Toast {
+    /// A toast with a button stays long enough to reach it.
+    fn seconds(&self) -> f32 {
+        if self.undo.is_some() { 7.0 } else { 2.6 }
+    }
 }
 
 pub struct App {
@@ -723,6 +734,7 @@ Recent log:
         self.toast = Some(Toast {
             text: text.into(),
             at: Instant::now(),
+            undo: None,
         });
     }
 
@@ -972,7 +984,12 @@ Recent log:
                 Err(e) => self.fail(e),
                 _ => {}
             },
-            Tag::Mutation { label, toast, then } => {
+            Tag::Mutation {
+                label,
+                toast,
+                undo,
+                then,
+            } => {
                 self.busy = None;
                 match result {
                     Ok(payload) => {
@@ -980,6 +997,9 @@ Recent log:
                         crate::log::info(&format!("{label} completed"));
                         if let Some(text) = toast {
                             self.toast(text);
+                            if let Some(toast) = &mut self.toast {
+                                toast.undo = undo;
+                            }
                         }
                         match (then, payload) {
                             (Then::Fetch { repo, automatic }, Payload::Fetched(new_commits)) => {
@@ -1010,6 +1030,16 @@ Recent log:
                             }
                             (Then::Worktrees, _) => {
                                 self.load_workflow(workflows::Load::Power(Box::new(power::Load::Worktrees)));
+                                self.refresh(true);
+                            }
+                            (Then::Undone { repo }, Payload::Draft(draft)) => {
+                                if let Some(tab) = self.tab_by_id(&repo)
+                                    && tab.draft.subject.trim().is_empty()
+                                    && tab.draft.body.trim().is_empty()
+                                {
+                                    tab.draft = draft;
+                                    tab.draft_dirty = Some(Instant::now());
+                                }
                                 self.refresh(true);
                             }
                             (Then::Committed { repo, subject }, _) => {
@@ -1614,10 +1644,19 @@ Recent log:
         let activate = matches!(then, Then::Activate);
         let fetch = matches!(then, Then::Fetch { .. });
         let text = matches!(then, Then::Tool(_));
+        let undone = matches!(then, Then::Undone { .. });
+        let undo = match &request {
+            Request::Commit { repo, .. } | Request::Amend { repo, .. } | Request::Reset { repo, .. } => {
+                Some(repo.clone())
+            }
+            Request::Branch { repo, action, .. } if action == "delete" => Some(repo.clone()),
+            _ => None,
+        };
         self.runner.spawn(
             Tag::Mutation {
                 label: label.to_owned(),
                 toast,
+                undo,
                 then,
             },
             cancel,
@@ -1630,6 +1669,9 @@ Recent log:
                     Ok(Payload::Fetched(backend::decode(value)?))
                 } else if text {
                     Ok(Payload::Text(value.as_str().unwrap_or_default().to_owned()))
+                } else if undone {
+                    let draft: Option<Draft> = backend::decode(value)?;
+                    Ok(draft.map_or(Payload::Unit, Payload::Draft))
                 } else {
                     Ok(Payload::Unit)
                 }
@@ -2259,6 +2301,12 @@ Recent log:
             Intent::ResolveConflict(path) => self.load_workflow(workflows::Load::Conflict(path)),
             Intent::Stashes => self.load_workflow(workflows::Load::Stashes(Vec::new())),
             Intent::Reflog => self.load_workflow(workflows::Load::Reflog),
+            Intent::Undo => {
+                if self.busy.is_none() && self.tab().is_some_and(Tab::can_write) {
+                    self.toast = None;
+                    self.load_workflow(workflows::Load::Undo);
+                }
+            }
             Intent::Remotes => self.overlay = overlays::Overlay::Workflow(workflows::Workflow::remotes()),
             Intent::Init => {
                 if let Some(path) = rfd::FileDialog::new()
@@ -2393,7 +2441,7 @@ Recent log:
         }
         if let Some(toast) = &self.toast {
             let age = now - toast.at;
-            if age > Duration::from_millis(2600) {
+            if age.as_secs_f32() > toast.seconds() {
                 self.toast = None;
             } else {
                 ctx.request_repaint_after(Duration::from_millis(16));
@@ -2453,6 +2501,13 @@ Recent log:
                 self.sidebar_sheet = false;
             }
         });
+        // Text fields and the terminal keep their own Ctrl+Z.
+        if !overlay_open
+            && !ctx.egui_wants_keyboard_input()
+            && ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z))
+        {
+            intents.push(Intent::Undo);
+        }
         // Arrow keys walk history when no text field or terminal has the keyboard.
         if !overlay_open
             && !ctx.egui_wants_keyboard_input()

@@ -583,6 +583,15 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
                 Intent::SetHistoryQuery(Default::default()),
             );
         }
+        if can {
+            push(
+                "Actions",
+                Icon::History,
+                "Undo last commit, reset or branch deletion…".into(),
+                Some((format!("{cmd} Z"), false)),
+                Intent::Undo,
+            );
+        }
         if !tab.info.bare {
             push(
                 "Actions",
