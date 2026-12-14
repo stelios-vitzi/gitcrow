@@ -10,11 +10,11 @@ Download an installer from [Releases](../../releases). Each one asks whether to 
 
 | OS | File | Silent, just me | Silent, all users |
 | --- | --- | --- | --- |
-| Windows | `.msi` | `msiexec /i gitcrow-<v>-windows-x64.msi /qn MSIINSTALLPERUSER=1 ALLUSERS=2` | `msiexec /i gitcrow-<v>-windows-x64.msi /qn ALLUSERS=1` |
+| Windows | `-setup.exe` | `gitcrow-<v>-windows-x64-setup.exe /VERYSILENT /CURRENTUSER` | `gitcrow-<v>-windows-x64-setup.exe /VERYSILENT /ALLUSERS` |
 | macOS | `.pkg` | `installer -pkg gitcrow-<v>-macos-universal.pkg -target CurrentUserHomeDirectory` | `sudo installer -pkg gitcrow-<v>-macos-universal.pkg -target /` |
 | Linux | `-installer.tar.gz` / `.run` | `./install.sh --user` | `./install.sh --system` |
 
-Per-user locations are `%LOCALAPPDATA%\Apps\GitCrow`, `~/Applications` and `~/.local`; all-users locations are `%ProgramFiles%\GitCrow`, `/Applications` and `/usr/local`. Uninstall from Apps & features on Windows, by deleting `GitCrow.app` on macOS, or with `~/.local/lib/dev.gitcrow.desktop/uninstall.sh` (`sudo /usr/local/lib/dev.gitcrow.desktop/uninstall.sh` for all users) on Linux.
+Per-user locations are `%LOCALAPPDATA%\Programs\GitCrow`, `~/Applications` and `~/.local`; all-users locations are `%ProgramFiles%\GitCrow`, `/Applications` and `/usr/local`. Uninstall from Apps & features on Windows, by deleting `GitCrow.app` on macOS, or with `~/.local/lib/dev.gitcrow.desktop/uninstall.sh` (`sudo /usr/local/lib/dev.gitcrow.desktop/uninstall.sh` for all users) on Linux.
 
 The zip and `.tar.gz` portable archives need no installation. GitCrow checks for updates once a day (Preferences → Updates), and installs only an update whose checksum list is signed with the release key.
 
@@ -44,7 +44,7 @@ Open a repository, clone into a new directory, or initialize an existing folder.
 | `cargo test --release --test large_history -- --ignored` | Generate 50,000 real commits and measure deep pagination |
 | `cargo fmt --check` / `cargo clippy --all-targets -- -D warnings` | Formatting and lints |
 | `cargo audit --deny warnings` | RustSec advisories (install with `cargo install cargo-audit --locked`) |
-| `cargo xtask installer` | Host OS installer in `dist/`: MSI (needs `dotnet tool install --global wix --version 5.0.2`), `.pkg` (Xcode tools), or Linux installer tarball (`.run` too with `makeself`) |
+| `cargo xtask installer` | Host OS installer in `dist/`: setup `.exe` (needs [Inno Setup 6](https://jrsoftware.org/isdl.php)), `.pkg` (Xcode tools), or Linux installer tarball (`.run` too with `makeself`) |
 | `cargo xtask package` | Portable zip / tarball in `dist/` |
 | `cargo xtask checksums` | `dist/SHA256SUMS`, signed when `MINISIGN_SECRET_KEY_FILE` is set |
 | `gitcrow --smoke-test` | Prints version, Git, install kind and update-key status; exits non-zero on failure |
@@ -124,4 +124,4 @@ Releases are built on our own machines by the private `desktop-builder` reposito
 
 `v0.3.0` produces a stable release; `v0.3.0-beta.1` produces a pre-release, which only the pre-release update channel sees. Every release holds the installers, the portable archives, `SHA256SUMS` and, when signing is configured, `SHA256SUMS.minisig`. Signing needs the secret `GITCROW_MINISIGN_SECRET_KEY` and the variable `GITCROW_UPDATE_PUBLIC_KEY` in `desktop-builder`. Without them, every release is a pre-release.
 
-The MSI UpgradeCode in `Cargo.toml` (`4B2CFA83-1C9A-4DC9-A5D4-CAFBD3A45518`) is permanent: changing it makes Windows treat a new version as a different product.
+The `windows-app-id` in `Cargo.toml` (`4B2CFA83-1C9A-4DC9-A5D4-CAFBD3A45518`) is permanent: changing it makes Windows treat a new version as a different product.

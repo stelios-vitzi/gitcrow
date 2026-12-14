@@ -71,9 +71,9 @@ jobs:
       - run: cargo build --locked --release
 
       # ── Packaging (release runs only). All packaging logic lives in xtask. ──
-      - name: Install WiX
+      - name: Install Inno Setup
         if: inputs.package && matrix.package && runner.os == 'Windows'
-        run: dotnet tool install --global wix --version 5.0.2
+        run: choco install innosetup --version=6.4.0 --allow-downgrade --yes --no-progress
       - name: Import the Windows signing certificate
         if: inputs.package && matrix.package && runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
         shell: pwsh
@@ -131,7 +131,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
             pwsh -NoProfile -Command '
-              Get-ChildItem dist/*.msi, target/x86_64-pc-windows-msvc/release/gitcrow.exe | ForEach-Object {
+              Get-ChildItem dist/*-setup.exe, target/x86_64-pc-windows-msvc/release/gitcrow.exe | ForEach-Object {
                 $s = Get-AuthenticodeSignature $_.FullName
                 Write-Host "$($_.Name): $($s.Status) $($s.SignerCertificate.Subject)"
                 if ($s.Status -ne "Valid") { exit 1 }
@@ -184,29 +184,21 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $msi = (Get-ChildItem dist/*.msi).FullName
-          function Invoke-Msi([string[]] $arguments) {
-            $p = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
-            if ($p.ExitCode -ne 0) { throw "msiexec $arguments exited with $($p.ExitCode)" }
+          $setup = (Get-ChildItem dist/*-setup.exe).FullName
+          $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          function Invoke-Checked([string] $file, [string[]] $arguments) {
+            $p = Start-Process $file -ArgumentList $arguments -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$file $arguments exited with $($p.ExitCode)" }
           }
-          function Test-Install([string] $folder) {
-            $exe = Join-Path $folder 'gitcrow.exe'
-            if ((Get-Content (Join-Path $folder 'install-source')) -ne 'msi') { throw 'install-source marker missing' }
-            $out = Join-Path $env:RUNNER_TEMP 'smoke.txt'
-            $p = Start-Process $exe -ArgumentList '--smoke-test' -Wait -PassThru -RedirectStandardOutput $out
-            Get-Content $out
-            if ($p.ExitCode -ne 0) { throw "smoke test exited with $($p.ExitCode)" }
+          function Test-Setup([string] $scope, [string] $folder, [string] $marker) {
+            Invoke-Checked $setup (@($scope, '/SP-') + $silent)
+            if ((Get-Content (Join-Path $folder 'install-source')) -ne $marker) { throw 'install-source marker missing or wrong' }
+            Invoke-Checked (Join-Path $folder 'gitcrow.exe') @('--smoke-test')
+            Invoke-Checked (Join-Path $folder 'unins000.exe') $silent
+            if (Test-Path (Join-Path $folder 'gitcrow.exe')) { throw "uninstalling left files in $folder" }
           }
-          # Just for me: no elevation, under LOCALAPPDATA.
-          Invoke-Msi @('/i', $msi, '/qn', 'ALLUSERS=2', 'MSIINSTALLPERUSER=1', '/l*v', "$env:RUNNER_TEMP\user.log")
-          Test-Install "$env:LOCALAPPDATA\Apps\GitCrow"
-          Invoke-Msi @('/x', $msi, '/qn')
-          if (Test-Path "$env:LOCALAPPDATA\Apps\GitCrow\gitcrow.exe") { throw 'per-user uninstall left files' }
-          # All users: Program Files.
-          Invoke-Msi @('/i', $msi, '/qn', 'ALLUSERS=1', '/l*v', "$env:RUNNER_TEMP\machine.log")
-          Test-Install "$env:ProgramFiles\GitCrow"
-          Invoke-Msi @('/x', $msi, '/qn')
-          if (Test-Path "$env:ProgramFiles\GitCrow\gitcrow.exe") { throw 'per-machine uninstall left files' }
+          Test-Setup '/CURRENTUSER' "$env:LOCALAPPDATA\Programs\GitCrow" 'setup-user'
+          Test-Setup '/ALLUSERS' "$env:ProgramFiles\GitCrow" 'setup-system'
           # Portable zip.
           Expand-Archive (Get-ChildItem dist/*-windows-x64.zip).FullName "$env:RUNNER_TEMP\portable"
           $p = Start-Process "$env:RUNNER_TEMP\portable\gitcrow.exe" -ArgumentList '--smoke-test' -Wait -PassThru

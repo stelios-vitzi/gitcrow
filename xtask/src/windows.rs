@@ -1,15 +1,12 @@
-//! Windows: a WiX v5 dual-purpose MSI (`Scope="perUserOrMachine"`) with the
-//! WixUI_Advanced "Install just for you / for all users" dialog.
-//! Requires `dotnet tool install --global wix --version 5.0.2`.
+//! Windows: an Inno Setup wizard (`installer/windows/setup.iss`) that installs just for
+//! you or for all users. Requires Inno Setup 6; set `ISCC` to its `ISCC.exe` when it is
+//! not in a default location.
 use crate::{
     Result, bail,
     meta::{Meta, Scope},
     util::{self, run},
 };
 use std::{path::PathBuf, process::Command};
-
-/// Keep the UI extension version equal to the wix CLI version.
-const WIX_VERSION: &str = "5.0.2";
 
 pub fn triple(arch: &str) -> &'static str {
     if arch == "arm64" {
@@ -19,59 +16,67 @@ pub fn triple(arch: &str) -> &'static str {
     }
 }
 
+fn compiler() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("ISCC") {
+        return Ok(path.into());
+    }
+    [
+        ("ProgramFiles(x86)", "Inno Setup 6/ISCC.exe"),
+        ("ProgramFiles", "Inno Setup 6/ISCC.exe"),
+        ("LOCALAPPDATA", "Programs/Inno Setup 6/ISCC.exe"),
+    ]
+    .iter()
+    .filter_map(|(dir, file)| Some(PathBuf::from(std::env::var_os(dir)?).join(file)))
+    .find(|path| path.is_file())
+    .ok_or_else(|| "Inno Setup 6 not found. Install it from https://jrsoftware.org/isdl.php or set ISCC".into())
+}
+
 pub fn build(meta: &Meta, arch: &str, skip_build: bool) -> Result<Vec<PathBuf>> {
     let exe = util::binary(meta, triple(arch), skip_build)?;
     sign(&exe)?;
-    if !util::has_tool("wix", "--version") {
-        bail!("WiX not found. Install it with: dotnet tool install --global wix --version {WIX_VERSION}");
-    }
-    run(Command::new("wix").args(["extension", "add", "-g", &format!("WixToolset.UI.wixext/{WIX_VERSION}")]))?;
+    let compiler = compiler()?;
     let work = util::work_dir("windows")?;
-    let license = work.join("license.rtf");
-    let text = std::fs::read_to_string(&meta.license).map_err(|e| e.to_string())?;
-    util::write(&license, &rtf(&text))?;
-    // Tells the built-in updater to update through the MSI rather than replacing files.
-    let marker = work.join("install-source");
-    util::write(&marker, "msi")?;
-    let fonts = meta
-        .notices
-        .first()
-        .ok_or("add the font license to `notices` in [package.metadata.installer]")?;
-    let out = util::dist_dir().join(format!("{}.msi", meta.asset(&format!("windows-{arch}"))));
+    // One of these becomes `install-source`, which tells the built-in updater how to update.
+    for marker in ["setup-user", "setup-system"] {
+        util::write(&work.join(marker), marker)?;
+    }
+    let Some(fonts) = meta.notices.first() else {
+        bail!("add the font license to `notices` in [package.metadata.installer]");
+    };
+    let name = format!("{}-setup", meta.asset(&format!("windows-{arch}")));
     let defines = [
+        ("AppGuid", meta.windows_app_id.clone()),
         ("ProductName", meta.product_name.clone()),
-        ("Manufacturer", meta.publisher.clone()),
-        ("Version", meta.numeric_version()),
-        ("UpgradeCode", meta.upgrade_code.clone()),
+        ("Publisher", meta.publisher.clone()),
+        ("AppVersion", meta.version.clone()),
+        ("NumericVersion", meta.numeric_version()),
         ("BinaryName", format!("{}.exe", meta.binary)),
         ("BinaryPath", exe.display().to_string()),
         ("IconPath", meta.icon_ico.display().to_string()),
-        ("LicenseRtf", license.display().to_string()),
-        ("LicenseTxt", meta.license.display().to_string()),
-        ("FontLicense", fonts.display().to_string()),
-        ("MarkerPath", marker.display().to_string()),
+        ("LicensePath", meta.license.display().to_string()),
+        ("FontLicensePath", fonts.display().to_string()),
+        ("MarkerDir", work.display().to_string()),
+        ("OutputDir", util::dist_dir().display().to_string()),
+        ("OutputName", name.clone()),
         (
-            "DefaultAppFolder",
+            "Architecture",
+            if arch == "arm64" { "arm64" } else { "x64compatible" }.into(),
+        ),
+        (
+            "Privileges",
             match meta.default_scope {
-                Scope::User => "WixPerUserFolder".into(),
-                Scope::Machine => "WixPerMachineFolder".into(),
+                Scope::User => "lowest".into(),
+                Scope::Machine => "admin".into(),
             },
         ),
     ];
-    let mut cmd = Command::new("wix");
-    cmd.arg("build")
-        .arg(util::root().join("installer/windows/main.wxs"))
-        .args(["-arch", arch, "-ext", "WixToolset.UI.wixext"])
-        .arg("-intermediatefolder")
-        .arg(&work)
-        .arg("-o")
-        .arg(&out);
+    let mut cmd = Command::new(compiler);
+    cmd.arg("/Qp");
     for (key, value) in defines {
-        cmd.arg("-d").arg(format!("{key}={value}"));
+        cmd.arg(format!("/D{key}={value}"));
     }
-    run(&mut cmd)?;
-    // The debug database is not a release asset; keep dist/ to what gets published.
-    let _ = std::fs::remove_file(out.with_extension("wixpdb"));
+    run(cmd.arg(util::root().join("installer/windows/setup.iss")))?;
+    let out = util::dist_dir().join(format!("{name}.exe"));
     sign(&out)?;
     Ok(vec![out])
 }
@@ -96,21 +101,4 @@ pub fn sign(file: &std::path::Path) -> Result<()> {
         ])
         .arg(file))?;
     run(Command::new("signtool").args(["verify", "/pa"]).arg(file))
-}
-
-fn rtf(text: &str) -> String {
-    let mut out = String::from("{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Segoe UI;}}\\fs18 ");
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '{' => out.push_str("\\{"),
-            '}' => out.push_str("\\}"),
-            '\n' => out.push_str("\\par\n"),
-            '\r' => {}
-            c if (c as u32) > 127 => out.push_str(&format!("\\u{}?", c as u32 as i16)),
-            c => out.push(c),
-        }
-    }
-    out.push('}');
-    out
 }

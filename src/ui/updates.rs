@@ -384,9 +384,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme) {
             Phase::Ready(update, file) => {
                 notes(ui, update);
                 ui.label(match install {
-                    Install::Msi { .. } => {
-                        "The installer will run and GitCrow closes. Reopen it when the installer finishes."
-                    }
+                    Install::Setup { .. } => "GitCrow closes while the installer runs, then opens again.",
                     Install::Pkg => "Installer opens and GitCrow closes. Follow the installer, then reopen GitCrow.",
                     _ => "The download is verified. GitCrow restarts into the new version.",
                 });

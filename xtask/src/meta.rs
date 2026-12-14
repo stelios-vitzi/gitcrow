@@ -18,7 +18,7 @@ pub struct Meta {
     pub product_name: String,
     pub bundle_id: String,
     pub publisher: String,
-    pub upgrade_code: String,
+    pub windows_app_id: String,
     pub default_scope: Scope,
     pub license: PathBuf,
     pub icon_ico: PathBuf,
@@ -30,7 +30,7 @@ pub struct Meta {
 }
 
 impl Meta {
-    /// MSI ProductVersion must be numeric `major.minor.patch`.
+    /// Windows file versions must be numeric: `major.minor.patch`.
     pub fn numeric_version(&self) -> String {
         self.version
             .split(['-', '+'])
@@ -78,9 +78,9 @@ pub fn load() -> Result<Meta> {
         }
         Ok(file)
     };
-    let upgrade_code = text("upgrade-code")?;
-    if upgrade_code.len() != 36 {
-        bail!("upgrade-code must be a GUID; generate it once and never change it");
+    let windows_app_id = text("windows-app-id")?;
+    if windows_app_id.len() != 36 {
+        bail!("windows-app-id must be a GUID; generate it once and never change it");
     }
     Ok(Meta {
         package: pkg["name"].as_str().unwrap_or_default().to_owned(),
@@ -90,7 +90,7 @@ pub fn load() -> Result<Meta> {
         product_name: text("product-name")?,
         bundle_id: text("bundle-id")?,
         publisher: text("publisher")?,
-        upgrade_code,
+        windows_app_id,
         default_scope: match text("default-scope").as_deref() {
             Ok("machine") => Scope::Machine,
             _ => Scope::User,

@@ -76,9 +76,9 @@ Responses are never logged or saved, and responses containing newlines are rejec
 
 `http.rs` runs the system `curl` with `--proto =https --proto-redir =https`, size limits and timeouts. On Windows it prefers `System32\curl.exe`. No TLS stack is compiled into the app. Two features use it: the updater, and author avatars when the user turns them on.
 
-`updater.rs` lists GitHub Releases (`/releases`, so pre-releases are visible) and picks the newest release for the chosen channel. It reads the `install-source` marker each installer writes to decide what to download: the MSI or `.pkg` for installed copies, the zip or tarball for portable ones. Before anything runs, it downloads `SHA256SUMS` and `SHA256SUMS.minisig`, verifies the signature with the minisign public key compiled in from `GITCROW_UPDATE_PUBLIC_KEY`, and checks the asset's hash against the signed list. Builds without a key only notify.
+`updater.rs` lists GitHub Releases (`/releases`, so pre-releases are visible) and picks the newest release for the chosen channel. It reads the `install-source` marker each installer writes to decide what to download: the setup `.exe` or `.pkg` for installed copies, the zip or tarball for portable ones. Before anything runs, it downloads `SHA256SUMS` and `SHA256SUMS.minisig`, verifies the signature with the minisign public key compiled in from `GITCROW_UPDATE_PUBLIC_KEY`, and checks the asset's hash against the signed list. Builds without a key only notify.
 
-- **MSI:** handed to `msiexec /passive` in the same scope as the original install. The app exits so files can be replaced.
+- **Windows setup:** run silently for the same users as the original install. The app exits so files can be replaced, and the setup opens it again.
 - **pkg:** opened in Installer.app.
 - **Portable Windows:** the running exe is renamed to `.old` (removed at the next start) and the new one is extracted in its place.
 - **Portable macOS:** the whole `.app` bundle is swapped.
@@ -93,11 +93,11 @@ Avatars (`ui/avatars.rs`) are off by default. When on, a single worker fetches G
 
 `xtask/` is a workspace member that is never a dependency of the app. `cargo xtask installer` builds the host OS installer and `cargo xtask package` the portable archive, both into `dist/`. `cargo xtask checksums` writes and optionally signs `SHA256SUMS`. All metadata comes from `[package.metadata.installer]` in `Cargo.toml`. Every installer lets the user choose "just me" or "all users", and that choice decides every location written:
 
-- **Windows:** WiX v5 MSI with `WixUI_Advanced`, registry under `HKMU`.
+- **Windows:** an Inno Setup wizard, `installer/windows/setup.iss`, with registry entries under `HKA`.
 - **macOS:** `productbuild` with the current-user and local-system domains.
 - **Linux:** `install.sh --user` or `--system`.
 
-"Open in GitCrow" (`shell.rs`) is a per-user registration made from Preferences: `HKCU\Software\Classes\Directory[\Background]\shell\GitCrow` on Windows, a Quick Action in `~/Library/Services` on macOS, and a desktop entry in `~/.local/share/applications` on Linux. The MSI removes the Explorer verb on uninstall.
+"Open in GitCrow" (`shell.rs`) is a per-user registration made from Preferences: `HKCU\Software\Classes\Directory[\Background]\shell\GitCrow` on Windows, a Quick Action in `~/Library/Services` on macOS, and a desktop entry in `~/.local/share/applications` on Linux. The Windows uninstaller removes the Explorer verb on uninstall.
 
 ## Terminal
 

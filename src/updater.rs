@@ -11,7 +11,7 @@
 //!    marker written by `cargo xtask installer`):
 //!    - zip / tarball (no marker): replace the executable, or the whole `.app` bundle on
 //!      macOS, then offer a restart;
-//!    - MSI: run the new MSI in the same scope (per-user or all users) and exit;
+//!    - Windows setup: run the new setup for the same users and exit; it reopens GitCrow;
 //!    - macOS `.pkg`: open the new package in Installer and exit;
 //!    - Linux `install.sh --user`: replace the binary in `~/.local/lib`;
 //!    - Linux `install.sh --system`: notify only; updating needs the installer again.
@@ -213,8 +213,8 @@ pub fn check(channel: Channel) -> Result<Option<Update>> {
 pub enum Install {
     /// Unpacked from a zip or tarball.
     Portable,
-    /// Windows Installer; `per_user` when installed "just for me".
-    Msi { per_user: bool },
+    /// Windows setup; `per_user` when installed "just for me".
+    Setup { per_user: bool },
     /// macOS Installer package.
     Pkg,
     /// Linux `install.sh --user`.
@@ -231,8 +231,8 @@ impl Install {
     pub fn describe(self) -> &'static str {
         match self {
             Self::Portable => "portable copy",
-            Self::Msi { per_user: true } => "Windows installer, just for you",
-            Self::Msi { per_user: false } => "Windows installer, all users",
+            Self::Setup { per_user: true } => "Windows installer, just for you",
+            Self::Setup { per_user: false } => "Windows installer, all users",
             Self::Pkg => "macOS installer package",
             Self::LinuxUser => "installed for you",
             Self::LinuxSystem => "installed for all users",
@@ -266,10 +266,8 @@ pub fn install_kind() -> Install {
     };
     let source = std::fs::read_to_string(marker(&exe)).unwrap_or_default();
     match source.trim() {
-        "msi" => Install::Msi {
-            per_user: dirs::data_local_dir()
-                .is_some_and(|local| exe.starts_with(local.canonicalize().unwrap_or(local))),
-        },
+        "setup-user" => Install::Setup { per_user: true },
+        "setup-system" => Install::Setup { per_user: false },
         "pkg" => Install::Pkg,
         "linux-user" => Install::LinuxUser,
         "linux-system" => Install::LinuxSystem,
@@ -281,8 +279,8 @@ pub fn install_kind() -> Install {
 pub fn asset_suffix(install: Install) -> Option<&'static str> {
     let arch = std::env::consts::ARCH;
     Some(match (std::env::consts::OS, arch, install) {
-        ("windows", "x86_64", Install::Msi { .. }) => "-windows-x64.msi",
-        ("windows", "aarch64", Install::Msi { .. }) => "-windows-arm64.msi",
+        ("windows", "x86_64", Install::Setup { .. }) => "-windows-x64-setup.exe",
+        ("windows", "aarch64", Install::Setup { .. }) => "-windows-arm64-setup.exe",
         ("windows", "x86_64", _) => "-windows-x64.zip",
         ("windows", "aarch64", _) => "-windows-arm64.zip",
         ("macos", _, Install::Pkg) => "-macos-universal.pkg",
@@ -490,15 +488,11 @@ fn replace_bundle(target: &Path, new: &Path) -> Result<()> {
 pub fn install(file: &Path, install: Install) -> Result<After> {
     let exe = executable()?;
     match install {
-        Install::Msi { per_user } => {
-            let mut command = Command::new("msiexec");
-            command.arg("/i").arg(file).arg("/passive");
-            if per_user {
-                command.args(["ALLUSERS=2", "MSIINSTALLPERUSER=1"]);
-            } else {
-                command.arg("ALLUSERS=1");
-            }
-            command.spawn()?;
+        Install::Setup { per_user } => {
+            Command::new(file)
+                .args(["/SILENT", "/SP-", "/NORESTART", "/RELAUNCH=1"])
+                .arg(if per_user { "/CURRENTUSER" } else { "/ALLUSERS" })
+                .spawn()?;
             Ok(After::Exit)
         }
         Install::Pkg => {
@@ -581,7 +575,7 @@ mod tests {
         serde_json::json!([
             {"tag_name": "0.4.0-beta.1", "draft": false, "prerelease": true, "html_url": "p4b", "assets": []},
             {"tag_name": "0.3.1", "draft": false, "prerelease": false, "html_url": "p31", "body": "Fixes",
-             "assets": [{"name": "gitcrow-0.3.1-windows-x64.msi", "browser_download_url": "https://x/a.msi", "size": 9}]},
+             "assets": [{"name": "gitcrow-0.3.1-windows-x64-setup.exe", "browser_download_url": "https://x/a.exe", "size": 9}]},
             {"tag_name": "0.5.0", "draft": true, "prerelease": false, "html_url": "draft", "assets": []},
             {"tag_name": "not-a-version", "draft": false, "prerelease": false, "html_url": "x", "assets": []}
         ])
@@ -636,7 +630,7 @@ g+XVp67FzS8xT4hj1SrPp+7S7HDP5IW1+kDAp3JmIHN/4smY6UMuQgcr8fQAIeQ1AY6C0U/jzh0f5m2/
             notes: String::new(),
             page: String::new(),
             assets: [
-                "-windows-x64.msi",
+                "-windows-x64-setup.exe",
                 "-windows-x64.zip",
                 "-macos-universal.pkg",
                 "-macos-universal.tar.gz",
@@ -652,6 +646,10 @@ g+XVp67FzS8xT4hj1SrPp+7S7HDP5IW1+kDAp3JmIHN/4smY6UMuQgcr8fQAIeQ1AY6C0U/jzh0f5m2/
         };
         if let Some(suffix) = asset_suffix(Install::Portable) {
             assert!(asset(&update, Install::Portable).unwrap().name.ends_with(suffix));
+        }
+        if cfg!(all(windows, target_arch = "x86_64")) {
+            let setup = asset(&update, Install::Setup { per_user: true }).unwrap();
+            assert_eq!(setup.name, "gitcrow-0.3.1-windows-x64-setup.exe");
         }
     }
 }

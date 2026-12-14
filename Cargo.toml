@@ -6,13 +6,13 @@ rust-version = "1.95"
 description = "A quiet, capable desktop Git client"
 license = "MIT"
 
-# Installer metadata for `cargo xtask installer` (xtask/). The upgrade code identifies
-# GitCrow to Windows Installer across versions: never change it.
+# Installer metadata for `cargo xtask installer` (xtask/). The Windows app ID ties
+# new versions to the installed one: never change it.
 [package.metadata.installer]
 product-name = "GitCrow"
 bundle-id = "dev.gitcrow.desktop"
 publisher = "VijiTek"
-upgrade-code = "4B2CFA83-1C9A-4DC9-A5D4-CAFBD3A45518"
+windows-app-id = "4B2CFA83-1C9A-4DC9-A5D4-CAFBD3A45518"
 default-scope = "user"
 license = "LICENSE"
 icon-ico = "assets/icons/icon.ico"

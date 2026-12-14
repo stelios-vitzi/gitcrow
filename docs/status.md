@@ -89,7 +89,7 @@ The Git tests cover:
 
 | OS | Installer | Portable |
 | --- | --- | --- |
-| Windows | `gitcrow-<v>-windows-x64.msi` | `gitcrow-<v>-windows-x64.zip` |
+| Windows | `gitcrow-<v>-windows-x64-setup.exe` | `gitcrow-<v>-windows-x64.zip` |
 | macOS | `gitcrow-<v>-macos-universal.pkg` | `gitcrow-<v>-macos-universal.tar.gz` |
 | Linux | `gitcrow-<v>-linux-x64-installer.tar.gz` (+ `.run` with makeself) | `gitcrow-<v>-linux-x64.tar.gz` |
 
