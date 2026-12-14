@@ -120,21 +120,8 @@ Running `gitcrow <path>` while GitCrow is open opens the path as a tab in the ex
 
 The CI workflow runs formatting, Clippy, tests, release builds, and the RustSec audit on every push and pull request.
 
-Releases are built on our own machines by the private `desktop-builder` repository, for Windows and Linux. The **Desktop build and release** workflow here is turned off on GitHub, so that a tag is not published twice.
+Releases are built on our own machines by the private `desktop-builder` repository, for Windows and Linux. To publish one, set the version in both `Cargo.toml` and `Cargo.lock`, push that to `main`, then push a matching tag. The tag starts the build through `.github/workflows/release.yml`, which needs the secret `BUILDER_TOKEN`: a fine-grained token for `desktop-builder` only, with *Actions: read and write*.
 
-To publish, push a tag matching the version in `Cargo.toml`, then run the release workflow in `desktop-builder` for that tag. `v0.3.0` produces a stable release; `v0.3.0-beta.1` produces a pre-release, which only the pre-release update channel sees. Every release holds the installers, the portable archives, `SHA256SUMS` and, when signing is configured, `SHA256SUMS.minisig`. Version changes belong in both `Cargo.toml` and `Cargo.lock` before tagging.
-
-Signing updates needs the secret `GITCROW_MINISIGN_SECRET_KEY` and the variable `GITCROW_UPDATE_PUBLIC_KEY` in `desktop-builder`. Without them, releases are pre-releases.
-
-The workflow in this repository used these settings instead, and needs them again if it is turned back on (each one is optional):
-
-| Name | Kind | Purpose |
-| --- | --- | --- |
-| `UPDATE_PUBLIC_KEY` | variable | Base64 line of the minisign public key, compiled into the app so its updater can verify releases |
-| `MINISIGN_SECRET_KEY` | secret | Matching minisign secret key, created with `minisign -G -W` (no password). Without it releases are pre-releases. |
-| `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | secrets | Base64 `.pfx` for Authenticode signing of the exe and MSI |
-| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD` | secrets | Base64 `.p12` holding the Developer ID Application and Installer identities |
-| `MACOS_SIGN_IDENTITY`, `MACOS_INSTALLER_IDENTITY` | secrets | Identity names, e.g. `Developer ID Application: VijiTek (TEAMID)` |
-| `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | secrets | Notarisation with `notarytool` |
+`v0.3.0` produces a stable release; `v0.3.0-beta.1` produces a pre-release, which only the pre-release update channel sees. Every release holds the installers, the portable archives, `SHA256SUMS` and, when signing is configured, `SHA256SUMS.minisig`. Signing needs the secret `GITCROW_MINISIGN_SECRET_KEY` and the variable `GITCROW_UPDATE_PUBLIC_KEY` in `desktop-builder`. Without them, every release is a pre-release.
 
 The MSI UpgradeCode in `Cargo.toml` (`4B2CFA83-1C9A-4DC9-A5D4-CAFBD3A45518`) is permanent: changing it makes Windows treat a new version as a different product.
