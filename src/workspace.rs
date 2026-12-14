@@ -347,9 +347,13 @@ impl Workspace {
                         Ok(Value::Null)
                     }
                     Request::Compare { base, target, .. } => Ok(json!(history_tools::compare(&git, &base, &target)?)),
-                    Request::CompareDiff { base, target, path, .. } => {
-                        Ok(json!(git.compare_diff(&path, &base, &target)?))
-                    }
+                    Request::CompareDiff {
+                        base,
+                        target,
+                        path,
+                        options,
+                        ..
+                    } => Ok(json!(git.compare_diff(&path, &base, &target, options)?)),
                     Request::Refs { .. } => {
                         let (remotes, hosts) = crate::git::parse_remotes(&git.text(&["remote", "-v"], false)?);
                         Ok(json!({"refs":git.refs()?,"remotes":remotes,"hosts":hosts}))
@@ -396,7 +400,13 @@ impl Workspace {
                             json!({"binary":binary,"text":if binary { String::new() } else { String::from_utf8_lossy(&bytes).into_owned() }}),
                         )
                     }
-                    Request::Diff { path, staged, oid, .. } => Ok(json!(git.diff(&path, staged, oid.as_deref())?)),
+                    Request::Diff {
+                        path,
+                        staged,
+                        oid,
+                        options,
+                        ..
+                    } => Ok(json!(git.diff_with(&path, staged, oid.as_deref(), options)?)),
                     Request::PreviewDiscard {
                         path,
                         target,
@@ -458,10 +468,12 @@ impl Workspace {
                         path,
                         staged,
                         index,
+                        context,
                         fingerprint,
                         ..
                     } => {
-                        let diff = git.diff(&path, staged, None)?;
+                        let options = DiffOptions::hunks(context);
+                        let diff = git.diff_with(&path, staged, None, options)?;
                         if diff.fingerprint != fingerprint {
                             return Err(AppError::new(
                                 "stalePatch",
@@ -479,7 +491,7 @@ impl Workspace {
                             .get(index as usize)
                             .ok_or_else(|| AppError::new("stalePatch", "This hunk is no longer available."))?;
                         let header = diff.text.split("@@ ").next().unwrap_or_default();
-                        let patch = format!("{header}{}", hunk.text);
+                        let patch = format!("{header}{}", hunk.standalone(staged));
                         let mut args = vec!["apply", "--cached", "--whitespace=nowarn"];
                         if staged {
                             args.push("--reverse");
@@ -488,7 +500,7 @@ impl Workspace {
                         check.push("--check");
                         git.run(&check, true, Some(patch.as_bytes()))?;
                         // Re-read immediately before applying; Git also verifies index/context.
-                        if git.diff(&path, staged, None)?.fingerprint != fingerprint {
+                        if git.diff_with(&path, staged, None, options)?.fingerprint != fingerprint {
                             return Err(AppError::new(
                                 "stalePatch",
                                 "The file changed while staging. Refresh and retry.",
@@ -783,8 +795,12 @@ impl Workspace {
                     }
                     Request::StashDetails { oid, .. } => Ok(json!(stash::details(&git, &oid)?)),
                     Request::StashDiff {
-                        oid, path, untracked, ..
-                    } => Ok(json!(stash::diff(&git, &oid, &path, untracked)?)),
+                        oid,
+                        path,
+                        untracked,
+                        options,
+                        ..
+                    } => Ok(json!(stash::diff(&git, &oid, &path, untracked, options)?)),
                     Request::StashBranch {
                         selector, oid, branch, ..
                     } => {

@@ -697,6 +697,50 @@ pub struct Diff {
     pub hunks: Vec<Hunk>,
     pub partial: bool,
     pub binary: bool,
+    /// Whitespace changes were left out, so the hunks cannot be applied as patches.
+    pub ignore_whitespace: bool,
+}
+impl Hunk {
+    /// The hunk as a patch of its own, for `git apply` (`reverse` for `--reverse`).
+    /// Git starts looking for a hunk at its post-image line, which counts on the hunks
+    /// before it being applied too. On its own, that position can match another copy of
+    /// the same lines, so both sides get the line number of the side being patched.
+    pub fn standalone(&self, reverse: bool) -> String {
+        let moved = || {
+            let (ranges, context) = self.text.strip_prefix("@@ -")?.split_once(" @@")?;
+            let (old, new) = ranges.split_once(" +")?;
+            let start = |range: &str| range.split(',').next().unwrap_or_default().to_owned();
+            let count = |range: &str| range.split_once(',').map(|(_, n)| format!(",{n}")).unwrap_or_default();
+            let line = start(if reverse { new } else { old });
+            Some(format!("@@ -{line}{} +{line}{} @@{context}", count(old), count(new)))
+        };
+        moved().unwrap_or_else(|| self.text.clone())
+    }
+}
+
+/// How a diff is computed. Hunks are numbered within a diff made with the same options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiffOptions {
+    pub ignore_whitespace: bool,
+    /// Unchanged lines around each change.
+    pub context: u32,
+}
+impl DiffOptions {
+    /// More context than any file the viewer accepts has lines.
+    pub const WHOLE_FILE: u32 = 100_000_000;
+    /// The options that hunks shown with `context` lines are staged and discarded with.
+    pub fn hunks(context: u32) -> Self {
+        Self {
+            ignore_whitespace: false,
+            context,
+        }
+    }
+}
+impl Default for DiffOptions {
+    fn default() -> Self {
+        Self::hunks(3)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -704,7 +748,11 @@ pub struct Diff {
 pub enum DiscardTarget {
     File,
     Untracked,
-    Hunk(u32),
+    /// One hunk of the unstaged diff with `context` lines around each change.
+    Hunk {
+        index: u32,
+        context: u32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -736,6 +784,7 @@ pub struct Preferences {
     pub density: String,
     pub font_size: u32,
     pub diff_layout: String,
+    pub diff: DiffOptions,
     /// Local changes shown as a folder tree (default) or a flat list.
     pub changes_tree: bool,
     pub theme: String,
@@ -769,6 +818,7 @@ impl Default for Preferences {
             density: "compact".into(),
             font_size: 12,
             diff_layout: "unified".into(),
+            diff: DiffOptions::default(),
             changes_tree: true,
             theme: "system".into(),
             git_path: "git".into(),
@@ -865,6 +915,8 @@ pub enum Request {
         base: String,
         target: String,
         path: String,
+        #[serde(default)]
+        options: DiffOptions,
     },
     Refs {
         repo: String,
@@ -891,6 +943,8 @@ pub enum Request {
         path: String,
         staged: bool,
         oid: Option<String>,
+        #[serde(default)]
+        options: DiffOptions,
     },
     Stage {
         repo: String,
@@ -902,6 +956,8 @@ pub enum Request {
         path: String,
         staged: bool,
         index: u32,
+        /// Context lines of the diff the hunk was picked from.
+        context: u32,
         fingerprint: String,
     },
     PreviewDiscard {
@@ -1079,6 +1135,8 @@ pub enum Request {
         oid: String,
         path: String,
         untracked: bool,
+        #[serde(default)]
+        options: DiffOptions,
     },
     StashBranch {
         repo: String,

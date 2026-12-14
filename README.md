@@ -57,6 +57,10 @@ In the file trees, the arrow keys move, open and close folders once a row has be
 
 **Local changes** separates staged and unstaged files. Stage whole files with the row button or double-click, or stage single hunks from the diff. New, deleted, renamed and binary files are staged whole. Stale hunks are rejected and must be refreshed. Commit subject/body drafts persist per repository.
 
+The buttons above a diff open **Find** (Ctrl+F, ⌘F) and the diff options: ignore whitespace, and how many unchanged lines to show around each change, up to the whole file. Enter and Shift+Enter (or F3 and Shift+F3) move between matches, and Esc closes the find bar. The options are remembered and also apply to comparisons, file history and stashes; a dot on the button marks settings other than the defaults. While whitespace is ignored, only whole files can be staged.
+
+To merge a branch, right-click it and choose **Merge … into …**. VijiGit names both branches and asks before merging, and can stash local changes during the merge.
+
 **Pull** tries a fast-forward. If histories diverge, choose **Merge** or **Rebase** in **Integrate branches**. If the working tree is dirty, open **Stashes** to save your work, optionally including untracked files. Apply, pop, and drop are available in the same dialog.
 
 Use **Review** to resume a paused merge or rebase, including after reopening the repository. Select a conflicted file to read Base, Ours, and Theirs and edit the result or choose a side. The **Recovery history** command shows recent HEAD reflog entries and saved tips, and can create a branch at any listed commit. Rebase flattens local merges and saves the original tip before starting.

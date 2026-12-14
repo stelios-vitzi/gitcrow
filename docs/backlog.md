@@ -128,7 +128,8 @@ From a review on December 13, 2026. Items are listed in the suggested build orde
 
 - [x] Undo for commits, amends, resets (including the uncommitted changes they drop) and branch deletions, from the toast, the command palette or Ctrl+Z.
 - [x] Drop and split in interactive rebase. Split pauses with the commit's changes uncommitted, to commit them in parts from **Local changes**.
-- [ ] Diff options: ignore whitespace (blame only today), adjustable context (fixed at 3 lines), and find in diff.
+- [x] Diff options: ignore whitespace, adjustable context (1 line to the whole file), and find in diff.
+- [x] Ask for confirmation before merging one branch into another.
 - [ ] Line staging. Currently a deliberate exclusion (see above); decide whether to bring it into scope.
 - [ ] Open a commit, file or "create pull request" page on GitHub/GitLab in the browser. Links only, no provider API.
 - [ ] Keyboard shortcuts for staging, fetch/pull/push, switching tabs and search, plus a shortcut list.

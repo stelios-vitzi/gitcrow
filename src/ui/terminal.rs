@@ -93,6 +93,7 @@ impl TermView {
             response.request_focus();
         }
         let focused = response.has_focus();
+        ui.data_mut(|d| d.insert_temp(focus_key(), id));
         if focused {
             ui.memory_mut(|m| {
                 m.set_focus_lock_filter(
@@ -233,6 +234,16 @@ fn terminal_reply(bytes: &[u8], screen: &vt100::Screen) -> Option<Vec<u8>> {
         reply.extend(b"\x1b[?1;2c");
     }
     (!reply.is_empty()).then_some(reply)
+}
+
+fn focus_key() -> Id {
+    Id::unique("terminal-focus")
+}
+
+/// Whether the embedded terminal has the keyboard.
+pub fn focused(ctx: &egui::Context) -> bool {
+    let terminal: Option<Id> = ctx.data(|d| d.get_temp(focus_key()));
+    terminal.is_some() && ctx.memory(|m| m.focused()) == terminal
 }
 
 fn key_bytes(key: Key, m: egui::Modifiers, app_cursor: bool) -> Option<Vec<u8>> {

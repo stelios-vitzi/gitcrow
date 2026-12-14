@@ -2,11 +2,21 @@
 //! index into the original text; only rows inside the viewport are laid out and painted.
 use super::{
     highlight::{self, Tok},
+    icons::Icon,
+    terminal,
     theme::{self, Theme, with_alpha},
     widgets::{self, Button},
 };
-use crate::model::Diff;
-use eframe::egui::{self, Align2, Color32, Id, Rect, Sense, Ui, pos2, text::LayoutJob, vec2};
+use crate::model::{Diff, DiffOptions};
+use eframe::egui::{
+    self, Align2, Color32, Id, Key, LayerId, Modifiers, Rect, Sense, TextEdit, Ui, pos2,
+    text::{CCursor, CCursorRange, LayoutJob},
+    vec2,
+};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 const LINE_H: f32 = 15.0;
 const HUNK_H: f32 = 24.0;
@@ -42,7 +52,83 @@ struct SplitRow {
     right: Option<u32>,
 }
 
+/// One occurrence of the search text: a line and a byte range inside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Match {
+    line: u32,
+    start: u32,
+    end: u32,
+}
+
+/// The find bar of the viewer on one layer (the main window or a dialog). It stays open
+/// with its text while the user moves between files.
+#[derive(Clone, Default)]
+struct Find {
+    open: bool,
+    /// Focus the field and select its text on the next frame.
+    focus: bool,
+    /// Scroll the current match into view on the next frame.
+    reveal: bool,
+    query: String,
+    case: bool,
+    /// The document, its path and the search that `matches` belongs to.
+    doc: u64,
+    path: String,
+    searched: (String, bool),
+    matches: Arc<Vec<Match>>,
+    current: usize,
+}
+
+impl Find {
+    fn id(layer: LayerId) -> Id {
+        Id::unique(("diff-find", layer))
+    }
+
+    fn step(&mut self, by: isize) {
+        let count = self.matches.len() as isize;
+        if count > 0 {
+            self.current = (self.current as isize + by).rem_euclid(count) as usize;
+            self.reveal = true;
+        }
+    }
+
+    /// Matches on `line`, and the index of the first of them.
+    fn on_line(&self, line: u32) -> (usize, &[Match]) {
+        let start = self.matches.partition_point(|m| m.line < line);
+        let end = self.matches.partition_point(|m| m.line <= line);
+        (start, &self.matches[start..end])
+    }
+}
+
+/// Open the find bar of the document shown on `layer`, or close it when `toggle` is set
+/// and it is already open.
+pub fn find(ctx: &egui::Context, layer: LayerId, toggle: bool) {
+    ctx.data_mut(|d| {
+        let find = d.get_temp_mut_or_default::<Find>(Find::id(layer));
+        find.open = !(toggle && find.open);
+        find.focus = find.open;
+        find.reveal = find.open;
+    });
+    ctx.request_repaint();
+}
+
+/// Lower-case `text` without moving any byte offset: a character whose lower-case form
+/// has another length is kept as it is.
+fn fold(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let mut lower = c.to_lowercase();
+            match (lower.next(), lower.next()) {
+                (Some(l), None) if l.len_utf8() == c.len_utf8() => l,
+                _ => c,
+            }
+        })
+        .collect()
+}
+
 pub struct Doc {
+    /// Distinguishes documents, so cached matches are never used for another one.
+    uid: u64,
     pub path: String,
     text: String,
     lines: Vec<Line>,
@@ -53,6 +139,7 @@ pub struct Doc {
     pub deletions: u32,
     pub binary: bool,
     pub partial: bool,
+    pub ignore_whitespace: bool,
     pub fingerprint: String,
     pub hunks: u32,
     pub source: bool,
@@ -84,6 +171,11 @@ pub struct HunkActions<'a> {
     pub discard: bool,
 }
 
+fn next_uid() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 impl Doc {
     pub fn from_diff(path: &str, diff: Diff) -> Self {
         let Diff {
@@ -91,6 +183,7 @@ impl Doc {
             fingerprint,
             partial,
             binary,
+            ignore_whitespace,
             hunks: _,
         } = diff;
         let mut lines = Vec::new();
@@ -172,6 +265,7 @@ impl Doc {
             });
         }
         let mut doc = Self {
+            uid: next_uid(),
             path: path.to_owned(),
             text,
             lines,
@@ -182,6 +276,7 @@ impl Doc {
             deletions,
             binary,
             partial,
+            ignore_whitespace,
             fingerprint,
             hunks,
             source: false,
@@ -214,6 +309,7 @@ impl Doc {
             });
         }
         let mut doc = Self {
+            uid: next_uid(),
             path: path.to_owned(),
             text,
             lines,
@@ -224,6 +320,7 @@ impl Doc {
             deletions: 0,
             binary,
             partial: false,
+            ignore_whitespace: false,
             fingerprint: String::new(),
             hunks: 0,
             source: true,
@@ -371,7 +468,186 @@ impl Doc {
         }
     }
 
-    fn job(&self, t: &Theme, line: &Line, scratch: &mut Vec<(usize, usize, Tok)>) -> LayoutJob {
+    /// Whether there is text to search.
+    fn searchable(&self) -> bool {
+        self.image.is_none() && !self.binary && !self.lines.is_empty()
+    }
+
+    fn matches(&self, query: &str, case: bool) -> Vec<Match> {
+        let mut found = Vec::new();
+        if query.is_empty() {
+            return found;
+        }
+        let query = if case { query.to_owned() } else { fold(query) };
+        for (index, line) in self.lines.iter().enumerate() {
+            if matches!(line.kind, Kind::Hunk | Kind::Note) {
+                continue;
+            }
+            let folded;
+            let text = if case {
+                self.line_text(line)
+            } else {
+                folded = fold(self.line_text(line));
+                &folded
+            };
+            found.extend(text.match_indices(&query).map(|(start, m)| Match {
+                line: index as u32,
+                start: start as u32,
+                end: (start + m.len()) as u32,
+            }));
+        }
+        found
+    }
+
+    /// Handle the find keys and draw the find bar above the document when it is open.
+    fn find_bar(&self, ui: &mut Ui, t: &Theme) -> Option<Find> {
+        let layer = ui.layer_id();
+        let id = Find::id(layer);
+        let field = id.with("field");
+        let mut find: Find = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        let was_open = find.open;
+        let editing = ui.memory(|m| m.has_focus(field));
+        let mut step = 0;
+        // Keys go to the topmost dialog, and the terminal keeps its own Ctrl+F.
+        if ui.is_enabled()
+            && ui.memory(|m| m.allows_interaction(layer))
+            && !terminal::focused(ui.ctx())
+            && !egui::Popup::is_any_open(ui.ctx())
+        {
+            ui.input_mut(|i| {
+                if i.consume_key(Modifiers::COMMAND, Key::F) {
+                    (find.open, find.focus) = (true, true);
+                    find.reveal |= !was_open;
+                }
+                if !find.open {
+                    return;
+                }
+                // The Shift variants come first: a plain pattern also matches with Shift held.
+                let mut pressed = |key| {
+                    let back = i.consume_key(Modifiers::SHIFT, key);
+                    let next = i.consume_key(Modifiers::NONE, key);
+                    isize::from(next) - isize::from(back)
+                };
+                step = pressed(Key::F3);
+                if editing {
+                    step += pressed(Key::Enter);
+                }
+                if i.consume_key(Modifiers::NONE, Key::Escape) {
+                    find.open = false;
+                }
+            });
+        }
+        if !find.open {
+            if was_open {
+                ui.data_mut(|d| d.insert_temp(id, find));
+            }
+            return None;
+        }
+        if find.focus {
+            // The click that opened the bar also counts as a click outside the field and
+            // takes the focus away again, so ask until the field has kept it for a frame.
+            find.focus = !editing;
+            ui.ctx().request_repaint();
+            ui.memory_mut(|m| m.request_focus(field));
+            let mut state = TextEdit::load_state(ui.ctx(), field).unwrap_or_default();
+            let all = CCursorRange::two(CCursor::new(0), CCursor::new(find.query.chars().count()));
+            state.cursor.set_char_range(Some(all));
+            state.store(ui.ctx(), field);
+        }
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        let mut bar = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(bar.shrink2(vec2(8.0, 0.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        bar.spacing_mut().item_spacing.x = 4.0;
+        // The rest of the row: the count and four small buttons.
+        let width = (bar.available_width() - 200.0).clamp(60.0, 300.0);
+        let hint = if self.source { "Find in file" } else { "Find in diff" };
+        widgets::field(
+            &mut bar,
+            t,
+            field,
+            &mut find.query,
+            hint,
+            Some(Icon::Search),
+            width,
+            24.0,
+            false,
+        );
+        // Laid out before the count, which depends on it.
+        let (count, _) = bar.allocate_exact_size(vec2(82.0, 24.0), Sense::hover());
+        let case_color = if find.case { t.accent_text } else { t.text3 };
+        if Button::new("Aa")
+            .small()
+            .color(case_color)
+            .show(&mut bar, t)
+            .on_hover_text(if find.case { "Match case: on" } else { "Match case: off" })
+            .clicked()
+        {
+            find.case = !find.case;
+        }
+        for (icon, tip, by) in [
+            (Icon::Up, "Previous match (Shift+Enter)", -1),
+            (Icon::Down, "Next match (Enter)", 1),
+        ] {
+            let enabled = !find.matches.is_empty();
+            if Button::icon(icon)
+                .small()
+                .enabled(enabled)
+                .show(&mut bar, t)
+                .on_hover_text(tip)
+                .clicked()
+            {
+                step += by;
+            }
+        }
+        if Button::icon(Icon::X)
+            .small()
+            .show(&mut bar, t)
+            .on_hover_text("Close (Esc)")
+            .clicked()
+        {
+            find.open = false;
+        }
+        let searched = (find.query.clone(), find.case);
+        if find.doc != self.uid || find.searched != searched {
+            find.matches = Arc::new(self.matches(&find.query, find.case));
+            // A refresh of the same file keeps the position.
+            if find.searched != searched || find.path != self.path {
+                find.current = 0;
+                find.reveal = true;
+            }
+            find.current = find.current.min(find.matches.len().saturating_sub(1));
+            find.searched = searched;
+            find.doc = self.uid;
+            find.path.clone_from(&self.path);
+        }
+        find.step(step);
+        if !find.query.is_empty() {
+            let text = if find.matches.is_empty() {
+                "No matches".to_owned()
+            } else {
+                format!("{} of {}", find.current + 1, find.matches.len())
+            };
+            bar.painter()
+                .text(count.center(), Align2::CENTER_CENTER, text, theme::sans(10.5), t.text2);
+        }
+        let shown = find.clone();
+        find.reveal = false;
+        ui.data_mut(|d| d.insert_temp(id, find));
+        Some(shown)
+    }
+
+    /// `found` are the line's search matches; `current` is the selected one among them.
+    fn job(
+        &self,
+        t: &Theme,
+        line: &Line,
+        scratch: &mut Vec<(usize, usize, Tok)>,
+        found: &[Match],
+        current: Option<usize>,
+    ) -> LayoutJob {
         let text = self.line_text(line);
         let mut job = LayoutJob::default();
         let font = theme::mono(10.5);
@@ -384,6 +660,9 @@ impl Doc {
         };
         let mut cols = 0usize;
         for &(from, to, tok) in scratch.iter() {
+            if cols >= MAX_COLS {
+                break;
+            }
             let color = match tok {
                 Tok::Plain => t.text1,
                 Tok::Keyword => t.syn_kw,
@@ -401,7 +680,16 @@ impl Doc {
                     }
                 }
             }
+            // Matches are in order, so only those overlapping this token are visited.
+            let first = found.partition_point(|m| m.end as usize <= from);
+            let overlapping = found[first..].iter().take_while(|m| (m.start as usize) < to);
+            cuts.extend(
+                overlapping
+                    .flat_map(|m| [m.start as usize, m.end as usize])
+                    .filter(|&c| c > from && c < to),
+            );
             cuts.sort_unstable();
+            cuts.dedup();
             for w in cuts.windows(2) {
                 if cols >= MAX_COLS {
                     break;
@@ -422,6 +710,15 @@ impl Doc {
                 }
                 if marked {
                     format.background = mark_bg;
+                }
+                let hit = found.partition_point(|m| m.end as usize <= w[0]);
+                if found.get(hit).is_some_and(|m| m.start as usize <= w[0]) {
+                    if current == Some(hit) {
+                        format.background = t.accent;
+                        format.color = t.on_accent;
+                    } else {
+                        format.background = with_alpha(t.accent, 0.3);
+                    }
                 }
                 job.append(&piece, 0.0, format);
             }
@@ -453,12 +750,15 @@ impl Doc {
                 t,
                 if self.source {
                     "Empty file"
+                } else if self.ignore_whitespace {
+                    "No changes other than whitespace"
                 } else {
                     "No textual changes"
                 },
             );
             return None;
         }
+        let find = self.find_bar(ui, t);
         let split = layout == Layout::Split && !self.source;
         let cw = ui
             .painter()
@@ -483,6 +783,7 @@ impl Doc {
         let rows = offsets.len() - 1;
         let total_h = offsets[rows] + 8.0;
         let mut action = None;
+        let mut find_from_menu = false;
         let mut scratch = Vec::new();
         egui::ScrollArea::both()
             .id_salt(id)
@@ -498,6 +799,38 @@ impl Doc {
                 let origin = rect.min;
                 let painter = ui.painter_at(rect);
                 let first = offsets.partition_point(|&y| y + HUNK_H < viewport.min.y);
+                if let Some(find) = &find
+                    && find.reveal
+                    && let Some(m) = find.matches.get(find.current)
+                    && let Some(row) = if split {
+                        let line = Some(m.line);
+                        self.split.iter().position(|r| r.left == line || r.right == line)
+                    } else {
+                        Some(m.line as usize)
+                    }
+                {
+                    let line = &self.lines[m.line as usize];
+                    let cols = |end: u32| {
+                        let text = &self.line_text(line)[..end as usize];
+                        (text.chars().count() + text.matches('\t').count() * 3).min(MAX_COLS) as f32
+                    };
+                    // Added lines are on the right. Keep some lines around the match, and the
+                    // start of the line when it fits.
+                    let x = origin.x
+                        + if split && line.kind == Kind::Add {
+                            content_w / 2.0
+                        } else {
+                            0.0
+                        };
+                    let target = Rect::from_min_max(
+                        pos2(x + cols(m.start) * cw, origin.y + offsets[row] - LINE_H * 3.0),
+                        pos2(
+                            x + gutter + cols(m.end) * cw + 24.0,
+                            origin.y + offsets[row + 1] + LINE_H * 3.0,
+                        ),
+                    );
+                    ui.scroll_to_rect(target, None);
+                }
                 let mut hovered_line = None;
                 // Source lines picked in the number gutter, for line-range history.
                 let sel_id = id.with("selection");
@@ -625,7 +958,9 @@ impl Doc {
                             );
                             continue;
                         }
-                        let galley = painter.layout_job(self.job(t, &line, &mut scratch));
+                        let (base, found) = find.as_ref().map_or((0, &[][..]), |f| f.on_line(index));
+                        let current = find.as_ref().and_then(|f| f.current.checked_sub(base));
+                        let galley = painter.layout_job(self.job(t, &line, &mut scratch, found, current));
                         let clip = Rect::from_min_max(pos2(x, y), pos2(x0 + width, y + h));
                         painter.with_clip_rect(clip.intersect(painter.clip_rect())).galley(
                             pos2(x, y + (h - galley.size().y) / 2.0),
@@ -775,14 +1110,105 @@ impl Doc {
                             ui.close();
                         }
                     }
+                    if ui.button("Find…").clicked() {
+                        find_from_menu = true;
+                        ui.close();
+                    }
                     if ui.button("Copy path").clicked() {
                         ui.ctx().copy_text(self.path.clone());
                         ui.close();
                     }
                 });
             });
+        if find_from_menu {
+            self::find(ui.ctx(), ui.layer_id(), false);
+        }
         action
     }
+}
+
+/// [`tools`] right-aligned in a row of a dialog.
+pub fn tools_row(ui: &mut Ui, t: &Theme, doc: &Doc, options: Option<DiffOptions>) -> Option<DiffOptions> {
+    let size = vec2(ui.available_width(), 24.0);
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| tools(ui, t, Some(doc), options, false))
+        .inner
+}
+
+/// The buttons above a document: find, and the diff options when `options` is given.
+/// Returns changed options. `staging` explains why hunks cannot be staged.
+pub fn tools(
+    ui: &mut Ui,
+    t: &Theme,
+    doc: Option<&Doc>,
+    options: Option<DiffOptions>,
+    staging: bool,
+) -> Option<DiffOptions> {
+    let mut changed = None;
+    if let Some(options) = options {
+        let response = Button::icon(Icon::Settings)
+            .small()
+            .show(ui, t)
+            .on_hover_text("Diff options");
+        // The diff can be hiding changes, so options other than the defaults are marked.
+        if options != DiffOptions::default() {
+            let dot = response.rect.right_top() + vec2(-3.0, 4.0);
+            ui.painter().circle_filled(dot, 2.5, t.accent);
+        }
+        widgets::popup_menu(&response, |ui| {
+            ui.set_min_width(170.0);
+            let mut item = |ui: &mut Ui, selected: bool, label: &str, next: DiffOptions| {
+                if ui.selectable_label(selected, label).clicked() {
+                    changed = Some(next);
+                    ui.close();
+                }
+            };
+            let toggled = DiffOptions {
+                ignore_whitespace: !options.ignore_whitespace,
+                ..options
+            };
+            item(ui, options.ignore_whitespace, "Ignore whitespace", toggled);
+            if staging && options.ignore_whitespace {
+                ui.label(
+                    egui::RichText::new("Single hunks can't be staged\nwhile whitespace is ignored.")
+                        .font(theme::sans(10.0))
+                        .color(t.text3),
+                );
+            }
+            ui.separator();
+            ui.label(
+                egui::RichText::new("Lines around changes")
+                    .font(theme::medium(10.0))
+                    .color(t.text3),
+            );
+            for (context, label) in [
+                (1, "1 line"),
+                (3, "3 lines"),
+                (10, "10 lines"),
+                (25, "25 lines"),
+                (DiffOptions::WHOLE_FILE, "Whole file"),
+            ] {
+                item(
+                    ui,
+                    options.context == context,
+                    label,
+                    DiffOptions { context, ..options },
+                );
+            }
+        });
+    }
+    let key = if cfg!(target_os = "macos") { "⌘F" } else { "Ctrl+F" };
+    if Button::icon(Icon::Search)
+        .small()
+        .enabled(doc.is_some_and(Doc::searchable))
+        .show(ui, t)
+        .on_hover_text(format!("Find ({key})"))
+        .clicked()
+        && doc.is_some_and(Doc::searchable)
+    {
+        find(ui.ctx(), ui.layer_id(), true);
+    }
+    changed
 }
 
 pub fn centered_note(ui: &mut Ui, t: &Theme, text: &str) {
@@ -818,6 +1244,92 @@ mod tests {
         assert_eq!(doc.split.len(), 5);
         assert_eq!(doc.lines.last().unwrap().kind as u8, Kind::Note as u8);
     }
+    #[test]
+    fn finds_text_in_changed_and_context_lines() {
+        let doc = Doc::from_diff(
+            "a.txt",
+            diff(
+                "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@ Über\n Über über\n-İx ÜBER\n+none\n",
+            ),
+        );
+        let at = |line, start, end| Match { line, start, end };
+        // Case folding keeps byte offsets, even after İ, whose lower case is longer.
+        assert_eq!(doc.matches("über", false), [at(1, 0, 5), at(1, 6, 11), at(2, 4, 9)]);
+        assert_eq!(doc.matches("über", true), [at(1, 6, 11)]);
+        assert!(doc.matches("", false).is_empty());
+
+        let mut find = Find {
+            matches: Arc::new(doc.matches("über", false)),
+            ..Find::default()
+        };
+        assert_eq!(find.on_line(2), (2, &[at(2, 4, 9)][..]));
+        find.step(-1);
+        assert_eq!(find.current, 2);
+        find.step(1);
+        assert_eq!(find.current, 0);
+    }
+
+    /// Runs the viewer on a headless context, one frame per list of events.
+    #[test]
+    fn find_bar_opens_steps_scrolls_and_closes_from_the_keyboard() {
+        let t = Theme::light();
+        let ctx = egui::Context::default();
+        ctx.set_fonts(theme::fonts());
+        let source = (0..400)
+            .map(|i| if i % 100 == 50 { "needle\n" } else { "hay\n" })
+            .collect::<String>();
+        let doc = Doc::from_source("a.txt", source, false);
+        let mut time = 0.0;
+        let mut frame = |events: Vec<egui::Event>| {
+            time += 1.0;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 300.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                doc.show(ui, &t, Id::unique("doc"), Layout::Unified, None);
+            });
+            output.textures_delta.clear();
+            let find: Find = ctx
+                .data(|d| d.get_temp(Find::id(LayerId::background())))
+                .unwrap_or_default();
+            (find.open, find.matches.len(), find.current)
+        };
+        let key = |key, modifiers| {
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }]
+        };
+        assert_eq!(frame(Vec::new()), (false, 0, 0));
+        assert!(frame(key(Key::F, Modifiers::COMMAND)).0);
+        frame(Vec::new());
+        assert_eq!(frame(vec![egui::Event::Text("NEEDLE".into())]), (true, 4, 0));
+        assert_eq!(frame(key(Key::Enter, Modifiers::NONE)), (true, 4, 1));
+        assert_eq!(frame(key(Key::Enter, Modifiers::SHIFT)), (true, 4, 0));
+        assert_eq!(frame(key(Key::F3, Modifiers::SHIFT)), (true, 4, 3));
+        assert!(!frame(key(Key::Escape, Modifiers::NONE)).0);
+
+        // Opened by a click outside the field, as the toolbar button does.
+        let button = |pressed| egui::Event::PointerButton {
+            pos: pos2(400.0, 200.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        super::find(&ctx, LayerId::background(), true);
+        let moved = egui::Event::PointerMoved(pos2(400.0, 200.0));
+        assert!(frame(vec![moved, button(true), button(false)]).0);
+        frame(Vec::new());
+        // The old text is selected, so typing replaces it.
+        assert_eq!(frame(vec![egui::Event::Text("hay".into())]), (true, 396, 0));
+    }
+
     #[test]
     fn source_numbers_every_line() {
         let doc = Doc::from_source("a.rs", "fn a() {}\r\nlet b = 1;\n".into(), false);

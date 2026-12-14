@@ -3,7 +3,7 @@ use super::{
     overlays::{buttons, label},
     theme,
     widgets::Button,
-    workflows::{Action, Workflow},
+    workflows::{self, Action, Workflow, diff_options},
 };
 use crate::{model::*, workspace::Workspace};
 use eframe::egui::{self, ComboBox, RichText, ScrollArea, Ui};
@@ -155,6 +155,12 @@ impl Load {
         Intent::PowerLoad(Box::new(self))
     }
 
+    /// Reload a diff shown in a dialog with other options.
+    fn with_options(self, options: DiffOptions) -> Action {
+        let load = workflows::Load::Power(Box::new(self));
+        Action::Intent(Intent::SetDiffOptions(options, Some(Box::new(load))))
+    }
+
     /// Blame `path` at `oid` (the working copy when empty) with default options.
     pub fn blame(oid: String, path: String) -> Self {
         Self::Blame(Box::new(BlameTarget {
@@ -218,6 +224,7 @@ impl Load {
                         base: form.base.clone(),
                         target: form.target.clone(),
                         path: path.clone(),
+                        options: diff_options(ws),
                     },
                     cancel,
                 )?;
@@ -282,6 +289,7 @@ impl Load {
                             path: path.clone(),
                             staged: false,
                             oid: Some(oid),
+                            options: diff_options(ws),
                         },
                         cancel,
                     )?;
@@ -403,7 +411,8 @@ impl Dialog {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, t: &Theme, tab: &Tab, layout: &str) -> Option<Action> {
+    pub(super) fn show(&mut self, ui: &mut Ui, t: &Theme, tab: &Tab, prefs: &Preferences) -> Option<Action> {
+        let layout = prefs.diff_layout.as_str();
         let repo = tab.info.id.clone();
         match self {
             Self::Rebase(plan, edits) => rebase(ui, t, tab, plan, edits),
@@ -539,20 +548,20 @@ impl Dialog {
             Self::Compare(form) => compare(ui, t, tab, form),
             Self::CompareDiff(form, path, doc) => {
                 ui.label(RichText::new(path.as_str()).color(t.text2));
+                let options = diff::tools_row(ui, t, doc, Some(prefs.diff));
                 ui.allocate_ui(egui::vec2(ui.available_width(), panel_height(ui)), |ui| {
-                    let layout = if layout == "split" {
-                        diff::Layout::Split
-                    } else {
-                        diff::Layout::Unified
-                    };
-                    doc.show(ui, t, egui::Id::unique("comparison-diff"), layout, None);
+                    let id = egui::Id::unique("comparison-diff");
+                    doc.show(ui, t, id, diff_layout(layout), None);
                 });
+                if let Some(options) = options {
+                    return Some(Load::CompareDiff(form.clone(), path.clone()).with_options(options));
+                }
                 Button::new("Back to comparison")
                     .show(ui, t)
                     .clicked()
                     .then(|| Dialog::Compare(form.clone()).navigate())
             }
-            Self::FileHistory(view) => file_history(ui, t, tab, view, layout),
+            Self::FileHistory(view) => file_history(ui, t, tab, view, prefs),
             Self::LineHistory(view) => line_history(ui, t, view, layout),
             Self::Blame(view) => blame(ui, t, tab, view),
             Self::Restore {
@@ -946,14 +955,16 @@ fn two_panes<R>(
 ) -> R {
     let wide = ui.available_width() > list_width + 320.0;
     if wide {
+        // The columns would otherwise inherit the row's horizontal layout.
+        let column = egui::Layout::top_down(egui::Align::Min);
         ui.horizontal_top(|ui| {
             let result = ui
-                .allocate_ui(egui::vec2(list_width, height), |ui| {
+                .allocate_ui_with_layout(egui::vec2(list_width, height), column, |ui| {
                     ui.set_min_size(egui::vec2(list_width, height));
                     list(ui)
                 })
                 .inner;
-            ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height), column, |ui| {
                 ui.set_min_size(egui::vec2(ui.available_width(), height));
                 detail(ui)
             });
@@ -1005,13 +1016,14 @@ fn revision_row(ui: &mut Ui, t: &Theme, commit: &Commit, note: Option<&str>, sel
     ))
 }
 
-fn file_history(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut FileHistoryView, layout: &str) -> Option<Action> {
+fn file_history(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut FileHistoryView, prefs: &Preferences) -> Option<Action> {
     ui.label(RichText::new(view.path.as_str()).color(t.text2));
     if view.revisions.is_empty() {
         ui.label("No commits on this page.");
     }
     let height = panel_height(ui) + 40.0;
     let mut switch = None;
+    let mut options = None;
     let mut lines = None;
     let picked = two_panes(
         ui,
@@ -1066,11 +1078,15 @@ fn file_history(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut FileHistoryView, l
                 if revision.path != view.path {
                     ui.label(RichText::new(format!("as {}", revision.path)).color(t.text3));
                 }
+                if let Some(doc) = &view.doc {
+                    options = diff::tools_row(ui, t, doc, (!view.source).then_some(prefs.diff));
+                }
             });
             if let Some(doc) = &view.doc {
                 ui.allocate_ui(egui::vec2(ui.available_width(), height - 34.0), |ui| {
                     let id = egui::Id::unique(("file-revision", index, view.source));
-                    if let Some(diff::Action::LineHistory(start, end)) = doc.show(ui, t, id, diff_layout(layout), None)
+                    if let Some(diff::Action::LineHistory(start, end)) =
+                        doc.show(ui, t, id, diff_layout(&prefs.diff_layout), None)
                     {
                         lines = Some((revision.commit.oid.clone(), revision.path.clone(), start, end));
                     }
@@ -1082,6 +1098,9 @@ fn file_history(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut FileHistoryView, l
         return Some(Action::Intent(
             Load::FileRevision(placeholder(view), index, view.source).intent(),
         ));
+    }
+    if let (Some(options), Some(index)) = (options, view.selected) {
+        return Some(Load::FileRevision(placeholder(view), index, false).with_options(options));
     }
     if let Some((oid, path, start, end)) = lines {
         return Some(Action::Intent(Load::LineHistory { oid, path, start, end }.intent()));
@@ -1233,6 +1252,8 @@ fn line_history(ui: &mut Ui, t: &Theme, view: &mut LineView, layout: &str) -> Op
         },
         |ui| {
             if let Some((index, doc)) = &view.doc {
+                // `git log -L` has no whitespace or context options.
+                diff::tools_row(ui, t, doc, None);
                 doc.show(
                     ui,
                     t,

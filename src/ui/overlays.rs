@@ -682,6 +682,32 @@ fn items(app: &App, scope: Scope, query: &str) -> Vec<Item> {
             ] {
                 push("Actions", Icon::Code, label.into(), None, intent);
             }
+            if !tab.source_mode {
+                let ignored = app.prefs.diff.ignore_whitespace;
+                let options = crate::model::DiffOptions {
+                    ignore_whitespace: !ignored,
+                    ..app.prefs.diff
+                };
+                push(
+                    "Actions",
+                    Icon::Code,
+                    if ignored {
+                        "Show whitespace changes in diffs"
+                    } else {
+                        "Ignore whitespace in diffs"
+                    }
+                    .into(),
+                    None,
+                    Intent::SetDiffOptions(options, None),
+                );
+            }
+            push(
+                "Actions",
+                Icon::Search,
+                "Find in diff".into(),
+                Some((format!("{cmd} F"), false)),
+                Intent::FindInDiff,
+            );
         }
         if tab.can_write() {
             push(

@@ -30,7 +30,7 @@ Sessions expose opaque UUIDs, never caller-chosen working directories.
 - Opening a repository canonicalises the selected path and detects bare and worktree state.
 - One mutation mutex is shared per canonical common Git directory, so linked worktrees serialise against each other.
 - Writes recheck trust after taking the lock, and still respect Git's own external locks.
-- Hunk staging fingerprints the full diff (SHA-256), checks the generated patch, fingerprints again, then lets Git validate context and index during apply.
+- Hunk staging fingerprints the full diff (SHA-256), checks the generated patch, fingerprints again, then lets Git validate context and index during apply. The diff is recomputed with the context the user saw, never with whitespace ignored. `Hunk::standalone` gives both sides of the header the line number of the side being patched: `git apply` starts at the post-image line, which is wrong when earlier hunks are left out and could match an identical block elsewhere.
 - Whole-file operations use literal pathspecs and explicit argument arrays. Commands are never passed through a shell.
 - Git Flow (`flow.rs`) is implemented natively on the `gitflow.*` keys. A finish is a list of idempotent steps (checkout, merge, tag, delete, push) saved to `.git/vijigit-flow.json` before each step, so a conflict pauses it and **Review** continues from the saved step.
 - Autostash uses Git's own `--autostash` for pull, merge and rebase, which survives a conflict. Switches stash, switch and reapply with `--index`; on a conflict the stash is kept.

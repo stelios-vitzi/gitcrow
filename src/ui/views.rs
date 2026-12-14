@@ -1466,8 +1466,7 @@ fn select_tip(tab: &Tab, oid: &str, out: &mut Vec<Intent>) {
 }
 
 /// "Merge <branch> into <current>", shown whenever another branch could be merged
-/// into the checked-out one. With local changes it opens the integration dialog so
-/// they can be stashed first.
+/// into the checked-out one. A dialog asks for confirmation first.
 fn merge_item(ui: &mut Ui, tab: &Tab, r: &GitRef, out: &mut Vec<Intent>) {
     let status = &tab.status;
     let on_branch = !status.branch.is_empty() && status.branch != "(detached)";
@@ -1479,25 +1478,11 @@ fn merge_item(ui: &mut Ui, tab: &Tab, r: &GitRef, out: &mut Vec<Intent>) {
     let button = ui
         .add_enabled(
             enabled,
-            egui::Button::new(format!("Merge {} into {}", r.name, status.branch)),
+            egui::Button::new(format!("Merge {} into {}…", r.name, status.branch)),
         )
         .on_disabled_hover_text("Finish the operation in progress first");
     if button.clicked() {
-        out.push(if tab.has_tracked_changes() {
-            Intent::Workflow(Box::new(workflows::Workflow::Integrate(r.full_name.clone(), false)))
-        } else {
-            Intent::Mutate(
-                "Merge",
-                Request::Integrate {
-                    repo: tab.info.id.clone(),
-                    kind: Integration::Merge,
-                    target: r.full_name.clone(),
-                    head: status.head.clone(),
-                    autostash: false,
-                },
-                Then::Integration,
-            )
-        });
+        out.push(Intent::Workflow(Box::new(workflows::Workflow::merge(tab, r, false))));
         ui.close();
     }
 }
@@ -2829,12 +2814,7 @@ fn commit_files_pane(
     let (files_rect, well) = splitter.show(ui, t, body_rect, saved);
     let mut c = child(ui, files_rect);
     commit_files(&mut c, files_rect, t, tab, prefs.changes_tree, out);
-    let layout = if prefs.diff_layout == "split" {
-        DiffLayout::Split
-    } else {
-        DiffLayout::Unified
-    };
-    diff_well(ui, well, t, tab, layout, None, out);
+    diff_well(ui, well, t, tab, prefs, None, out);
 }
 
 /// Changed files (tree or list, following the local changes preference), or every
@@ -3041,10 +3021,15 @@ fn diff_well(
     well: Rect,
     t: &Theme,
     tab: &mut Tab,
-    layout: DiffLayout,
+    prefs: &Preferences,
     stage: Option<(&str, &str, bool)>,
     out: &mut Vec<Intent>,
 ) {
+    let layout = if prefs.diff_layout == "split" {
+        DiffLayout::Split
+    } else {
+        DiffLayout::Unified
+    };
     ui.painter().rect_filled(well, 6, t.sunken);
     let head = Rect::from_min_size(well.min, vec2(well.width(), 34.0));
     let Some((path, staged)) = tab.file.clone() else {
@@ -3113,6 +3098,16 @@ fn diff_well(
                 DiffLayout::Split
             }));
         }
+    }
+    let tools = diff::tools(
+        &mut hui,
+        t,
+        tab.doc.as_ref(),
+        (!tab.source_mode).then_some(prefs.diff),
+        stage.is_some(),
+    );
+    if let Some(options) = tools {
+        out.push(Intent::SetDiffOptions(options, None));
     }
     if stage.is_some()
         && let Some(doc) = &tab.doc
@@ -3289,11 +3284,6 @@ fn changes_view(
     commit_composer(ui, composer_rect, t, tab, can, can_commit, compact, out);
     // Diff panel
     let well = diff_rect.shrink(INSET);
-    let layout = if prefs.diff_layout == "split" {
-        DiffLayout::Split
-    } else {
-        DiffLayout::Unified
-    };
     let staged = tab.file.as_ref().is_some_and(|f| f.1);
     let conflict = tab
         .file
@@ -3310,7 +3300,7 @@ fn changes_view(
         well,
         t,
         tab,
-        layout,
+        prefs,
         Some(if staged {
             ("Unstage file", "Unstage hunk", can && !conflict)
         } else {

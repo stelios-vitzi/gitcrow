@@ -177,16 +177,16 @@ pub fn details(git: &Git, oid: &str) -> Result<StashDetails> {
     })
 }
 
-pub fn diff(git: &Git, oid: &str, path: &str, untracked: bool) -> Result<Diff> {
+pub fn diff(git: &Git, oid: &str, path: &str, untracked: bool, options: DiffOptions) -> Result<Diff> {
     let parents = parents(git, oid)?;
     if untracked {
         let commit = parents
             .get(2)
             .ok_or_else(|| AppError::new("stash", "This stash has no untracked files."))?;
         let empty = git.text(&["hash-object", "-t", "tree", "--stdin"], false)?;
-        git.compare_diff(path, empty.trim(), commit)
+        git.compare_diff(path, empty.trim(), commit, options)
     } else {
-        git.compare_diff(path, &parents[0], oid)
+        git.compare_diff(path, &parents[0], oid, options)
     }
 }
 

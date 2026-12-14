@@ -13,7 +13,7 @@ Repository tabs and remote actions sit above a branch sidebar, virtualized histo
 ## Milestone 1: daily workflow
 
 - Open/clone with progress and cancellation, recent repositories, tabs and first-open trust; normal repositories, linked worktrees and read-only bare repositories.
-- Paginated topology-aware commit history, search, refs, file trees, exact read-only highlighted source, unified and side-by-side diffs.
+- Paginated topology-aware commit history, search, refs, file trees, exact read-only highlighted source, unified and side-by-side diffs with ignore-whitespace, adjustable context and find.
 - File/hunk stage and unstage, stage all, rename/binary indicators, subject/body commits and persistent drafts. Revalidate patches before applying; binary and renamed files use whole-file staging.
 - Branch create/switch/rename/delete, fetch, upstream selection, fast-forward-only pull and push. No silent stash, overwrite or force push. Existing conflicts have recovery guidance.
 - Preferences for density, font size, diff layout, Git path, shell and editor. Embedded Git Bash on Windows or login shell on macOS/Linux, plus external terminal.
@@ -28,7 +28,7 @@ Resolve latest compatible stable dependencies, lock Cargo, audit the full depend
 
 ## Milestone 2: advanced operations
 
-Tags: create/delete lightweight and annotated tags, explicitly push selected tags. Merge with conflict/continue/abort controls. Rebase and interactive reorder/reword/squash/fixup/split/drop. Three-way conflict-resolution editor with explicit save and resolved tracking. Recovery refs before history rewrites; destructive confirmations; force-with-lease only when explicitly requested.
+Tags: create/delete lightweight and annotated tags, explicitly push selected tags. Merge with confirmation and conflict/continue/abort controls. Rebase and interactive reorder/reword/squash/fixup/split/drop. Three-way conflict-resolution editor with explicit save and resolved tracking. Recovery refs before history rewrites; destructive confirmations; force-with-lease only when explicitly requested.
 
 History actions include amending HEAD and cherry-picking or reverting selected commits. Comparisons show commits unique to each side and file diffs between snapshots. Files provide rename-following history and blame with commit navigation. Linked worktrees can be created, opened in tabs, and removed after checking for local changes.
 

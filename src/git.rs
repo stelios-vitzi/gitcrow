@@ -436,15 +436,27 @@ impl Git {
             .collect())
     }
     pub fn diff(&self, path: &str, staged: bool, oid: Option<&str>) -> Result<Diff> {
-        self.diff_between(path, staged, oid, None)
+        self.diff_with(path, staged, oid, DiffOptions::default())
     }
-    pub fn compare_diff(&self, path: &str, base: &str, target: &str) -> Result<Diff> {
+    pub fn diff_with(&self, path: &str, staged: bool, oid: Option<&str>, options: DiffOptions) -> Result<Diff> {
+        self.diff_between(path, staged, oid, None, options)
+    }
+    pub fn compare_diff(&self, path: &str, base: &str, target: &str, options: DiffOptions) -> Result<Diff> {
         validate_oid(base)?;
         validate_oid(target)?;
-        self.diff_between(path, false, Some(target), Some(base))
+        self.diff_between(path, false, Some(target), Some(base), options)
     }
-    fn diff_between(&self, path: &str, staged: bool, oid: Option<&str>, base: Option<&str>) -> Result<Diff> {
+    fn diff_between(
+        &self,
+        path: &str,
+        staged: bool,
+        oid: Option<&str>,
+        base: Option<&str>,
+        options: DiffOptions,
+    ) -> Result<Diff> {
         validate_path(path)?;
+        // `git apply` needs at least one line of context to place a hunk.
+        let context = format!("--unified={}", options.context.clamp(1, DiffOptions::WHOLE_FILE));
         let mut args = vec![
             "diff",
             "--no-ext-diff",
@@ -452,8 +464,11 @@ impl Git {
             "--no-color",
             "--src-prefix=a/",
             "--dst-prefix=b/",
-            "--unified=3",
+            &context,
         ];
+        if options.ignore_whitespace {
+            args.push("--ignore-all-space");
+        }
         let parent;
         let empty_tree;
         if let Some(base) = base {
@@ -496,7 +511,8 @@ impl Git {
             }
         }
         let mut diff = parse_diff(text);
-        diff.partial &= valid_text;
+        diff.partial &= valid_text && !options.ignore_whitespace;
+        diff.ignore_whitespace = options.ignore_whitespace;
         Ok(diff)
     }
 }
@@ -851,6 +867,7 @@ pub fn parse_diff(text: String) -> Diff {
         hunks,
         partial,
         binary,
+        ignore_whitespace: false,
     }
 }
 

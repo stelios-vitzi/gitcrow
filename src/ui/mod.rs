@@ -341,6 +341,10 @@ pub enum Intent {
     SetDetailTab(DetailTab),
     SetSource(bool),
     SetLayout(diff::Layout),
+    /// Change the diff options and reload the diff on screen; a dialog showing a diff
+    /// passes the load that reopens it.
+    SetDiffOptions(DiffOptions, Option<Box<workflows::Load>>),
+    FindInDiff,
     SetChangesTree(bool),
     Stage(Vec<String>, bool),
     StageHunk(u32),
@@ -911,11 +915,11 @@ Recent log:
                 tab.file_loading = false;
                 match result {
                     Ok(Payload::Diff(diff)) => {
-                        if tab
-                            .doc
-                            .as_ref()
-                            .is_none_or(|d| d.fingerprint != diff.fingerprint || d.source)
-                        {
+                        if tab.doc.as_ref().is_none_or(|d| {
+                            d.fingerprint != diff.fingerprint
+                                || d.source
+                                || d.ignore_whitespace != diff.ignore_whitespace
+                        }) {
                             tab.doc = Some(diff::Doc::from_diff(&path, *diff));
                         }
                     }
@@ -1548,6 +1552,7 @@ Recent log:
     }
 
     fn load_file(&mut self, path: String, staged: bool, quiet: bool) {
+        let options = self.prefs.diff;
         let Some(tab) = self.tab_mut() else {
             return;
         };
@@ -1608,6 +1613,7 @@ Recent log:
                             path: path.clone(),
                             staged,
                             oid: oid.clone(),
+                            options,
                         },
                         &cancel,
                     )?;
@@ -1627,6 +1633,7 @@ Recent log:
                     path,
                     staged,
                     oid,
+                    options,
                 },
                 cancel.clone(),
                 |v| Ok(Payload::Diff(Box::new(backend::decode(v)?))),
@@ -1802,6 +1809,7 @@ Recent log:
             path,
             staged,
             index,
+            context: self.prefs.diff.context,
             fingerprint: doc.fingerprint.clone(),
         };
         self.mutate(
@@ -2255,6 +2263,21 @@ Recent log:
                 prefs.changes_tree = tree;
                 self.save_preferences(prefs);
             }
+            Intent::SetDiffOptions(options, dialog) => {
+                let mut prefs = self.prefs.clone();
+                prefs.diff = options;
+                if self.save_preferences(prefs) {
+                    if let Some(tab) = self.tab()
+                        && let Some((path, staged)) = tab.file.clone()
+                    {
+                        self.load_file(path, staged, true);
+                    }
+                    if let Some(load) = dialog {
+                        self.load_workflow(*load);
+                    }
+                }
+            }
+            Intent::FindInDiff => diff::find(&self.runner.ctx, egui::LayerId::background(), false),
             Intent::SetLayout(layout) => {
                 let mut prefs = self.prefs.clone();
                 prefs.diff_layout = if layout == diff::Layout::Split {
@@ -2286,7 +2309,10 @@ Recent log:
                 {
                     self.load_workflow(workflows::Load::Discard(
                         path.clone(),
-                        DiscardTarget::Hunk(index),
+                        DiscardTarget::Hunk {
+                            index,
+                            context: self.prefs.diff.context,
+                        },
                         Some(doc.fingerprint.clone()),
                     ));
                 }
@@ -2554,7 +2580,8 @@ Recent log:
             {
                 intents.push(Intent::CloseTab(a));
             }
-            if i.consume_key(Modifiers::NONE, Key::Escape) && self.sidebar_sheet {
+            // Escape also closes the find bar, which is drawn later.
+            if self.sidebar_sheet && i.consume_key(Modifiers::NONE, Key::Escape) {
                 self.sidebar_sheet = false;
             }
         });

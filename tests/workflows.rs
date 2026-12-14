@@ -518,6 +518,7 @@ fn comparison_file_history_and_blame_use_the_selected_snapshots() {
             base,
             target: target.clone(),
             path: "new name.txt".into(),
+            options: DiffOptions::default(),
         })
         .unwrap(),
     )
@@ -774,6 +775,7 @@ fn hunk_staging_rejects_stale_content_and_preserves_other_changes() {
         path: "source.txt".into(),
         staged: false,
         index: 0,
+        context: 3,
         fingerprint: diff.fingerprint.clone(),
     })
     .unwrap();
@@ -786,6 +788,7 @@ fn hunk_staging_rejects_stale_content_and_preserves_other_changes() {
             path: "source.txt".into(),
             staged: false,
             index: 1,
+            context: 3,
             fingerprint: diff.fingerprint,
         })
         .unwrap_err();
@@ -796,6 +799,7 @@ fn hunk_staging_rejects_stale_content_and_preserves_other_changes() {
         path: "source.txt".into(),
         staged: true,
         index: 0,
+        context: 3,
         fingerprint: cached_diff.fingerprint,
     })
     .unwrap();
@@ -849,10 +853,10 @@ fn discard_hunk_preserves_staged_changes_and_other_hunks() {
     f.write(path, remaining.replace("line 2\n", "changed 2\n").replace('\n', "\r\n"));
     let diff = git.diff(path, false, None).unwrap();
     assert_eq!(diff.hunks.len(), 2);
-    let first = DiscardTarget::Hunk(0);
+    let first = DiscardTarget::Hunk { index: 0, context: 3 };
     let fingerprint = f.preview_discard(path, first, Some(diff.fingerprint.clone())).unwrap();
     assert_eq!(
-        f.discard(path, DiscardTarget::Hunk(1), fingerprint.clone())
+        f.discard(path, DiscardTarget::Hunk { index: 1, context: 3 }, fingerprint.clone())
             .unwrap_err()
             .code,
         "stale"
@@ -2155,6 +2159,7 @@ fn stash_saves_staged_only_selected_paths_and_restores_the_index() {
         oid: entry.oid.clone(),
         path: "b.txt".into(),
         untracked: false,
+        options: DiffOptions::default(),
     }));
     assert!(tracked.text.contains("+b unstaged"));
     let untracked: Diff = decode(f.run(Request::StashDiff {
@@ -2162,6 +2167,7 @@ fn stash_saves_staged_only_selected_paths_and_restores_the_index() {
         oid: entry.oid.clone(),
         path: "new file.txt".into(),
         untracked: true,
+        options: DiffOptions::default(),
     }));
     assert!(untracked.text.contains("+untracked"));
 
@@ -3309,4 +3315,130 @@ fn a_split_survives_a_conflict_and_ends_when_its_commit_is_skipped() {
         assert_eq!(paused.files.len(), 2);
         assert_eq!(subjects(&f), ["Base"]);
     }
+}
+
+#[test]
+fn diff_options_ignore_whitespace_and_widen_context() {
+    let f = Fixture::new();
+    f.trust();
+    let path = "source.txt";
+    let original = (1..=30).map(|i| format!("line {i}\n")).collect::<String>();
+    f.write(path, &original);
+    f.commit("Initial");
+    let spaced = original.replace("line 5\n", "    line 5\n");
+    f.write(path, &spaced);
+    let diff = |staged, oid: Option<String>, ignore_whitespace, context| -> Diff {
+        decode(f.run(Request::Diff {
+            repo: f.repo.id.clone(),
+            path: path.into(),
+            staged,
+            oid,
+            options: DiffOptions {
+                ignore_whitespace,
+                context,
+            },
+        }))
+    };
+    // Only the indentation changed, so nothing is left once whitespace is ignored.
+    assert!(diff(false, None, false, 3).partial);
+    let ignored = diff(false, None, true, 3);
+    assert!(ignored.text.is_empty() && ignored.ignore_whitespace);
+
+    f.write(path, spaced.replace("line 20\n", "changed 20\n"));
+    let ignored = diff(false, None, true, 3);
+    assert!(ignored.text.contains("+changed 20") && !ignored.text.contains("+    line 5"));
+    // Its hunks leave changes out, so they are not offered for staging.
+    assert!(!ignored.partial);
+
+    let lines = |diff: &Diff| diff.hunks.iter().map(|h| h.text.lines().count()).collect::<Vec<_>>();
+    // Header, removed and added line, plus the context on both sides.
+    assert_eq!(lines(&diff(false, None, false, 1)), [5, 5]);
+    assert_eq!(lines(&diff(false, None, false, 3)), [9, 9]);
+    assert_eq!(lines(&diff(false, None, false, DiffOptions::WHOLE_FILE)), [33]);
+    // Zero context cannot be staged safely, so it is raised to one line.
+    assert_eq!(lines(&diff(false, None, false, 0)), [5, 5]);
+
+    f.commit("Change");
+    let head = f.head();
+    assert_eq!(lines(&diff(false, Some(head.clone()), false, 1)), [5, 5]);
+    assert_eq!(lines(&diff(false, Some(head), true, 1)), [5]);
+}
+
+#[test]
+fn single_hunks_apply_at_their_own_line_among_identical_blocks() {
+    let f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    let path = "blocks.txt";
+    let block = "{\n  value\n}\n";
+    // The top change adds as many lines as a block has, so line numbers that count on it
+    // land exactly on the next copy.
+    let text = |top: bool, seventh: bool| {
+        let mut text = if top { "// 1\n// 2\n// 3\n// top\n" } else { "// top\n" }.to_owned();
+        for i in 0..12 {
+            text += &block.replace("value", if i == 6 && seventh { "edited" } else { "value" });
+        }
+        text
+    };
+    let add = || git.run(&["add", "--all"], true, None).unwrap();
+    for context in [1, 3] {
+        let diff = |staged| git.diff_with(path, staged, None, DiffOptions::hunks(context)).unwrap();
+        let apply_second = |staged| {
+            let diff = diff(staged);
+            assert_eq!(diff.hunks.len(), 2);
+            f.run(Request::StageHunk {
+                repo: f.repo.id.clone(),
+                path: path.into(),
+                staged,
+                index: 1,
+                context,
+                fingerprint: diff.fingerprint,
+            })
+            .unwrap();
+            git.text(&["show", ":blocks.txt"], false).unwrap()
+        };
+        f.write(path, text(false, false));
+        add();
+        git.run(&["commit", "--allow-empty", "-m", "Plain"], true, None)
+            .unwrap();
+        f.write(path, text(true, true));
+        assert_eq!(apply_second(false), text(false, true), "stage, context {context}");
+        add();
+        assert_eq!(apply_second(true), text(true, false), "unstage, context {context}");
+
+        f.write(path, text(false, false));
+        add();
+        f.write(path, text(true, true));
+        let target = DiscardTarget::Hunk { index: 1, context };
+        let fingerprint = f.preview_discard(path, target, Some(diff(false).fingerprint)).unwrap();
+        f.discard(path, target, fingerprint).unwrap();
+        let worktree = fs::read_to_string(git.cwd.join(path)).unwrap();
+        assert_eq!(worktree, text(true, false), "discard, context {context}");
+    }
+}
+
+#[test]
+fn merge_with_autostash_keeps_untracked_files_in_place() {
+    let f = Fixture::new();
+    f.trust();
+    let git = f.git();
+    f.write("base.txt", "base");
+    f.commit("Initial");
+    let main = git.status(false).unwrap().branch;
+    git.run(&["checkout", "-b", "feature"], true, None).unwrap();
+    f.write("feature.txt", "feature");
+    f.commit("Feature");
+    git.run(&["checkout", &main], true, None).unwrap();
+    f.write("notes.txt", "untracked");
+    f.run(Request::Integrate {
+        repo: f.repo.id.clone(),
+        kind: Integration::Merge,
+        target: "refs/heads/feature".into(),
+        head: f.head(),
+        autostash: true,
+    })
+    .unwrap();
+    assert!(git.cwd.join("feature.txt").exists());
+    assert_eq!(fs::read_to_string(git.cwd.join("notes.txt")).unwrap(), "untracked");
+    assert!(git.text(&["stash", "list"], false).unwrap().is_empty());
 }

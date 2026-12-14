@@ -10,7 +10,7 @@ Features:
 
 - **Repositories:** tabs, open/clone, explicit trust, a command palette (Ctrl K), and SQLite preferences and drafts.
 - **History:** pagination and virtualisation, a lane-coloured topology graph with lineage highlighting, and commit details with per-file stats.
-- **Diffs:** unified, split and source views, syntax highlighting, and word-level change marks.
+- **Diffs:** unified, split and source views, syntax highlighting, word-level change marks, ignore whitespace, adjustable context, and find.
 - **Changes:** file and hunk staging, subject/body commits.
 - **Branches and remotes:** local and tracking branches; fetch, pull and push, with ahead/behind counts and publish-upstream.
 - **Terminals:** embedded and external, plus an operation log, progress and cancellation.

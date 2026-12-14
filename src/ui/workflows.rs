@@ -56,8 +56,19 @@ pub struct StashView {
     index: bool,
 }
 
+/// A merge waiting for confirmation. It names the branches as they were when the dialog
+/// opened, so it cannot end up merging into a branch checked out in the meantime.
+pub struct MergeForm {
+    target: String,
+    name: String,
+    branch: String,
+    head: String,
+    autostash: bool,
+}
+
 pub enum Workflow {
     Loading(Uuid, Arc<AtomicBool>),
+    ConfirmMerge(MergeForm),
     /// Target branch, and whether to stash local changes during the operation.
     Integrate(String, bool),
     Conflict(Box<ConflictForm>),
@@ -158,6 +169,7 @@ impl Load {
                         oid: view.entry.oid.clone(),
                         path: path.clone(),
                         untracked,
+                        options: diff_options(ws),
                     },
                     cancel,
                 )?;
@@ -202,9 +214,25 @@ impl ConflictForm {
     }
 }
 
+/// The saved diff options, read when a dialog loads its diff.
+pub(super) fn diff_options(ws: &crate::workspace::Workspace) -> DiffOptions {
+    ws.store.lock().unwrap().preferences().diff
+}
+
 impl Workflow {
     pub fn integration() -> Self {
         Self::Integrate(String::new(), false)
+    }
+
+    /// Ask before merging `from` into the current branch.
+    pub fn merge(tab: &Tab, from: &GitRef, autostash: bool) -> Self {
+        Self::ConfirmMerge(MergeForm {
+            target: from.full_name.clone(),
+            name: from.name.clone(),
+            branch: tab.status.branch.clone(),
+            head: tab.status.head.clone(),
+            autostash,
+        })
     }
 
     pub fn remotes() -> Self {
@@ -259,6 +287,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
     let (title, width) = match &workflow {
         Workflow::Loading(..) => ("Loading repository data", 400.0),
         Workflow::Integrate(..) => ("Integrate branches", 520.0),
+        Workflow::ConfirmMerge(_) => ("Merge branch", 460.0),
         Workflow::Conflict(_) => ("Resolve file conflict", 980.0),
         Workflow::ConfirmStep(_, IntegrationStep::Skip) => ("Skip commit", 440.0),
         Workflow::ConfirmStep(_, _) => ("Abort operation", 440.0),
@@ -298,10 +327,11 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                     Button::new("Cancel").show(ui, t).clicked().then_some(Action::Close)
                 }
                 Workflow::Integrate(target, autostash) => integration(ui, t, tab, target, autostash),
-                Workflow::Power(form) => form.show(ui, t, tab, &app.prefs.diff_layout),
+                Workflow::ConfirmMerge(form) => confirm_merge(ui, t, tab, form),
+                Workflow::Power(form) => form.show(ui, t, tab, &app.prefs),
                 Workflow::Flow(form) => form.show(ui, t, tab),
                 Workflow::Tools(form) => form.show(ui, t, tab),
-                Workflow::Stash(view) => stash_view(ui, t, tab, view, &app.prefs.diff_layout),
+                Workflow::Stash(view) => stash_view(ui, t, tab, view, &app.prefs),
                 Workflow::StashBranch(entry, name) => {
                     ui.label(format!(
                         "Create a branch at the commit “{}” was saved on, apply it there, and drop it.",
@@ -359,7 +389,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme, mut workflow: Workflo
                             "Discard file",
                             "Discard all unstaged changes to this file? Staged changes are preserved.".into(),
                         ),
-                        DiscardTarget::Hunk(index) => (
+                        DiscardTarget::Hunk { index, .. } => (
                             "Discard hunk",
                             format!(
                                 "Discard unstaged hunk {}? Other hunks and staged changes are preserved.",
@@ -747,24 +777,65 @@ fn integration(ui: &mut Ui, t: &Theme, tab: &Tab, target: &mut String, autostash
         && status.head != "(initial)"
         && status.branch != "(detached)";
     ui.horizontal(|ui| {
-        for (name, kind) in [("Merge", Integration::Merge), ("Rebase", Integration::Rebase)] {
-            if Button::new(name).enabled(enabled).show(ui, t).clicked() {
-                return Some(Action::Mutate(
-                    name,
-                    Request::Integrate {
-                        repo: repo.clone(),
-                        kind,
-                        target: target.clone(),
-                        head: status.head.clone(),
-                        autostash: *autostash && !status.files.is_empty(),
-                    },
-                    Then::Integration,
-                ));
-            }
+        if Button::new("Merge…").enabled(enabled).show(ui, t).clicked() {
+            return current.map(|from| Action::Navigate(Workflow::merge(tab, from, *autostash)));
         }
-        None
+        Button::new("Rebase").enabled(enabled).show(ui, t).clicked().then(|| {
+            Action::Mutate(
+                "Rebase",
+                Request::Integrate {
+                    repo: repo.clone(),
+                    kind: Integration::Rebase,
+                    target: target.clone(),
+                    head: status.head.clone(),
+                    autostash: *autostash && !status.files.is_empty(),
+                },
+                Then::Integration,
+            )
+        })
     })
     .inner
+}
+
+fn confirm_merge(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut MergeForm) -> Option<Action> {
+    let status = &tab.status;
+    ui.label(RichText::new(format!("Merge {} into {}?", form.name, form.branch)).strong());
+    ui.label(
+        RichText::new(format!(
+            "This adds the commits of {} to {}. {} itself does not change.",
+            form.name, form.branch, form.name
+        ))
+        .color(t.text2),
+    );
+    let moved = status.head != form.head || status.branch != form.branch;
+    let tracked = tab.has_tracked_changes();
+    if moved {
+        ui.label(RichText::new("The current branch changed. Close this dialog and try again.").color(t.danger));
+    } else if tracked {
+        widgets::check(ui, t, &mut form.autostash, "Stash local changes during the merge")
+            .on_hover_text("Git stashes tracked changes first and restores them when the merge ends.");
+        if !form.autostash {
+            ui.label(RichText::new("Commit or stash local changes first, or stash them automatically.").color(t.text2));
+        }
+    }
+    let enabled = tab.can_write() && !moved && status.operation.is_none() && (!tracked || form.autostash);
+    match buttons(ui, t, "Cancel", "Merge", enabled, false) {
+        Some(true) => Some(Action::Mutate(
+            "Merge",
+            Request::Integrate {
+                repo: tab.info.id.clone(),
+                kind: Integration::Merge,
+                target: form.target.clone(),
+                head: form.head.clone(),
+                // Untracked files stay in place, but a merge without autostash requires
+                // a clean tree. Git itself refuses to overwrite them.
+                autostash: !status.files.is_empty(),
+            },
+            Then::Integration,
+        )),
+        Some(false) => Some(Action::Close),
+        None => None,
+    }
 }
 
 fn conflict(ui: &mut Ui, t: &Theme, tab: &Tab, form: &mut ConflictForm) -> Option<Action> {
@@ -1038,7 +1109,7 @@ fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry], form: &
         .inner
 }
 
-fn stash_view(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut StashView, layout: &str) -> Option<Action> {
+fn stash_view(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut StashView, prefs: &Preferences) -> Option<Action> {
     ui.horizontal(|ui| {
         ui.label(RichText::new(&view.entry.selector).monospace().color(t.text3));
         ui.add(egui::Label::new(RichText::new(&view.entry.subject).strong()).truncate());
@@ -1052,8 +1123,11 @@ fn stash_view(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut StashView, layout: &
     );
     let height = (ui.ctx().content_rect().height() - 300.0).clamp(140.0, 460.0);
     let mut picked = None;
+    let mut options = None;
+    // The columns would otherwise inherit the row's horizontal layout.
+    let column = egui::Layout::top_down(egui::Align::Min);
     ui.horizontal_top(|ui| {
-        ui.allocate_ui(egui::vec2(300.0, height), |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(300.0, height), column, |ui| {
             ui.set_min_size(egui::vec2(300.0, height));
             ScrollArea::vertical()
                 .id_salt("stash-files")
@@ -1092,15 +1166,16 @@ fn stash_view(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut StashView, layout: &
                     }
                 });
         });
-        ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height), column, |ui| {
             ui.set_min_size(egui::vec2(ui.available_width(), height));
             match &view.doc {
                 Some(doc) => {
+                    options = diff::tools_row(ui, t, doc, Some(prefs.diff));
                     doc.show(
                         ui,
                         t,
                         egui::Id::unique(("stash-diff", &view.entry.oid, &view.file)),
-                        if layout == "split" {
+                        if prefs.diff_layout == "split" {
                             diff::Layout::Split
                         } else {
                             diff::Layout::Unified
@@ -1112,7 +1187,7 @@ fn stash_view(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut StashView, layout: &
             }
         });
     });
-    if let Some((path, untracked)) = picked {
+    if let Some((path, untracked)) = picked.or_else(|| options.and(view.file.clone())) {
         let placeholder = Box::new(StashView {
             entry: view.entry.clone(),
             details: view.details.clone(),
@@ -1120,11 +1195,11 @@ fn stash_view(ui: &mut Ui, t: &Theme, tab: &Tab, view: &mut StashView, layout: &
             doc: None,
             index: view.index,
         });
-        return Some(Action::Intent(Intent::LoadWorkflow(Box::new(Load::StashFile(
-            placeholder,
-            path,
-            untracked,
-        )))));
+        let load = Box::new(Load::StashFile(placeholder, path, untracked));
+        return Some(Action::Intent(match options {
+            Some(options) => Intent::SetDiffOptions(options, Some(load)),
+            None => Intent::LoadWorkflow(load),
+        }));
     }
     ui.add_space(6.0);
     super::widgets::check(ui, t, &mut view.index, "Restore staged changes when applying");

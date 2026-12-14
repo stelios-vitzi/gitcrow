@@ -334,8 +334,8 @@ pub fn discard_snapshot(
         _ => return Err(stale()),
     }
 
-    let patch = if let DiscardTarget::Hunk(index) = target {
-        let diff = git.diff(path, false, None)?;
+    let patch = if let DiscardTarget::Hunk { index, context } = target {
+        let diff = git.diff_with(path, false, None, DiffOptions::hunks(context))?;
         if diff_fingerprint.is_some_and(|expected| expected != diff.fingerprint) {
             return Err(stale());
         }
@@ -355,7 +355,7 @@ pub fn discard_snapshot(
                 patch.push('\n');
             }
         }
-        patch.push_str(&hunk.text);
+        patch.push_str(&hunk.standalone(true));
         Some(patch)
     } else {
         None
@@ -391,7 +391,7 @@ pub fn discard(git: &Git, path: &str, target: DiscardTarget, fingerprint: &str) 
             true,
             None,
         )?,
-        DiscardTarget::Hunk(_) => git.run(
+        DiscardTarget::Hunk { .. } => git.run(
             &["apply", "--reverse", "--whitespace=nowarn"],
             true,
             patch.as_deref().map(str::as_bytes),
