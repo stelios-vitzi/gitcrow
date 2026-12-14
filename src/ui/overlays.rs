@@ -1344,182 +1344,295 @@ fn clone_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut f: CloneForm)
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SettingsTab {
+    Appearance,
+    General,
+    Tools,
+    Updates,
+}
+impl SettingsTab {
+    const ALL: [Self; 4] = [Self::Appearance, Self::General, Self::Tools, Self::Updates];
+    fn title(self) -> &'static str {
+        match self {
+            Self::Appearance => "Appearance",
+            Self::General => "General",
+            Self::Tools => "Git & tools",
+            Self::Updates => "Updates",
+        }
+    }
+    fn icon(self) -> Icon {
+        match self {
+            Self::Appearance => Icon::Sun,
+            Self::General => Icon::Settings,
+            Self::Tools => Icon::Branch,
+            Self::Updates => Icon::Cloud,
+        }
+    }
+}
+
 fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Preferences>) {
     let mut result = None;
     let mut git_settings = false;
     let mut check_now = false;
     let mut open_update = false;
-    let closed = dialog(ctx, t, "settings", "Preferences", 480.0, |ui| {
-        let w = ui.available_width();
-        let row = |ui: &mut Ui, text: &str, add: &mut dyn FnMut(&mut Ui)| {
-            ui.allocate_ui_with_layout(vec2(w, 30.0), egui::Layout::left_to_right(Align::Center), |ui| {
-                ui.label(egui::RichText::new(text).color(t.text1));
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| add(ui));
-            });
-        };
-        let theme_index = ["system", "light", "dark"]
-            .iter()
-            .position(|v| *v == p.theme)
-            .unwrap_or(0);
-        row(ui, "Theme", &mut |ui| {
-            if let Some(i) = widgets::segmented(
-                ui,
-                t,
-                Id::unique("pref-theme"),
-                &["System", "Light", "Dark"],
-                theme_index,
-            ) {
-                p.theme = ["system", "light", "dark"][i].into();
-            }
-        });
-        let density = usize::from(p.density == "comfortable");
-        row(ui, "Density", &mut |ui| {
-            if let Some(i) = widgets::segmented(ui, t, Id::unique("pref-density"), &["Compact", "Comfortable"], density)
-            {
-                p.density = ["compact", "comfortable"][i].into();
-            }
-        });
-        let layout = usize::from(p.diff_layout == "split");
-        row(ui, "Diff layout", &mut |ui| {
-            if let Some(i) = widgets::segmented(ui, t, Id::unique("pref-layout"), &["Unified", "Split"], layout) {
-                p.diff_layout = ["unified", "split"][i].into();
-            }
-        });
-        row(ui, "Interface size", &mut |ui| {
-            widgets::slider(ui, t, Id::unique("pref-size"), &mut p.font_size, 10, 20, 160.0);
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new(format!("{} px", p.font_size)).color(t.text2));
-        });
-        row(ui, "Auto-fetch active repository", &mut |ui| {
-            ui.add(
-                egui::DragValue::new(&mut p.auto_fetch_minutes)
-                    .range(0..=1440)
-                    .suffix(" min"),
-            )
-            .on_hover_text("Set to 0 to turn off auto-fetch.");
-            if p.auto_fetch_minutes == 0 {
-                ui.label("Off");
-            }
-        });
-        let file_manager = if cfg!(windows) {
-            "Explorer"
-        } else if cfg!(target_os = "macos") {
-            "Finder"
-        } else {
-            "the file manager"
-        };
-        widgets::check(
-            ui,
-            t,
-            &mut p.open_in_file_manager,
-            &format!("Show “{}” in {file_manager}", crate::shell::MENU_LABEL),
-        );
-        widgets::check(ui, t, &mut p.avatars, "Show author pictures from Gravatar and GitHub")
-            .on_hover_text("Sends a SHA-256 hash of each author's email address to gravatar.com.");
-        ui.add_space(8.0);
-        label(ui, t, "Git executable");
-        widgets::field(
-            ui,
-            t,
-            Id::unique("pref-git"),
-            &mut p.git_path,
-            "git",
-            None,
-            w,
-            30.0,
-            false,
-        );
-        label(
-            ui,
-            t,
-            "Shell executable (blank: Git Bash / PowerShell on Windows, $SHELL elsewhere)",
-        );
-        widgets::field(ui, t, Id::unique("pref-shell"), &mut p.shell, "", None, w, 30.0, false);
-        label(ui, t, "Editor executable");
-        widgets::field(
-            ui,
-            t,
-            Id::unique("pref-editor"),
-            &mut p.editor,
-            "e.g. code",
-            None,
-            w,
-            30.0,
-            false,
-        );
-        ui.add_space(8.0);
-        label(ui, t, "Updates");
-        row(ui, "Version", &mut |ui| {
-            ui.label(
-                egui::RichText::new(format!(
-                    "{} · {}",
-                    crate::updater::CURRENT,
-                    crate::updater::install_kind().describe()
-                ))
-                .color(t.text2),
-            );
-        });
-        open_update = super::updates::status(app, ui, t);
-        row(ui, "Channel", &mut |ui| {
-            use crate::updater::Channel;
-            widgets::choice(
-                ui,
-                t,
-                Id::unique("pref-channel"),
-                &mut p.updates.channel,
-                &[(Channel::Stable, "Stable"), (Channel::Prerelease, "Pre-release")],
-            );
-        });
-        row(ui, "When an update is found", &mut |ui| {
-            use crate::updater::Mode;
-            widgets::choice(
-                ui,
-                t,
-                Id::unique("pref-update-mode"),
-                &mut p.updates.mode,
-                &[(Mode::Notify, "Notify me"), (Mode::Download, "Download it")],
-            );
-        });
-        row(ui, "Check every", &mut |ui| {
-            ui.add(
-                egui::DragValue::new(&mut p.updates.interval_hours)
-                    .range(0..=720)
-                    .suffix(" h"),
-            )
-            .on_hover_text("Set to 0 to check only when asked.");
-            if p.updates.interval_hours == 0 {
-                ui.label("Manual");
-            }
-        });
-        if !p.updates.skipped.is_empty() {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(format!("Skipping version {}", p.updates.skipped)).color(t.text2));
-                if Button::new("Stop skipping").small().show(ui, t).clicked() {
-                    p.updates.skipped.clear();
+    // The open tab lives in egui memory: it survives frames and reopening the dialog
+    // during this session, but is not a preference.
+    let tab_id = Id::unique("settings-tab");
+    let mut tab = ctx
+        .data(|d| d.get_temp::<SettingsTab>(tab_id))
+        .unwrap_or(SettingsTab::Appearance);
+    let closed = dialog(ctx, t, "settings", "Preferences", 760.0, |ui| {
+        let nav_w = 176.0;
+        let gap = 20.0;
+        let content_w = (ui.available_width() - nav_w - gap).max(240.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            // Tab list on the left.
+            ui.allocate_ui_with_layout(vec2(nav_w, 0.0), egui::Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for item in SettingsTab::ALL {
+                    let (r, response) = ui.allocate_exact_size(vec2(nav_w, 30.0), Sense::click());
+                    let current = item == tab;
+                    widgets::row_bg(ui, t, r, &response, current, t.accent_tint);
+                    let fg = if current {
+                        t.accent_text
+                    } else if response.hovered() {
+                        t.text1
+                    } else {
+                        t.text2
+                    };
+                    icons::paint(
+                        ui.painter(),
+                        Rect::from_min_size(pos2(r.left() + 10.0, r.center().y - 7.0), Vec2::splat(14.0)),
+                        item.icon(),
+                        if current { t.accent } else { fg },
+                    );
+                    ui.painter().text(
+                        pos2(r.left() + 34.0, r.center().y),
+                        Align2::LEFT_CENTER,
+                        item.title(),
+                        theme::medium(12.0),
+                        fg,
+                    );
+                    if response.clicked() {
+                        tab = item;
+                    }
                 }
             });
-        }
-        if Button::new("Check for updates now").small().show(ui, t).clicked() {
-            check_now = true;
-        }
-        if !p.hidden_warnings.is_empty() {
-            ui.add_space(8.0);
-            if Button::new(&format!(
-                "Show {} hidden notice{} again",
-                p.hidden_warnings.len(),
-                if p.hidden_warnings.len() == 1 { "" } else { "s" }
-            ))
-            .small()
-            .show(ui, t)
-            .clicked()
-            {
-                p.hidden_warnings.clear();
-            }
-        }
-        ui.add_space(8.0);
-        git_settings = Button::new("Git settings…").show(ui, t).clicked();
+            ui.add_space(gap);
+            // The selected tab's settings. A minimum height keeps the sheet from
+            // jumping as tabs change.
+            ui.allocate_ui_with_layout(vec2(content_w, 0.0), egui::Layout::top_down(Align::Min), |ui| {
+                ui.set_width(content_w);
+                ui.set_min_height(340.0);
+                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                let w = content_w;
+                let row = |ui: &mut Ui, text: &str, add: &mut dyn FnMut(&mut Ui)| {
+                    ui.allocate_ui_with_layout(vec2(w, 30.0), egui::Layout::left_to_right(Align::Center), |ui| {
+                        ui.label(egui::RichText::new(text).color(t.text1));
+                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| add(ui));
+                    });
+                };
+                ui.label(
+                    egui::RichText::new(tab.title())
+                        .font(theme::semibold(13.0))
+                        .color(t.text1),
+                );
+                ui.add_space(4.0);
+                match tab {
+                    SettingsTab::Appearance => {
+                        let theme_index = ["system", "light", "dark"]
+                            .iter()
+                            .position(|v| *v == p.theme)
+                            .unwrap_or(0);
+                        row(ui, "Theme", &mut |ui| {
+                            if let Some(i) = widgets::segmented(
+                                ui,
+                                t,
+                                Id::unique("pref-theme"),
+                                &["System", "Light", "Dark"],
+                                theme_index,
+                            ) {
+                                p.theme = ["system", "light", "dark"][i].into();
+                            }
+                        });
+                        let density = usize::from(p.density == "comfortable");
+                        row(ui, "Density", &mut |ui| {
+                            if let Some(i) = widgets::segmented(
+                                ui,
+                                t,
+                                Id::unique("pref-density"),
+                                &["Compact", "Comfortable"],
+                                density,
+                            ) {
+                                p.density = ["compact", "comfortable"][i].into();
+                            }
+                        });
+                        let layout = usize::from(p.diff_layout == "split");
+                        row(ui, "Diff layout", &mut |ui| {
+                            if let Some(i) =
+                                widgets::segmented(ui, t, Id::unique("pref-layout"), &["Unified", "Split"], layout)
+                            {
+                                p.diff_layout = ["unified", "split"][i].into();
+                            }
+                        });
+                        row(ui, "Interface size", &mut |ui| {
+                            widgets::slider(ui, t, Id::unique("pref-size"), &mut p.font_size, 10, 20, 160.0);
+                            ui.add_space(10.0);
+                            ui.label(egui::RichText::new(format!("{} px", p.font_size)).color(t.text2));
+                        });
+                        ui.add_space(4.0);
+                        widgets::check(ui, t, &mut p.avatars, "Show author pictures from Gravatar and GitHub")
+                            .on_hover_text("Sends a SHA-256 hash of each author's email address to gravatar.com.");
+                    }
+                    SettingsTab::General => {
+                        row(ui, "Auto-fetch active repository", &mut |ui| {
+                            ui.add(
+                                egui::DragValue::new(&mut p.auto_fetch_minutes)
+                                    .range(0..=1440)
+                                    .suffix(" min"),
+                            )
+                            .on_hover_text("Set to 0 to turn off auto-fetch.");
+                            if p.auto_fetch_minutes == 0 {
+                                ui.label("Off");
+                            }
+                        });
+                        let file_manager = if cfg!(windows) {
+                            "Explorer"
+                        } else if cfg!(target_os = "macos") {
+                            "Finder"
+                        } else {
+                            "the file manager"
+                        };
+                        ui.add_space(4.0);
+                        widgets::check(
+                            ui,
+                            t,
+                            &mut p.open_in_file_manager,
+                            &format!("Show “{}” in {file_manager}", crate::shell::MENU_LABEL),
+                        );
+                        if !p.hidden_warnings.is_empty() {
+                            ui.add_space(8.0);
+                            if Button::new(&format!(
+                                "Show {} hidden notice{} again",
+                                p.hidden_warnings.len(),
+                                if p.hidden_warnings.len() == 1 { "" } else { "s" }
+                            ))
+                            .small()
+                            .show(ui, t)
+                            .clicked()
+                            {
+                                p.hidden_warnings.clear();
+                            }
+                        }
+                    }
+                    SettingsTab::Tools => {
+                        label(ui, t, "Git executable");
+                        widgets::field(
+                            ui,
+                            t,
+                            Id::unique("pref-git"),
+                            &mut p.git_path,
+                            "git",
+                            None,
+                            w,
+                            30.0,
+                            false,
+                        );
+                        if !app.git_version.is_empty() {
+                            ui.label(
+                                egui::RichText::new(app.git_version.as_str())
+                                    .font(theme::sans(10.5))
+                                    .color(t.text3),
+                            );
+                        }
+                        label(
+                            ui,
+                            t,
+                            "Shell executable (blank: Git Bash / PowerShell on Windows, $SHELL elsewhere)",
+                        );
+                        widgets::field(ui, t, Id::unique("pref-shell"), &mut p.shell, "", None, w, 30.0, false);
+                        label(ui, t, "Editor executable");
+                        widgets::field(
+                            ui,
+                            t,
+                            Id::unique("pref-editor"),
+                            &mut p.editor,
+                            "e.g. code",
+                            None,
+                            w,
+                            30.0,
+                            false,
+                        );
+                        ui.add_space(10.0);
+                        git_settings = Button::new("Git settings…").show(ui, t).clicked();
+                    }
+                    SettingsTab::Updates => {
+                        row(ui, "Version", &mut |ui| {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} · {}",
+                                    crate::updater::CURRENT,
+                                    crate::updater::install_kind().describe()
+                                ))
+                                .color(t.text2),
+                            );
+                        });
+                        open_update = super::updates::status(app, ui, t);
+                        row(ui, "Channel", &mut |ui| {
+                            use crate::updater::Channel;
+                            widgets::choice(
+                                ui,
+                                t,
+                                Id::unique("pref-channel"),
+                                &mut p.updates.channel,
+                                &[(Channel::Stable, "Stable"), (Channel::Prerelease, "Pre-release")],
+                            );
+                        });
+                        row(ui, "When an update is found", &mut |ui| {
+                            use crate::updater::Mode;
+                            widgets::choice(
+                                ui,
+                                t,
+                                Id::unique("pref-update-mode"),
+                                &mut p.updates.mode,
+                                &[(Mode::Notify, "Notify me"), (Mode::Download, "Download it")],
+                            );
+                        });
+                        row(ui, "Check every", &mut |ui| {
+                            ui.add(
+                                egui::DragValue::new(&mut p.updates.interval_hours)
+                                    .range(0..=720)
+                                    .suffix(" h"),
+                            )
+                            .on_hover_text("Set to 0 to check only when asked.");
+                            if p.updates.interval_hours == 0 {
+                                ui.label("Manual");
+                            }
+                        });
+                        if !p.updates.skipped.is_empty() {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(format!("Skipping version {}", p.updates.skipped))
+                                        .color(t.text2),
+                                );
+                                if Button::new("Stop skipping").small().show(ui, t).clicked() {
+                                    p.updates.skipped.clear();
+                                }
+                            });
+                        }
+                        ui.add_space(4.0);
+                        if Button::new("Check for updates now").small().show(ui, t).clicked() {
+                            check_now = true;
+                        }
+                    }
+                }
+            });
+        });
         result = buttons(ui, t, "Cancel", "Save", !p.git_path.trim().is_empty(), false);
     });
+    ctx.data_mut(|d| d.insert_temp(tab_id, tab));
     if git_settings {
         app.overlay = Overlay::GitSettings(Box::new(super::git_settings::Form::new(*p)));
         return;
@@ -1535,6 +1648,8 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context, t: &Theme, mut p: Box<Pre
     match result {
         Some(true) => {
             let reload = p.git_path != app.prefs.git_path;
+            // Sidebar sections may have been toggled while the dialog was open.
+            p.sidebar_sections = app.prefs.sidebar_sections.clone();
             if p.open_in_file_manager != crate::shell::enabled()
                 && let Err(error) = crate::shell::set_enabled(p.open_in_file_manager)
             {

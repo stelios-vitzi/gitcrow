@@ -1462,6 +1462,10 @@ fn credential_url_redaction_and_patch_floor_diagnostics() {
     assert!(version_warning("git version 2.50.2").is_none());
     assert!(version_warning("git version 2.56.1.windows.1").is_none());
     assert!(version_warning("git version 2.57.0").is_none());
+    assert!(version_warning("git version 2.57.0\n").is_none());
+    assert!(version_warning("git version 2.53.1 (Apple Git-160)\n").is_none());
+    assert!(version_warning("git version 2.43.0\n").is_some());
+    assert!(version_warning("something unexpected").is_none());
 }
 
 #[test]

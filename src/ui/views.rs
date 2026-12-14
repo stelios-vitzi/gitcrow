@@ -870,7 +870,15 @@ fn side_panel(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) -> Rect {
     let foot_h = 36.0;
     let body = Rect::from_min_max(side.min, pos2(side.right(), side.bottom() - foot_h));
     let mut c = child(ui, body);
-    sidebar(&mut c, body, t, &mut app.tabs[index], &notices, &mut app.intents);
+    sidebar(
+        &mut c,
+        body,
+        t,
+        &mut app.tabs[index],
+        &app.prefs.sidebar_sections,
+        &notices,
+        &mut app.intents,
+    );
     ui.painter().hline(
         (side.left() + 10.0)..=(side.right() - 10.0),
         body.bottom(),
@@ -1011,13 +1019,29 @@ fn sidebar_sheet(app: &mut App, ui: &mut Ui, shell: Rect, t: &Theme) {
             }
             t.surface(ui.painter(), side, 12, 3, t.surface2);
             let mut c = child(ui, side);
-            sidebar(&mut c, side, t, &mut app.tabs[index], &notices, &mut app.intents);
+            sidebar(
+                &mut c,
+                side,
+                t,
+                &mut app.tabs[index],
+                &app.prefs.sidebar_sections,
+                &notices,
+                &mut app.intents,
+            );
         });
 }
 
 // ── Sidebar ──────────────────────────────────────────────────────────
 
-fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice], out: &mut Vec<Intent>) {
+fn sidebar(
+    ui: &mut Ui,
+    rect: Rect,
+    t: &Theme,
+    tab: &mut Tab,
+    open_sections: &[String],
+    notices: &[Notice],
+    out: &mut Vec<Intent>,
+) {
     let inner = rect.shrink(INSET);
     let notice_h: f32 = notices.iter().map(|n| notice_height(ui, n, inner.width()) + 6.0).sum();
     let list = Rect::from_min_max(
@@ -1084,136 +1108,146 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                 }
             }
             ui.add_space(14.0);
-            // Branches
-            let header = group_header(ui, t, "Branches", width, tab.can_write());
-            if header {
-                out.push(Intent::BranchDialog("create", String::new(), String::new()));
-            }
+            // Branches, Remotes, Tags and Stashes start closed; what the user opens
+            // stays open across launches.
             let can_write = tab.can_write();
             let locals: Vec<_> = tab.refs.iter().filter(|r| r.kind == "local").cloned().collect();
-            if locals.is_empty() {
-                empty_row(ui, t, "No branches yet", width);
+            let open = open_sections.iter().any(|s| s == "branches");
+            let (toggled, add) = group_header(ui, t, "Branches", width, open, locals.len(), can_write);
+            if toggled {
+                out.push(Intent::ToggleSidebarSection("branches"));
             }
-            // With Git Flow set up, feature/, release/… branches collapse into groups.
-            let flow = tab.flow.config.clone();
-            let classify = |r: &GitRef| flow.as_ref().and_then(|f| f.classify(&r.name)).map(|(k, _)| k);
-            for r in locals.iter().filter(|r| classify(r).is_none()) {
-                local_branch(ui, t, tab, r, &r.name, 0.0, width, out);
+            if add {
+                out.push(Intent::BranchDialog("create", String::new(), String::new()));
             }
-            for kind in FlowKind::ALL {
-                let members: Vec<_> = locals.iter().filter(|r| classify(r) == Some(kind)).collect();
-                if members.is_empty() {
-                    continue;
+            if open {
+                if locals.is_empty() {
+                    empty_row(ui, t, "No branches yet", width);
                 }
-                let key = format!("flow:{}", kind.name());
-                let open = tab.open_groups.contains(&key) || members.iter().any(|r| r.current);
-                let title = format!("{}s", kind.title());
-                let response = ref_row(
-                    ui,
-                    t,
-                    &title,
-                    &members.len().to_string(),
-                    width,
-                    false,
-                    0.0,
-                    Some(open),
-                    None,
-                );
-                if response.clicked() {
-                    toggle(&mut tab.open_groups, key);
+                // With Git Flow set up, feature/, release/… branches collapse into groups.
+                let flow = tab.flow.config.clone();
+                let classify = |r: &GitRef| flow.as_ref().and_then(|f| f.classify(&r.name)).map(|(k, _)| k);
+                for r in locals.iter().filter(|r| classify(r).is_none()) {
+                    local_branch(ui, t, tab, r, &r.name, 0.0, width, out);
                 }
-                widgets::context_menu(&response, |ui| {
-                    if ui
-                        .add_enabled(can_write, egui::Button::new(format!("Start {}…", kind.name())))
-                        .clicked()
-                    {
-                        out.push(super::flow::Dialog::start(kind).intent());
-                        ui.close();
+                for kind in FlowKind::ALL {
+                    let members: Vec<_> = locals.iter().filter(|r| classify(r) == Some(kind)).collect();
+                    if members.is_empty() {
+                        continue;
                     }
-                });
-                if open {
-                    let prefix = flow.as_ref().map_or("", |f| f.prefix(kind));
-                    for r in members {
-                        let short = r.name.strip_prefix(prefix).unwrap_or(&r.name);
-                        local_branch(ui, t, tab, r, short, 18.0, width, out);
+                    let key = format!("flow:{}", kind.name());
+                    let open = tab.open_groups.contains(&key) || members.iter().any(|r| r.current);
+                    let title = format!("{}s", kind.title());
+                    let response = ref_row(
+                        ui,
+                        t,
+                        &title,
+                        &members.len().to_string(),
+                        width,
+                        false,
+                        0.0,
+                        Some(open),
+                        None,
+                    );
+                    if response.clicked() {
+                        toggle(&mut tab.open_groups, key);
                     }
-                }
-            }
-            ui.add_space(14.0);
-            // Remotes, grouped and collapsible.
-            group_header(ui, t, "Remotes", width, false);
-            if tab.remotes.is_empty() {
-                empty_row(ui, t, "No remotes", width);
-            }
-            let remotes = tab.remotes.clone();
-            for remote in &remotes {
-                let key = format!("remote:{remote}");
-                let open = tab.open_groups.contains(&key);
-                let logo = tab.remote_logo(remote);
-                let response = ref_row(ui, t, remote, "", width, false, 0.0, Some(open), logo);
-                if response.clicked() {
-                    toggle(&mut tab.open_groups, key);
-                }
-                if open {
-                    let branches: Vec<_> = tab
-                        .refs
-                        .iter()
-                        .filter_map(|r| {
-                            let (owner, local) = tab.remote_branch(r)?;
-                            (owner == remote).then_some((r, local))
-                        })
-                        .collect();
-                    for (r, short) in branches.iter().take(400).copied() {
-                        let response = ref_row(ui, t, short, "", width, false, 18.0, None, logo);
-                        if response.double_clicked() {
-                            if can_write {
-                                out.push(tab.tracking_checkout(r, short));
-                            }
-                        } else if response.clicked() {
-                            select_tip(tab, &r.oid, out);
+                    widgets::context_menu(&response, |ui| {
+                        if ui
+                            .add_enabled(can_write, egui::Button::new(format!("Start {}…", kind.name())))
+                            .clicked()
+                        {
+                            out.push(super::flow::Dialog::start(kind).intent());
+                            ui.close();
                         }
-                        widgets::context_menu(&response, |ui| {
-                            comparison_menu(ui, tab, &r.oid, out);
-                            remote_branch_actions(ui, tab, r, short, out);
-                        });
-                    }
-                    if branches.len() > 400 {
-                        empty_row(ui, t, &format!("{} more…", branches.len() - 400), width);
+                    });
+                    if open {
+                        let prefix = flow.as_ref().map_or("", |f| f.prefix(kind));
+                        for r in members {
+                            let short = r.name.strip_prefix(prefix).unwrap_or(&r.name);
+                            local_branch(ui, t, tab, r, short, 18.0, width, out);
+                        }
                     }
                 }
             }
-            ui.add_space(14.0);
+            ui.add_space(if open { 10.0 } else { 2.0 });
+            // Remotes, grouped and collapsible.
+            let open = open_sections.iter().any(|s| s == "remotes");
+            if group_header(ui, t, "Remotes", width, open, tab.remotes.len(), false).0 {
+                out.push(Intent::ToggleSidebarSection("remotes"));
+            }
+            if open {
+                if tab.remotes.is_empty() {
+                    empty_row(ui, t, "No remotes", width);
+                }
+                let remotes = tab.remotes.clone();
+                for remote in &remotes {
+                    let key = format!("remote:{remote}");
+                    let open = tab.open_groups.contains(&key);
+                    let logo = tab.remote_logo(remote);
+                    let response = ref_row(ui, t, remote, "", width, false, 0.0, Some(open), logo);
+                    if response.clicked() {
+                        toggle(&mut tab.open_groups, key);
+                    }
+                    if open {
+                        let branches: Vec<_> = tab
+                            .refs
+                            .iter()
+                            .filter_map(|r| {
+                                let (owner, local) = tab.remote_branch(r)?;
+                                (owner == remote).then_some((r, local))
+                            })
+                            .collect();
+                        for (r, short) in branches.iter().take(400).copied() {
+                            let response = ref_row(ui, t, short, "", width, false, 18.0, None, logo);
+                            if response.double_clicked() {
+                                if can_write {
+                                    out.push(tab.tracking_checkout(r, short));
+                                }
+                            } else if response.clicked() {
+                                select_tip(tab, &r.oid, out);
+                            }
+                            widgets::context_menu(&response, |ui| {
+                                comparison_menu(ui, tab, &r.oid, out);
+                                remote_branch_actions(ui, tab, r, short, out);
+                            });
+                        }
+                        if branches.len() > 400 {
+                            empty_row(ui, t, &format!("{} more…", branches.len() - 400), width);
+                        }
+                    }
+                }
+            }
+            ui.add_space(if open { 10.0 } else { 2.0 });
             // Tags
             let tag_target = tab
                 .selected_commit()
                 .map(|commit| &commit.oid)
                 .unwrap_or(&tab.status.head);
-            if group_header(ui, t, "Tags", width, can_write && !tag_target.is_empty()) {
+            let tags: Vec<_> = tab.refs.iter().filter(|r| r.kind == "tag").cloned().collect();
+            let open = open_sections.iter().any(|s| s == "tags");
+            let (toggled, add) = group_header(
+                ui,
+                t,
+                "Tags",
+                width,
+                open,
+                tags.len(),
+                can_write && !tag_target.is_empty(),
+            );
+            if toggled {
+                out.push(Intent::ToggleSidebarSection("tags"));
+            }
+            if add {
                 out.push(Intent::CreateTag(tag_target.clone()));
             }
-            let tags: Vec<_> = tab.refs.iter().filter(|r| r.kind == "tag").cloned().collect();
-            if tags.is_empty() {
-                empty_row(ui, t, "No tags", width);
-            } else {
-                let open = tab.open_groups.contains("tags");
-                let response = ref_row(
-                    ui,
-                    t,
-                    "All tags",
-                    &tags.len().to_string(),
-                    width,
-                    false,
-                    0.0,
-                    Some(open),
-                    None,
-                );
-                if response.clicked() {
-                    toggle(&mut tab.open_groups, "tags".into());
-                }
-                if open {
+            if open {
+                if tags.is_empty() {
+                    empty_row(ui, t, "No tags", width);
+                } else {
                     for r in tags.iter().rev().take(400) {
                         let target = if r.peeled_oid.is_empty() { &r.oid } else { &r.peeled_oid };
-                        let response = ref_row(ui, t, &r.name, "", width, false, 18.0, None, None);
+                        let response = ref_row(ui, t, &r.name, "", width, false, 0.0, None, None);
                         if response.clicked()
                             && let Some(i) = tab.commits.iter().position(|c| c.oid == *target)
                         {
@@ -1227,8 +1261,8 @@ fn sidebar(ui: &mut Ui, rect: Rect, t: &Theme, tab: &mut Tab, notices: &[Notice]
                 }
             }
             if !tab.info.bare {
-                ui.add_space(14.0);
-                stashes(ui, t, tab, width, out);
+                ui.add_space(if open { 10.0 } else { 2.0 });
+                stashes(ui, t, tab, width, open_sections, out);
             }
             ui.add_space(8.0);
         });
@@ -1489,16 +1523,26 @@ fn merge_item(ui: &mut Ui, tab: &Tab, r: &GitRef, out: &mut Vec<Intent>) {
 
 /// The Stashes group: each entry opens its contents; the menu applies, pops,
 /// branches or drops it.
-fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, width: f32, out: &mut Vec<Intent>) {
+fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, width: f32, open_sections: &[String], out: &mut Vec<Intent>) {
     let can_write = tab.can_write();
-    if group_header(
+    let open = open_sections.iter().any(|s| s == "stashes");
+    let (toggled, add) = group_header(
         ui,
         t,
         "Stashes",
         width,
+        open,
+        tab.stashes.len(),
         can_write && tab.status.files.iter().any(|f| !f.conflict),
-    ) {
+    );
+    if toggled {
+        out.push(Intent::ToggleSidebarSection("stashes"));
+    }
+    if add {
         out.push(Intent::Stashes);
+    }
+    if !open {
+        return;
     }
     if tab.stashes.is_empty() {
         empty_row(ui, t, "No stashes", width);
@@ -1562,20 +1606,41 @@ fn stashes(ui: &mut Ui, t: &Theme, tab: &Tab, width: f32, out: &mut Vec<Intent>)
     }
 }
 
-fn group_header(ui: &mut Ui, t: &Theme, label: &str, width: f32, add: bool) -> bool {
-    let (r, response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
-    ui.painter().text(
-        pos2(r.left() + 10.0, r.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        theme::medium(10.0),
-        t.text3,
+/// A sidebar section header: a chevron and label that toggle the section, a count
+/// shown while it is closed, and an optional + button. Returns (toggled, add clicked).
+fn group_header(ui: &mut Ui, t: &Theme, label: &str, width: f32, open: bool, count: usize, add: bool) -> (bool, bool) {
+    let (r, response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+    widgets::row_bg(ui, t, r, &response, false, Color32::TRANSPARENT);
+    let fg = if response.hovered() { t.text2 } else { t.text3 };
+    let angle = ui.ctx().animate_bool_with_time(response.id.with("chev"), open, 0.2);
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), Vec2::splat(11.0)),
+        if angle > 0.5 { Icon::ChevDown } else { Icon::ChevRight },
+        fg,
     );
+    let g = ui.painter().layout_no_wrap(label.to_owned(), theme::medium(10.0), fg);
+    let label_w = g.size().x;
+    ui.painter()
+        .galley(pos2(r.left() + 24.0, r.center().y - g.size().y / 2.0), g, fg);
+    if !open && count > 0 {
+        ui.painter().text(
+            pos2(r.left() + 24.0 + label_w + 6.0, r.center().y),
+            Align2::LEFT_CENTER,
+            count.to_string(),
+            theme::sans(10.0),
+            t.text3,
+        );
+    }
+    let toggled = response.clicked();
     if !add {
-        return false;
+        return (toggled, false);
     }
     let br = Rect::from_center_size(pos2(r.right() - 12.0, r.center().y), Vec2::splat(20.0));
-    let group_hovered = ui.rect_contains_pointer(Rect::from_min_size(r.min, vec2(width, 20.0 + 200.0)));
+    let group_hovered = ui.rect_contains_pointer(Rect::from_min_size(
+        r.min,
+        vec2(width, if open { 22.0 + 200.0 } else { 22.0 }),
+    ));
     let btn = ui.interact(br, Id::unique(("group-add", label)), Sense::click());
     if response.hovered() || group_hovered || btn.hovered() {
         if btn.hovered() {
@@ -1583,12 +1648,15 @@ fn group_header(ui: &mut Ui, t: &Theme, label: &str, width: f32, add: bool) -> b
         }
         icons::paint(ui.painter(), br.shrink(4.0), Icon::Plus, t.text2);
     }
-    btn.on_hover_text(match label {
-        "Tags" => "Create tag",
-        "Stashes" => "Stash changes",
-        _ => "Create branch",
-    })
-    .clicked()
+    let add_clicked = btn
+        .on_hover_text(match label {
+            "Tags" => "Create tag",
+            "Stashes" => "Stash changes",
+            _ => "Create branch",
+        })
+        .clicked();
+    // A click on the + button also lands on the row beneath it: it adds, not toggles.
+    (toggled && !add_clicked, add_clicked)
 }
 
 fn empty_row(ui: &mut Ui, t: &Theme, text: &str, width: f32) {

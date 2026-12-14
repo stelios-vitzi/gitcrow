@@ -672,16 +672,24 @@ pub fn validate_path(path: &str) -> Result<()> {
 /// code execution on recursive clone; every version back to 2.27 was affected). Only
 /// 2.50 and newer received fixes. This is a diagnostic, not a guarantee.
 pub fn version_warning(version: &str) -> Option<String> {
+    // Output varies by platform: a trailing newline, "2.43.0.windows.1",
+    // "2.39.5 (Apple Git-154)". Read the leading digits of the first three parts.
     let numbers: Vec<u32> = version
+        .trim()
         .trim_start_matches("git version ")
         .split('.')
         .take(3)
-        .filter_map(|s| s.parse().ok())
+        .map_while(|part| {
+            let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        })
         .collect();
-    if numbers.len() != 3 {
-        return Some("Could not verify the Git version. Install a current stable Git release.".into());
+    // Git answered with a version we cannot read: not worth a warning. Only a
+    // missing Git is, and the caller reports that as an error.
+    if numbers.len() < 2 {
+        return None;
     }
-    let (major, minor, patch) = (numbers[0], numbers[1], numbers[2]);
+    let (major, minor, patch) = (numbers[0], numbers[1], numbers.get(2).copied().unwrap_or(0));
     let patched = major > 2
         || (major == 2
             && (minor > 56

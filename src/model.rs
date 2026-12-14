@@ -787,6 +787,9 @@ pub struct Preferences {
     pub diff: DiffOptions,
     /// Local changes shown as a folder tree (default) or a flat list.
     pub changes_tree: bool,
+    /// Sidebar sections the user has opened (branches, remotes, tags, stashes).
+    /// They start closed.
+    pub sidebar_sections: Vec<String>,
     pub theme: String,
     pub git_path: String,
     pub shell: String,
@@ -820,6 +823,7 @@ impl Default for Preferences {
             diff_layout: "unified".into(),
             diff: DiffOptions::default(),
             changes_tree: true,
+            sidebar_sections: Vec::new(),
             theme: "system".into(),
             git_path: "git".into(),
             shell: String::new(),

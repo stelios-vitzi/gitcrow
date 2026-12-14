@@ -346,6 +346,8 @@ pub enum Intent {
     SetDiffOptions(DiffOptions, Option<Box<workflows::Load>>),
     FindInDiff,
     SetChangesTree(bool),
+    /// Open or close a sidebar section; remembered in preferences.
+    ToggleSidebarSection(&'static str),
     Stage(Vec<String>, bool),
     StageHunk(u32),
     DiscardFile(String, DiscardTarget),
@@ -2267,6 +2269,15 @@ Recent log:
                         self.load_file(path, staged, false);
                     }
                 }
+            }
+            Intent::ToggleSidebarSection(section) => {
+                let mut prefs = self.prefs.clone();
+                if let Some(i) = prefs.sidebar_sections.iter().position(|s| s == section) {
+                    prefs.sidebar_sections.remove(i);
+                } else {
+                    prefs.sidebar_sections.push(section.to_owned());
+                }
+                self.save_preferences(prefs);
             }
             Intent::SetChangesTree(tree) => {
                 let mut prefs = self.prefs.clone();
