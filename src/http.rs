@@ -51,7 +51,7 @@ fn command(url: &str, max_bytes: u64, timeout_secs: u32, accept: &str) -> Result
     .arg("--max-filesize")
     .arg(max_bytes.to_string())
     .arg("--user-agent")
-    .arg(concat!("VijiGit/", env!("CARGO_PKG_VERSION")))
+    .arg(concat!("GitCrow/", env!("CARGO_PKG_VERSION")))
     .arg("--header")
     .arg(format!("Accept: {accept}"))
     .stdin(Stdio::null())

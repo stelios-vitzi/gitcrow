@@ -81,7 +81,7 @@ Items are listed in the suggested build order. Earlier sections provide storage 
 - [x] Check GitHub Releases on startup and every N hours, plus a manual "Check for updates" in Preferences and the command palette. `updater.rs` lists `/releases` and filters, so pre-releases are visible to the pre-release channel.
 - [x] Stable and pre-release channels, auto-download or notify-only, and "skip this version". Settings and the last-check time live in the SQLite preferences.
 - [x] Select the asset by OS, architecture and install kind (MSI, `.pkg`, portable zip/tarball, Linux user/system), and verify it against `SHA256SUMS`.
-- [x] `SHA256SUMS` is signed with minisign in the release workflow and verified against `VIJIGIT_UPDATE_PUBLIC_KEY`, compiled in at build time. Builds without a key only notify and never install.
+- [x] `SHA256SUMS` is signed with minisign in the release workflow and verified against `GITCROW_UPDATE_PUBLIC_KEY`, compiled in at build time. Builds without a key only notify and never install.
 - [x] Portable Windows builds rename the running exe aside and drop in the new one; portable macOS builds replace the whole `.app`. Both then offer a restart.
 - [x] Update format: installed copies hand off to the MSI (`msiexec /passive`, same scope) or the `.pkg`; portable copies self-replace. Each installer writes an `install-source` marker that tells the updater which path to take.
 
@@ -94,8 +94,8 @@ Items are listed in the suggested build order. Earlier sections provide storage 
 - [x] Launch the configured `diff.tool` / `merge.tool` from file menus and the conflict list.
 - [x] Image diffs: PNG, JPEG, GIF, WebP, BMP and ICO side by side, with dimensions and sizes. SVG keeps its text diff.
 - [x] Rotating log file (1 MiB × 3, redacted), "Copy diagnostics" and "Open log folder" under Help.
-- [x] Single instance: `vijigit <path>` opens a tab in the running window through a token-authenticated loopback socket.
-- [x] "Open in VijiGit" folder context menu, toggled in Preferences: an Explorer verb on Windows, a Finder Quick Action on macOS, a desktop entry on Linux.
+- [x] Single instance: `gitcrow <path>` opens a tab in the running window through a token-authenticated loopback socket.
+- [x] "Open in GitCrow" folder context menu, toggled in Preferences: an Explorer verb on Windows, a Finder Quick Action on macOS, a desktop entry on Linux.
 - [x] Author avatars (opt-in, off by default): Gravatar by e-mail hash or the GitHub noreply avatar, cached on disk for seven days.
 
 ## Release gates

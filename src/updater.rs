@@ -7,7 +7,7 @@
 //!    with the public key compiled into this binary, then download the asset for this
 //!    OS, architecture and install type and check it against the signed sum. A
 //!    compromised release cannot ship a matching checksum without the signing key.
-//! 3. **Install.** How depends on how VijiGit was installed (the `install-source`
+//! 3. **Install.** How depends on how GitCrow was installed (the `install-source`
 //!    marker written by `cargo xtask installer`):
 //!    - zip / tarball (no marker): replace the executable, or the whole `.app` bundle on
 //!      macOS, then offer a restart;
@@ -32,14 +32,14 @@ use std::{
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// `owner/name` of the GitHub repository that publishes releases.
-pub const REPOSITORY: &str = match option_env!("VIJIGIT_UPDATE_REPOSITORY") {
+pub const REPOSITORY: &str = match option_env!("GITCROW_UPDATE_REPOSITORY") {
     Some(repository) => repository,
-    None => "SteliosDaVitzi/vijigit",
+    None => "stelios-vitzi/gitcrow",
 };
 
 /// The minisign public key (base64 line from `minisign.pub`) that signs `SHA256SUMS`.
 /// Set at build time by the release workflow.
-pub const PUBLIC_KEY: Option<&str> = option_env!("VIJIGIT_UPDATE_PUBLIC_KEY");
+pub const PUBLIC_KEY: Option<&str> = option_env!("GITCROW_UPDATE_PUBLIC_KEY");
 
 const SUMS: &str = "SHA256SUMS";
 const MAX_ASSET: u64 = 512 * 1024 * 1024;
@@ -310,7 +310,7 @@ pub fn signed_sum(public_key: &str, sums: &[u8], signature: &str, name: &str) ->
     key.verify(sums, &signature, false).map_err(|_| {
         AppError::new(
             "updateSignature",
-            "The release checksums are not signed with the VijiGit release key. The update was not installed.",
+            "The release checksums are not signed with the GitCrow release key. The update was not installed.",
         )
     })?;
     let text = std::str::from_utf8(sums).map_err(|_| AppError::new("update", "SHA256SUMS is not text."))?;
@@ -355,7 +355,7 @@ pub fn download(update: &Update, install: Install) -> Result<PathBuf> {
     if !install.can_install() {
         return Err(AppError::new(
             "update",
-            "VijiGit is installed for all users. Run the new installer with administrator rights to update.",
+            "GitCrow is installed for all users. Run the new installer with administrator rights to update.",
         ));
     }
     let asset = asset(update, install)
@@ -507,19 +507,19 @@ pub fn install(file: &Path, install: Install) -> Result<After> {
         }
         Install::LinuxSystem => Err(AppError::new(
             "update",
-            "VijiGit is installed for all users. Run the new installer with administrator rights to update.",
+            "GitCrow is installed for all users. Run the new installer with administrator rights to update.",
         )),
         Install::Portable | Install::LinuxUser => {
             let unpacked = file.with_extension("unpacked");
             extract(file, &unpacked)?;
             if let Some(app) = bundle(&exe) {
-                let new = find_in(&unpacked, "VijiGit.app")
-                    .ok_or_else(|| AppError::new("update", "The update has no VijiGit.app."))?;
+                let new = find_in(&unpacked, "GitCrow.app")
+                    .ok_or_else(|| AppError::new("update", "The update has no GitCrow.app."))?;
                 replace_bundle(&app, &new)?;
                 let _ = std::fs::remove_dir_all(&unpacked);
                 return Ok(After::Restart(app));
             }
-            let name = if cfg!(windows) { "vijigit.exe" } else { "vijigit" };
+            let name = if cfg!(windows) { "gitcrow.exe" } else { "gitcrow" };
             let new = find_in(&unpacked, name)
                 .ok_or_else(|| AppError::new("update", format!("The update has no {name}.")))?;
             replace_file(&exe, &new)?;
@@ -581,7 +581,7 @@ mod tests {
         serde_json::json!([
             {"tag_name": "0.4.0-beta.1", "draft": false, "prerelease": true, "html_url": "p4b", "assets": []},
             {"tag_name": "0.3.1", "draft": false, "prerelease": false, "html_url": "p31", "body": "Fixes",
-             "assets": [{"name": "vijigit-0.3.1-windows-x64.msi", "browser_download_url": "https://x/a.msi", "size": 9}]},
+             "assets": [{"name": "gitcrow-0.3.1-windows-x64.msi", "browser_download_url": "https://x/a.msi", "size": 9}]},
             {"tag_name": "0.5.0", "draft": true, "prerelease": false, "html_url": "draft", "assets": []},
             {"tag_name": "not-a-version", "draft": false, "prerelease": false, "html_url": "x", "assets": []}
         ])
@@ -602,6 +602,7 @@ mod tests {
 
     #[test]
     fn verifies_signed_checksums() {
+        // Signed before the app was renamed, so the signed text keeps the old file name.
         // A real minisign key and prehashed signature (Ed25519 over BLAKE2b-512).
         let public = "RWTG44xqhb4zkC+03l2AEhBVvsq5iLqizt0QKlu8Q4ok83fCRf7I2hnx";
         let sums = b"3d8f2c1e0d86c3e7f5f6b6a8c8b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9  vijigit-0.3.1-windows-x64.msi
@@ -643,7 +644,7 @@ g+XVp67FzS8xT4hj1SrPp+7S7HDP5IW1+kDAp3JmIHN/4smY6UMuQgcr8fQAIeQ1AY6C0U/jzh0f5m2/
             ]
             .iter()
             .map(|s| Asset {
-                name: format!("vijigit-0.3.1{s}"),
+                name: format!("gitcrow-0.3.1{s}"),
                 url: String::new(),
                 size: 1,
             })

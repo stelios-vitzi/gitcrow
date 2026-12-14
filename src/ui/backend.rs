@@ -223,7 +223,7 @@ impl Runner {
             Arc::new(|_| {})
         };
         std::thread::Builder::new()
-            .name("vijigit-job".into())
+            .name("gitcrow-job".into())
             .stack_size(1024 * 1024)
             .spawn(move || {
                 let result = job(&workspace, cancel, progress);

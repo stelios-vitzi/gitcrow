@@ -1,4 +1,4 @@
-//! Design tokens (after docs/mockups/vijigit-sleek.html), expressed in OKLCH as the
+//! Design tokens (after docs/mockups/gitcrow-sleek.html), expressed in OKLCH as the
 //! mockup does and converted to sRGB once when the theme is built.
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Painter, Rect, Shadow, Stroke,

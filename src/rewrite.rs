@@ -13,15 +13,15 @@ use uuid::Uuid;
 
 // Git appends the editor filename as an argument. Plans and commit messages are files,
 // and their paths enter the fixed scripts through quoted environment variables.
-const SEQUENCE_EDITOR: &str = r#"sh -c 'cp -R -- "$VIJIGIT_REBASE_INPUT/messages" "${1%/*}/vijigit-messages" && cat -- "$VIJIGIT_REBASE_INPUT/todo" > "$1"' --"#;
+const SEQUENCE_EDITOR: &str = r#"sh -c 'cp -R -- "$GITCROW_REBASE_INPUT/messages" "${1%/*}/gitcrow-messages" && cat -- "$GITCROW_REBASE_INPUT/todo" > "$1"' --"#;
 const MESSAGE_EDITOR: &str = r#"sh -c 'set -f; read -r action oid rest <<EOF
-$(tail -n 1 -- "$VIJIGIT_REBASE_STATE/done")
+$(tail -n 1 -- "$GITCROW_REBASE_STATE/done")
 EOF
-case "$action" in reword|r) case "$oid" in ""|*[!a-fA-F0-9]*) exit 1;; esac; cat -- "$VIJIGIT_REBASE_STATE/vijigit-messages/$oid" > "$1";; esac' --"#;
+case "$action" in reword|r) case "$oid" in ""|*[!a-fA-F0-9]*) exit 1;; esac; cat -- "$GITCROW_REBASE_STATE/gitcrow-messages/$oid" > "$1";; esac' --"#;
 
 // A split is `label`, `pick`, `break` in the plan. The label remembers the commit below the
 // split one. Unlike `edit`, `break` still pauses when the pick stopped on a conflict first.
-const SPLIT_LABEL: &str = "vijigit-split-";
+const SPLIT_LABEL: &str = "gitcrow-split-";
 
 fn git_path(git: &Git, name: &str) -> Result<(PathBuf, String)> {
     let path = git.text(&["rev-parse", "--git-path", name], false)?;
@@ -31,17 +31,17 @@ fn git_path(git: &Git, name: &str) -> Result<(PathBuf, String)> {
 
 pub fn continue_editor(git: &Git, command: &mut Command) -> Result<()> {
     let (path, shell_path) = git_path(git, "rebase-merge")?;
-    if path.join("vijigit-messages").is_dir() {
+    if path.join("gitcrow-messages").is_dir() {
         command
             .env("GIT_EDITOR", MESSAGE_EDITOR)
-            .env("VIJIGIT_REBASE_STATE", shell_path);
+            .env("GITCROW_REBASE_STATE", shell_path);
     }
     Ok(())
 }
 
 /// The commit being split, if the rebase whose state is in `state` is paused for that.
 pub fn splitting(state: &Path) -> Option<String> {
-    if !state.join("vijigit-messages").is_dir() {
+    if !state.join("gitcrow-messages").is_dir() {
         return None;
     }
     let done = fs::read_to_string(state.join("done")).ok()?;
@@ -101,7 +101,7 @@ fn stage(git: &Git, paths: &[String]) -> Result<()> {
 
 /// The split commit as it was replayed, saved beside the rebase state so Git deletes it too.
 fn whole_path(git: &Git, oid: &str) -> Result<PathBuf> {
-    Ok(git_path(git, &format!("rebase-merge/vijigit-messages/whole-{oid}"))?.0)
+    Ok(git_path(git, &format!("rebase-merge/gitcrow-messages/whole-{oid}"))?.0)
 }
 
 /// Call after a rebase step succeeded. If it paused at a split, uncommit the changes.
@@ -303,7 +303,7 @@ pub fn interactive(git: &Git, head: &str, branch: &str, start: &str, edits: &[Re
         ));
     }
 
-    let (path, input) = git_path(git, &format!("vijigit-rebase-{}", Uuid::new_v4()))?;
+    let (path, input) = git_path(git, &format!("gitcrow-rebase-{}", Uuid::new_v4()))?;
     fs::create_dir(&path)?;
     let input_dir = EditDirectory(path);
     let messages = input_dir.0.join("messages");
@@ -333,8 +333,8 @@ pub fn interactive(git: &Git, head: &str, branch: &str, start: &str, edits: &[Re
     command
         .env("GIT_SEQUENCE_EDITOR", SEQUENCE_EDITOR)
         .env("GIT_EDITOR", MESSAGE_EDITOR)
-        .env("VIJIGIT_REBASE_INPUT", input)
-        .env("VIJIGIT_REBASE_STATE", state)
+        .env("GITCROW_REBASE_INPUT", input)
+        .env("GITCROW_REBASE_STATE", state)
         .args([
             "rebase",
             "--interactive",

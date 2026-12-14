@@ -37,7 +37,7 @@ These are maintenance notices, not known vulnerabilities, and the code is compil
 
 ## System Git
 
-This machine has Git 2.46.2.windows.1. It is affected by [Git's July 2025 security advisories](https://github.com/git/git/security/advisories), including [CVE-2025-48384](https://github.com/git/git/security/advisories/GHSA-vwqx-4fm8-6qc9). It is also affected by the six CVEs fixed on 10 November 2026, including CVE-2026-111760: code execution during a recursive clone of a malicious repository with submodules. All versions back to 2.27 were affected, and only 2.50 and newer received fixes. The app detects older patch levels and shows upgrade guidance. Development tests use only controlled local repositories. VijiGit never installs or upgrades system Git itself.
+This machine has Git 2.46.2.windows.1. It is affected by [Git's July 2025 security advisories](https://github.com/git/git/security/advisories), including [CVE-2025-48384](https://github.com/git/git/security/advisories/GHSA-vwqx-4fm8-6qc9). It is also affected by the six CVEs fixed on 10 November 2026, including CVE-2026-111760: code execution during a recursive clone of a malicious repository with submodules. All versions back to 2.27 were affected, and only 2.50 and newer received fixes. The app detects older patch levels and shows upgrade guidance. Development tests use only controlled local repositories. GitCrow never installs or upgrades system Git itself.
 
 The detection accepts these patched releases, or anything newer: 2.50.2, 2.51.3, 2.52.1, 2.53.1, 2.54.1, 2.55.1, 2.56.1 (Git for Windows 2.56.1.windows.1). Anything older than 2.50 is flagged. This list is a patch floor as of 28 November 2026, not an assessment of future releases or advisories. Recheck Git advisories immediately before a release.
 
@@ -47,7 +47,7 @@ Submodule commands run with `protocol.ext.allow=never`. They still clone and che
 
 The app makes no network requests of its own except these two. Both go through the system `curl`, HTTPS only, including redirects:
 
-- **Update checks:** GitHub's releases API, on start-up and then on the configured interval (default 24 h). Each request reveals the user's IP address and the fact that VijiGit is installed. Set Preferences → Updates → Check every to 0 to check only when asked.
+- **Update checks:** GitHub's releases API, on start-up and then on the configured interval (default 24 h). Each request reveals the user's IP address and the fact that GitCrow is installed. Set Preferences → Updates → Check every to 0 to check only when asked.
 - **Author avatars:** off by default. When enabled, every distinct author e-mail is sent to Gravatar as a SHA-256 hash, or to GitHub as the noreply username. This reveals which authors a user is browsing to those services. Results are cached for seven days.
 
 **Update trust model.** An update installs only when all of these hold:
@@ -56,7 +56,7 @@ The app makes no network requests of its own except these two. Both go through t
 2. The downloaded asset's SHA-256 is listed in the verified `SHA256SUMS`.
 3. The asset name matches the current OS, architecture and install kind.
 
-GitHub, the TLS chain and the release page are therefore not trusted on their own. Someone who can publish a release still cannot ship an update without the minisign secret key. Builds made without `VIJIGIT_UPDATE_PUBLIC_KEY` never install updates. Keep the secret key offline or in the `MINISIGN_SECRET_KEY` Actions secret only. Rotating it requires shipping a build with the new public key first. Authenticode and Developer ID signatures are additional checks applied by the OS, not by the updater.
+GitHub, the TLS chain and the release page are therefore not trusted on their own. Someone who can publish a release still cannot ship an update without the minisign secret key. Builds made without `GITCROW_UPDATE_PUBLIC_KEY` never install updates. Keep the secret key offline or in the `MINISIGN_SECRET_KEY` Actions secret only. Rotating it requires shipping a build with the new public key first. Authenticode and Developer ID signatures are additional checks applied by the OS, not by the updater.
 
 **Single instance.** The instance listener binds to `127.0.0.1` on an ephemeral port. Its port and a random token (two v4 UUIDs) are in an owner-only file. Requests without the token are dropped. A request can only focus the window or open a path in a tab, which is then subject to the normal trust flow.
 

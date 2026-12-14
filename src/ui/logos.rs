@@ -330,7 +330,7 @@ fn paint_svg(painter: &Painter, rect: Rect, name: &'static str, svg: &[u8], tint
 
 fn texture(ctx: &Context, name: &'static str, svg: &[u8], px: u32, mask: bool) -> Option<TextureHandle> {
     // Clone the handle out first: loading a texture locks the context, as `data_mut` does.
-    let cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(Id::unique("vijigit-logos")).clone());
+    let cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(Id::unique("gitcrow-logos")).clone());
     let mut cache = cache.lock().unwrap();
     cache
         .entry((name, px))

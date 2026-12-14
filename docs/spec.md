@@ -1,4 +1,4 @@
-# VijiGit desktop client
+# GitCrow desktop client
 
 ## Product
 
@@ -6,7 +6,7 @@ A local-first, cross-platform Git client built as a single native Rust executabl
 
 ## Design
 
-Sleek, as specified by `docs/mockups/vijigit-sleek.html`: tinted off-white light and soft dark themes from OKLCH tokens, separation through space, light and layered shadow rather than outlines, one blue-violet accent on indigo-tinted neutrals, and soft teal/rose/blue/orchid only for state (additions, deletions, modifications, renames), always alongside labels or symbols. Geist and Geist Mono are bundled. Focus rings stay visible. The lane-coloured, topology-aware commit graph with lineage highlighting is the signature element.
+Sleek, as specified by `docs/mockups/gitcrow-sleek.html`: tinted off-white light and soft dark themes from OKLCH tokens, separation through space, light and layered shadow rather than outlines, one blue-violet accent on indigo-tinted neutrals, and soft teal/rose/blue/orchid only for state (additions, deletions, modifications, renames), always alongside labels or symbols. Geist and Geist Mono are bundled. Focus rings stay visible. The lane-coloured, topology-aware commit graph with lineage highlighting is the signature element.
 
 Repository tabs and remote actions sit above a branch sidebar, virtualized history, and resizable commit/file detail area. Working changes have staged/unstaged lists, hunk controls and subject/body commit composition. A collapsible embedded terminal and operation log sit below. Persist pane sizes, density, font size and diff layout. Support keyboard navigation, reduced motion and narrow desktop windows.
 

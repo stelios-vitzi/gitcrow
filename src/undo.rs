@@ -1,4 +1,4 @@
-//! Undo for commits, amends, resets and branch deletions made in VijiGit.
+//! Undo for commits, amends, resets and branch deletions made in GitCrow.
 //!
 //! Each of them adds an entry to a short journal in the worktree's Git directory. An
 //! entry is offered only while the repository is still where the operation left it, so
@@ -11,7 +11,7 @@ use crate::{
 use std::fs;
 use uuid::Uuid;
 
-const STATE: &str = "vijigit-undo.json";
+const STATE: &str = "gitcrow-undo.json";
 const LIMIT: usize = 20;
 
 fn state_path(git: &Git) -> Result<std::path::PathBuf> {
@@ -80,7 +80,7 @@ pub fn snapshot(git: &Git, mode: ResetMode, status: &Status) -> Result<Option<St
             "--no-literal-pathspecs",
             "stash",
             "create",
-            "VijiGit: uncommitted changes before reset",
+            "GitCrow: uncommitted changes before reset",
         ],
         true,
     )?;

@@ -39,7 +39,7 @@ impl Meta {
             .to_owned()
     }
 
-    /// `vijigit-<version>-<platform>`: the stem of every release asset.
+    /// `gitcrow-<version>-<platform>`: the stem of every release asset.
     pub fn asset(&self, platform: &str) -> String {
         format!("{}-{}-{platform}", self.binary, self.version)
     }

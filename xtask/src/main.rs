@@ -1,4 +1,4 @@
-//! Release automation for VijiGit. Run with `cargo xtask <command>`.
+//! Release automation for GitCrow. Run with `cargo xtask <command>`.
 //!
 //! ```text
 //! cargo xtask installer [--arch x64|arm64] [--skip-build]   installer wizard for this OS

@@ -1,14 +1,14 @@
+use gitcrow_lib::{
+    git::{Git, parse_status, validate_path},
+    model::*,
+    workspace::Workspace,
+};
 use std::{
     fs,
     path::Path,
     sync::{Arc, atomic::AtomicBool},
 };
 use tempfile::TempDir;
-use vijigit_lib::{
-    git::{Git, parse_status, validate_path},
-    model::*,
-    workspace::Workspace,
-};
 
 struct Fixture {
     dir: TempDir,
@@ -76,7 +76,7 @@ impl Fixture {
 
 #[test]
 fn git_settings_apply_identity_and_scoped_config_after_trust() {
-    use vijigit_lib::settings::ConfigKey;
+    use gitcrow_lib::settings::ConfigKey;
 
     let f = Fixture::new();
     let repo = Some(f.repo.id.as_str());
@@ -142,7 +142,7 @@ fn git_settings_apply_identity_and_scoped_config_after_trust() {
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let allowed_signers = f.dir.path().join("allowed signers");
-    let public_key = vijigit_lib::ssh::public_key(&key).unwrap();
+    let public_key = gitcrow_lib::ssh::public_key(&key).unwrap();
     fs::write(&allowed_signers, format!("profile@example.test {public_key}\n")).unwrap();
     for (config, value) in [
         (ConfigKey::SigningFormat, "ssh"),
@@ -258,7 +258,7 @@ fn interactive_rebase_validates_and_applies_a_reordered_plan() {
     assert_eq!(git.text(&["diff", &head, "HEAD"], false).unwrap(), "");
     assert!(
         git.text(
-            &["for-each-ref", "--format=%(objectname)", "refs/vijigit/recovery"],
+            &["for-each-ref", "--format=%(objectname)", "refs/gitcrow/recovery"],
             false
         )
         .unwrap()
@@ -1142,7 +1142,7 @@ fn everyday_reset_modes_save_recovery_and_preserve_the_expected_versions() {
         assert_eq!(f.head(), target);
         assert_eq!(
             git.text(
-                &["rev-parse", &format!("refs/vijigit/recovery/reset/{old_head}")],
+                &["rev-parse", &format!("refs/gitcrow/recovery/reset/{old_head}")],
                 false
             )
             .unwrap()
@@ -1452,7 +1452,7 @@ fn linked_worktree_detached_head_and_merge_details_are_inspectable() {
 
 #[test]
 fn credential_url_redaction_and_patch_floor_diagnostics() {
-    use vijigit_lib::git::{redact, version_warning};
+    use gitcrow_lib::git::{redact, version_warning};
     assert!(!redact("fatal: https://user:password@example.test/repo denied").contains("password"));
     assert!(version_warning("git version 2.46.2.windows.1").is_some());
     assert!(version_warning("git version 2.46.4").is_some());
@@ -1476,7 +1476,7 @@ fn cancellation_terminates_a_git_process_tree() {
     });
     let err = git
         .run(
-            &["-c", "alias.vijigit-test-wait=!sleep 20", "vijigit-test-wait"],
+            &["-c", "alias.gitcrow-test-wait=!sleep 20", "gitcrow-test-wait"],
             true,
             None,
         )
@@ -1634,7 +1634,7 @@ fn dirty_diverged_branch_can_be_stashed_rebased_resumed_and_pushed() {
     assert!(
         entries
             .iter()
-            .any(|entry| entry.oid == original.head && entry.selector.starts_with("refs/vijigit/recovery/"))
+            .any(|entry| entry.oid == original.head && entry.selector.starts_with("refs/gitcrow/recovery/"))
     );
     assert!(entries.iter().any(|entry| entry.selector.starts_with("HEAD@{")));
     run(Request::Branch {
@@ -1802,7 +1802,7 @@ fn push_targets_one_branch_and_rejects_a_stale_explicit_lease() {
     assert!(
         recovery
             .iter()
-            .any(|entry| entry.selector.starts_with("refs/vijigit/recovery/push/") && entry.oid == tip)
+            .any(|entry| entry.selector.starts_with("refs/gitcrow/recovery/push/") && entry.oid == tip)
     );
 }
 
@@ -2033,7 +2033,7 @@ fn branches_start_at_selected_commits_and_checkout_preserves_dirty_work() {
 
 #[test]
 fn warning_and_auto_fetch_preferences_survive_restart_and_default_for_existing_users() {
-    use vijigit_lib::store::Store;
+    use gitcrow_lib::store::Store;
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("preferences.sqlite");
     let legacy: Preferences = serde_json::from_str(r#"{"fontSize":12}"#).unwrap();
@@ -2898,7 +2898,7 @@ fn undo_commits_back_to_an_unborn_branch_and_returns_their_messages() {
     assert_eq!(f.head(), first);
     assert_eq!(index_text(&f, "a.txt"), "two");
     assert_eq!(read(&f, "a.txt"), "two, edited");
-    assert_eq!(tip(&f, &format!("refs/vijigit/recovery/undo/{second}")), second);
+    assert_eq!(tip(&f, &format!("refs/gitcrow/recovery/undo/{second}")), second);
 
     assert_eq!(undo(&f).unwrap().unwrap().subject, "First");
     assert_eq!(status(&f).head, "(initial)");
@@ -3025,7 +3025,7 @@ fn undo_branch_deletion_restores_the_tip_and_only_its_own_settings() {
     assert!(branch_gone(&f, "topic"));
     // Work done since does not matter: the branch is still gone.
     f.write("a.txt", "two");
-    f.commit("Outside VijiGit");
+    f.commit("Outside GitCrow");
     let preview = undo_preview(&f).unwrap();
     assert!(matches!(&preview.entry.action, UndoAction::DeleteBranch { name, .. } if name == "topic"));
     undo(&f).unwrap();
@@ -3054,7 +3054,7 @@ fn undo_skips_overtaken_entries_requires_trust_and_warns_about_published_commits
     f.commit("Base");
     f.write("a.txt", "two");
     f.git().run(&["add", "--all"], true, None).unwrap();
-    f.run(commit_request(&f, "In VijiGit", "")).unwrap();
+    f.run(commit_request(&f, "In GitCrow", "")).unwrap();
     let mine = f.head();
     let old = undo_preview(&f).unwrap();
     f.git()

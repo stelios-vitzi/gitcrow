@@ -11,7 +11,7 @@ use crate::{
 };
 use std::fs;
 
-const STATE: &str = "vijigit-flow.json";
+const STATE: &str = "gitcrow-flow.json";
 
 /// Where a `gitflow.*` key lives in [`FlowConfig`].
 type Field = fn(&mut FlowConfig) -> &mut String;

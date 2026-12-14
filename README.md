@@ -1,8 +1,8 @@
-# VijiGit
+# GitCrow
 
 A quiet, capable desktop Git client for Windows, macOS and Linux. It is a single native Rust executable: the UI is drawn with [egui](https://github.com/emilk/egui) on OpenGL, Git runs as the system `git` binary, and preferences live in a small SQLite file. There is no webview or JavaScript runtime.
 
-VijiGit is a **development alpha**. It supports daily Git work and in-app merge and rebase recovery. See [the backlog](docs/backlog.md), [security notes](docs/security.md), and [validation status](docs/status.md) before relying on it.
+GitCrow is a **development alpha**. It supports daily Git work and in-app merge and rebase recovery. See [the backlog](docs/backlog.md), [security notes](docs/security.md), and [validation status](docs/status.md) before relying on it.
 
 ## Install
 
@@ -10,13 +10,13 @@ Download an installer from [Releases](../../releases). Each one asks whether to 
 
 | OS | File | Silent, just me | Silent, all users |
 | --- | --- | --- | --- |
-| Windows | `.msi` | `msiexec /i vijigit-<v>-windows-x64.msi /qn MSIINSTALLPERUSER=1 ALLUSERS=2` | `msiexec /i vijigit-<v>-windows-x64.msi /qn ALLUSERS=1` |
-| macOS | `.pkg` | `installer -pkg vijigit-<v>-macos-universal.pkg -target CurrentUserHomeDirectory` | `sudo installer -pkg vijigit-<v>-macos-universal.pkg -target /` |
+| Windows | `.msi` | `msiexec /i gitcrow-<v>-windows-x64.msi /qn MSIINSTALLPERUSER=1 ALLUSERS=2` | `msiexec /i gitcrow-<v>-windows-x64.msi /qn ALLUSERS=1` |
+| macOS | `.pkg` | `installer -pkg gitcrow-<v>-macos-universal.pkg -target CurrentUserHomeDirectory` | `sudo installer -pkg gitcrow-<v>-macos-universal.pkg -target /` |
 | Linux | `-installer.tar.gz` / `.run` | `./install.sh --user` | `./install.sh --system` |
 
-Per-user locations are `%LOCALAPPDATA%\Apps\VijiGit`, `~/Applications` and `~/.local`; all-users locations are `%ProgramFiles%\VijiGit`, `/Applications` and `/usr/local`. Uninstall from Apps & features on Windows, by deleting `VijiGit.app` on macOS, or with `~/.local/lib/dev.vijigit.desktop/uninstall.sh` (`sudo /usr/local/lib/dev.vijigit.desktop/uninstall.sh` for all users) on Linux.
+Per-user locations are `%LOCALAPPDATA%\Apps\GitCrow`, `~/Applications` and `~/.local`; all-users locations are `%ProgramFiles%\GitCrow`, `/Applications` and `/usr/local`. Uninstall from Apps & features on Windows, by deleting `GitCrow.app` on macOS, or with `~/.local/lib/dev.gitcrow.desktop/uninstall.sh` (`sudo /usr/local/lib/dev.gitcrow.desktop/uninstall.sh` for all users) on Linux.
 
-The zip and `.tar.gz` portable archives need no installation. VijiGit checks for updates once a day (Preferences → Updates), and installs only an update whose checksum list is signed with the release key.
+The zip and `.tar.gz` portable archives need no installation. GitCrow checks for updates once a day (Preferences → Updates), and installs only an update whose checksum list is signed with the release key.
 
 ## Run locally
 
@@ -31,7 +31,7 @@ cargo run --release                 # open the app
 cargo run --release -- path/to/repo # open a repository straight away
 ```
 
-Open a repository, clone into a new directory, or initialize an existing folder. New repositories open in inspection mode. **Trust** enables Git commands, hooks and terminals. Git uses existing credential helpers and SSH agents. VijiGit can prompt for credentials when Git needs them. HTTPS tokens that you save explicitly go in the OS keychain.
+Open a repository, clone into a new directory, or initialize an existing folder. New repositories open in inspection mode. **Trust** enables Git commands, hooks and terminals. Git uses existing credential helpers and SSH agents. GitCrow can prompt for credentials when Git needs them. HTTPS tokens that you save explicitly go in the OS keychain.
 
 ## Commands
 
@@ -47,7 +47,7 @@ Open a repository, clone into a new directory, or initialize an existing folder.
 | `cargo xtask installer` | Host OS installer in `dist/`: MSI (needs `dotnet tool install --global wix --version 5.0.2`), `.pkg` (Xcode tools), or Linux installer tarball (`.run` too with `makeself`) |
 | `cargo xtask package` | Portable zip / tarball in `dist/` |
 | `cargo xtask checksums` | `dist/SHA256SUMS`, signed when `MINISIGN_SECRET_KEY_FILE` is set |
-| `vijigit --smoke-test` | Prints version, Git, install kind and update-key status; exits non-zero on failure |
+| `gitcrow --smoke-test` | Prints version, Git, install kind and update-key status; exits non-zero on failure |
 
 ## Workflow
 
@@ -59,13 +59,13 @@ In the file trees, the arrow keys move, open and close folders once a row has be
 
 The buttons above a diff open **Find** (Ctrl+F, ⌘F) and the diff options: ignore whitespace, and how many unchanged lines to show around each change, up to the whole file. Enter and Shift+Enter (or F3 and Shift+F3) move between matches, and Esc closes the find bar. The options are remembered and also apply to comparisons, file history and stashes; a dot on the button marks settings other than the defaults. While whitespace is ignored, only whole files can be staged.
 
-To merge a branch, right-click it and choose **Merge … into …**. VijiGit names both branches and asks before merging, and can stash local changes during the merge.
+To merge a branch, right-click it and choose **Merge … into …**. GitCrow names both branches and asks before merging, and can stash local changes during the merge.
 
 **Pull** tries a fast-forward. If histories diverge, choose **Merge** or **Rebase** in **Integrate branches**. If the working tree is dirty, open **Stashes** to save your work, optionally including untracked files. Apply, pop, and drop are available in the same dialog.
 
 Use **Review** to resume a paused merge or rebase, including after reopening the repository. Select a conflicted file to read Base, Ours, and Theirs and edit the result or choose a side. The **Recovery history** command shows recent HEAD reflog entries and saved tips, and can create a branch at any listed commit. Rebase flattens local merges and saves the original tip before starting.
 
-**Undo** reverses the latest commit, amend, reset or branch deletion made in VijiGit. Use the button in the message that follows the action, **Undo last commit, reset or branch deletion** in the command palette, or Ctrl+Z (⌘Z) outside text fields and the terminal. An undone commit leaves its changes staged and puts its message back in the composer. An undone reset also restores the uncommitted changes to tracked files that it dropped; untracked files a hard reset overwrote cannot be restored. Undo is not offered once the branch has moved on, and it never changes a remote.
+**Undo** reverses the latest commit, amend, reset or branch deletion made in GitCrow. Use the button in the message that follows the action, **Undo last commit, reset or branch deletion** in the command palette, or Ctrl+Z (⌘Z) outside text fields and the terminal. An undone commit leaves its changes staged and puts its message back in the composer. An undone reset also restores the uncommitted changes to tracked files that it dropped; untracked files a hard reset overwrote cannot be restored. Undo is not offered once the branch has moved on, and it never changes a remote.
 
 In **History**, right-click a commit to cherry-pick, revert, or start an interactive rebase from that commit. The rebase plan supports reorder, reword, squash, fixup, split, and drop for up to 100 commits in a linear range on the current branch. **Amend latest commit** updates the message and includes any staged changes. Use **Review** for conflicts from these operations.
 
@@ -77,7 +77,7 @@ Use **Manage remotes** in the command palette to add or remove a remote or chang
 
 **Preferences** sets theme (system/light/dark), density, interface size, diff layout, and the Git, shell and editor **executable paths** (no arguments). The embedded terminal prefers Git Bash on Windows with a PowerShell fallback, and `$SHELL` elsewhere. External terminals use `x-terminal-emulator` on Linux and Terminal.app on macOS.
 
-Open **Preferences → Git settings** to save a per-host HTTPS token, associate an SSH key with a host, generate a passphrase-protected SSH key, or apply a saved commit identity to a trusted repository. Key generation and agent status use OpenSSH. Linux token storage requires a running Secret Service. **Git config** edits global or repository settings, including signing and the SSH allowed-signers file. VijiGit's Pull action uses fast-forward-only integration.
+Open **Preferences → Git settings** to save a per-host HTTPS token, associate an SSH key with a host, generate a passphrase-protected SSH key, or apply a saved commit identity to a trusted repository. Key generation and agent status use OpenSSH. Linux token storage requires a running Secret Service. **Git config** edits global or repository settings, including signing and the SSH allowed-signers file. GitCrow's Pull action uses fast-forward-only integration.
 
 Shortcuts (⌘ on macOS):
 
@@ -93,11 +93,11 @@ Shortcuts (⌘ on macOS):
 | ↑ / ↓ | Walk commit history |
 | Esc | Dismiss dialogs |
 
-Preferences, drafts and recent repositories are stored in `vijigit.sqlite` under the per-user data directory, in a `dev.vijigit.desktop` folder:
+Preferences, drafts and recent repositories are stored in `gitcrow.sqlite` under the per-user data directory, in a `dev.gitcrow.desktop` folder:
 
-- Windows: `%APPDATA%\dev.vijigit.desktop`
-- macOS: `~/Library/Application Support/dev.vijigit.desktop`
-- Linux: `~/.local/share/dev.vijigit.desktop`
+- Windows: `%APPDATA%\dev.gitcrow.desktop`
+- macOS: `~/Library/Application Support/dev.gitcrow.desktop`
+- Linux: `~/.local/share/dev.gitcrow.desktop`
 
 Repository contents and history are never copied into this database.
 
@@ -114,15 +114,19 @@ Repository contents and history are never copied into this database.
 
 The command palette's **Tools** group opens **Submodules**, **Git LFS**, **Bisect** and **Apply patch**, and saves staged or unstaged changes as a patch. Right-click a commit for **Save as patch…** or to mark it good or bad during a bisect. File menus open the change in the external diff or merge tool configured in Git. Image files show a side-by-side preview instead of a binary note.
 
-Running `vijigit <path>` while VijiGit is open opens the path as a tab in the existing window. Preferences can add **Open in VijiGit** to the folder context menu in Explorer, Finder (Quick Actions) or the Linux file manager, and turn on author avatars from Gravatar and GitHub (off by default; see [security notes](docs/security.md)). **Help → Copy diagnostics** collects version, Git and log details for bug reports. Updates and avatars use the system `curl`.
+Running `gitcrow <path>` while GitCrow is open opens the path as a tab in the existing window. Preferences can add **Open in GitCrow** to the folder context menu in Explorer, Finder (Quick Actions) or the Linux file manager, and turn on author avatars from Gravatar and GitHub (off by default; see [security notes](docs/security.md)). **Help → Copy diagnostics** collects version, Git and log details for bug reports. Updates and avatars use the system `curl`.
 
 ## CI and releases
 
-The CI workflow runs formatting, Clippy, tests, release builds, and the RustSec audit. Run **Desktop build and release** manually in GitHub Actions to download unsigned packages from the workflow run.
+The CI workflow runs formatting, Clippy, tests, release builds, and the RustSec audit on every push and pull request.
 
-Push a tag matching the version in `Cargo.toml` to publish a release after CI and the packaged smoke tests pass. `v0.3.0` produces a stable release; `v0.3.0-beta.1` produces a pre-release, which only the pre-release update channel sees. Every release holds the installers, the portable archives, `SHA256SUMS` and, when signing is configured, `SHA256SUMS.minisig`. Version changes belong in both `Cargo.toml` and `Cargo.lock` before tagging.
+Releases are built on our own machines by the private `desktop-builder` repository, for Windows and Linux. The **Desktop build and release** workflow here is turned off on GitHub, so that a tag is not published twice.
 
-Repository settings the release uses (each one is optional; without it, that step is skipped):
+To publish, push a tag matching the version in `Cargo.toml`, then run the release workflow in `desktop-builder` for that tag. `v0.3.0` produces a stable release; `v0.3.0-beta.1` produces a pre-release, which only the pre-release update channel sees. Every release holds the installers, the portable archives, `SHA256SUMS` and, when signing is configured, `SHA256SUMS.minisig`. Version changes belong in both `Cargo.toml` and `Cargo.lock` before tagging.
+
+Signing updates needs the secret `GITCROW_MINISIGN_SECRET_KEY` and the variable `GITCROW_UPDATE_PUBLIC_KEY` in `desktop-builder`. Without them, releases are pre-releases.
+
+The workflow in this repository used these settings instead, and needs them again if it is turned back on (each one is optional):
 
 | Name | Kind | Purpose |
 | --- | --- | --- |

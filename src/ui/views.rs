@@ -1,4 +1,4 @@
-//! Layout and views, following docs/mockups/vijigit-sleek.html: a 40px title bar with
+//! Layout and views, following docs/mockups/gitcrow-sleek.html: a 40px title bar with
 //! repository tabs, then a gutter-separated shell of elevated panels.
 use super::{
     App, DetailTab, Intent, PaneSizes, Scope, Tab, Then, View,

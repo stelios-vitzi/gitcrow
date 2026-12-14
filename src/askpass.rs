@@ -33,9 +33,9 @@ impl Bridge {
             .env("GIT_ASKPASS", exe.to_string_lossy().replace('\\', "/"))
             .env("SSH_ASKPASS", &exe)
             .env("SSH_ASKPASS_REQUIRE", "prefer")
-            .env("DISPLAY", "vijigit:0")
-            .env("VIJIGIT_ASKPASS_ENDPOINT", &self.endpoint)
-            .env("VIJIGIT_ASKPASS_TOKEN", &self.token);
+            .env("DISPLAY", "gitcrow:0")
+            .env("GITCROW_ASKPASS_ENDPOINT", &self.endpoint)
+            .env("GITCROW_ASKPASS_TOKEN", &self.token);
         Ok(())
     }
     pub fn start(prompt: Prompt, cancelled: Arc<AtomicBool>) -> Result<Self> {
@@ -108,12 +108,12 @@ impl<R: BufRead> BoundedLine for R {
     }
 }
 pub fn handle_helper() -> bool {
-    let Ok(token) = std::env::var("VIJIGIT_ASKPASS_TOKEN") else {
+    let Ok(token) = std::env::var("GITCROW_ASKPASS_TOKEN") else {
         return false;
     };
     let result = (|| -> Result<()> {
         let endpoint =
-            std::env::var("VIJIGIT_ASKPASS_ENDPOINT").map_err(|_| AppError::new("askpass", "No prompt endpoint"))?;
+            std::env::var("GITCROW_ASKPASS_ENDPOINT").map_err(|_| AppError::new("askpass", "No prompt endpoint"))?;
         let address: std::net::SocketAddr = endpoint
             .parse()
             .map_err(|_| AppError::new("askpass", "Invalid endpoint"))?;

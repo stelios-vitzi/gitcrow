@@ -4,8 +4,8 @@ fn main() {
     {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/icons/icon.ico")
-            .set("ProductName", "VijiGit")
-            .set("FileDescription", "VijiGit");
+            .set("ProductName", "GitCrow")
+            .set("FileDescription", "GitCrow");
         if let Err(error) = res.compile() {
             println!("cargo:warning=Could not embed the Windows icon: {error}");
         }

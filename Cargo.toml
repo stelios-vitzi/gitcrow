@@ -1,5 +1,5 @@
 [package]
-name = "vijigit"
+name = "gitcrow"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
@@ -7,10 +7,10 @@ description = "A quiet, capable desktop Git client"
 license = "MIT"
 
 # Installer metadata for `cargo xtask installer` (xtask/). The upgrade code identifies
-# VijiGit to Windows Installer across versions: never change it.
+# GitCrow to Windows Installer across versions: never change it.
 [package.metadata.installer]
-product-name = "VijiGit"
-bundle-id = "dev.vijigit.desktop"
+product-name = "GitCrow"
+bundle-id = "dev.gitcrow.desktop"
 publisher = "VijiTek"
 upgrade-code = "4B2CFA83-1C9A-4DC9-A5D4-CAFBD3A45518"
 default-scope = "user"
@@ -24,11 +24,11 @@ notices = ["assets/fonts/OFL.txt"]
 members = [".", "xtask"]
 
 [lib]
-name = "vijigit_lib"
+name = "gitcrow_lib"
 path = "src/lib.rs"
 
 [[bin]]
-name = "vijigit"
+name = "gitcrow"
 path = "src/main.rs"
 required-features = ["desktop"]
 

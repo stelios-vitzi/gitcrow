@@ -83,7 +83,7 @@ impl Store {
         conn.ok_or_else(|| {
             AppError::new(
                 "databaseVersion",
-                "This preferences database belongs to a newer VijiGit version.",
+                "This preferences database belongs to a newer GitCrow version.",
             )
         })
     }
@@ -231,7 +231,7 @@ fn prepare_database_file(path: &Path) -> Result<()> {
 }
 
 fn backup_database(path: &Path) -> Result<PathBuf> {
-    let backup = path.with_file_name(format!("vijigit-recovery-{}", uuid::Uuid::new_v4()));
+    let backup = path.with_file_name(format!("gitcrow-recovery-{}", uuid::Uuid::new_v4()));
     private_data_dir(&backup)?;
     let mut moved = Vec::new();
     for suffix in DATABASE_SIDECARS.iter().copied().chain([""]) {
@@ -258,6 +258,26 @@ fn backup_database(path: &Path) -> Result<PathBuf> {
         }
     }
     Ok(backup)
+}
+
+/// Take over the data directory from when the app was called VijiGit, so preferences,
+/// trust decisions and drafts carry over. Each step can be repeated after an interruption.
+/// Fails on Windows while the old app is open.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+pub(crate) fn adopt_old_data(dir: &Path) -> io::Result<()> {
+    let old = dir.with_file_name("dev.vijigit.desktop");
+    if !dir.exists() && old.is_dir() {
+        fs::rename(&old, dir)?;
+    }
+    // The database goes last: SQLite must find its write-ahead log beside it.
+    for suffix in ["-shm", "-wal", ""] {
+        let from = dir.join(format!("vijigit.sqlite{suffix}"));
+        let to = dir.join(format!("gitcrow.sqlite{suffix}"));
+        if from.exists() && !to.exists() {
+            fs::rename(from, to)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn private_data_dir(path: &Path) -> Result<()> {
@@ -446,6 +466,31 @@ mod tests {
         }
         let store = Store::open(&path).unwrap();
         assert!(store.recovery_backup().is_none());
+        assert_eq!(store.ui_state::<u32>(None, "panes").unwrap(), Some(42));
+    }
+
+    #[test]
+    fn adopts_the_data_directory_of_the_old_name_once() {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join("dev.vijigit.desktop");
+        let new = root.path().join("dev.gitcrow.desktop");
+        adopt_old_data(&new).unwrap();
+        assert!(!new.exists());
+
+        fs::create_dir(&old).unwrap();
+        Store::open(&old.join("vijigit.sqlite"))
+            .unwrap()
+            .save_ui_state(None, "panes", &42)
+            .unwrap();
+        adopt_old_data(&new).unwrap();
+        assert!(!old.exists());
+        let store = Store::open(&new.join("gitcrow.sqlite")).unwrap();
+        assert_eq!(store.ui_state::<u32>(None, "panes").unwrap(), Some(42));
+
+        // Data already under the new name is never replaced.
+        fs::create_dir(&old).unwrap();
+        adopt_old_data(&new).unwrap();
+        assert!(old.exists());
         assert_eq!(store.ui_state::<u32>(None, "panes").unwrap(), Some(42));
     }
 

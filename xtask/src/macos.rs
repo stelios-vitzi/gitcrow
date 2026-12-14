@@ -1,4 +1,4 @@
-//! macOS: a universal `VijiGit.app` in a product `.pkg` whose distribution enables both
+//! macOS: a universal `GitCrow.app` in a product `.pkg` whose distribution enables both
 //! the current-user-home and local-system domains, so Installer asks "Install for me
 //! only" or "Install for all users of this computer". Requires Xcode command line tools.
 #[cfg(target_os = "macos")]

@@ -45,7 +45,7 @@ pub fn https_host(value: &str) -> Result<String> {
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn entry(host: &str) -> Result<keyring::Entry> {
-    keyring::Entry::new("dev.vijigit.desktop.https", host).map_err(keychain_error)
+    keyring::Entry::new("dev.gitcrow.desktop.https", host).map_err(keychain_error)
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -86,7 +86,7 @@ pub(crate) fn shell_quote(value: &str) -> String {
 
 pub fn handle_helper() -> bool {
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() != Some("--vijigit-credential") {
+    if args.next().as_deref() != Some("--gitcrow-credential") {
         return false;
     }
     if args.next().as_deref() == Some("get") {

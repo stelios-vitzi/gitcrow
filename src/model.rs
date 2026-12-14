@@ -799,7 +799,7 @@ pub struct Preferences {
     /// Load author pictures from Gravatar / GitHub (sends a hash of each author email).
     pub avatars: bool,
     pub updates: crate::updater::Settings,
-    /// Mirrors whether "Open in VijiGit" is registered with the file manager; the
+    /// Mirrors whether "Open in GitCrow" is registered with the file manager; the
     /// registration itself lives in the OS, not in this record.
     #[serde(skip)]
     pub open_in_file_manager: bool,

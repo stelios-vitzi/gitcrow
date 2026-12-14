@@ -1,8 +1,8 @@
+use gitcrow_lib::{git::Git, model::*, workspace::Workspace};
 use std::{
     sync::{Arc, atomic::AtomicBool},
     time::Instant,
 };
-use vijigit_lib::{git::Git, model::*, workspace::Workspace};
 
 #[test]
 #[ignore = "explicit 50,000-commit performance fixture"]

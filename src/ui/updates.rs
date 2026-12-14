@@ -59,6 +59,9 @@ impl Updates {
     }
 }
 
+/// How soon to check again after a failed check, such as one made while offline.
+const RETRY: Duration = Duration::from_secs(3600);
+
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -129,7 +132,7 @@ impl App {
     fn download_update(&mut self, update: Box<Update>) {
         let install = updater::install_kind();
         self.updates.phase = Phase::Downloading(update.clone());
-        crate::log::info(&format!("Downloading VijiGit {}", update.version));
+        crate::log::info(&format!("Downloading GitCrow {}", update.version));
         self.runner.spawn(
             Tag::UpdateDownload,
             Arc::new(AtomicBool::new(false)),
@@ -158,7 +161,7 @@ impl App {
                         self.updates.phase = Phase::Idle;
                     }
                     Some(update) => {
-                        crate::log::info(&format!("VijiGit {} is available", update.version));
+                        crate::log::info(&format!("GitCrow {} is available", update.version));
                         let automatic = !manual
                             && self.prefs.updates.mode == Mode::Download
                             && updater::PUBLIC_KEY.is_some()
@@ -174,7 +177,7 @@ impl App {
             }
             (Tag::UpdateDownload, Ok(Payload::UpdateFile(file))) => {
                 if let Phase::Downloading(update) = std::mem::take(&mut self.updates.phase) {
-                    crate::log::info(&format!("Verified the VijiGit {} download", update.version));
+                    crate::log::info(&format!("Verified the GitCrow {} download", update.version));
                     self.updates.phase = Phase::Ready(update, file);
                 }
             }
@@ -189,6 +192,9 @@ impl App {
                 };
                 // A failed background check stays quiet; anything the user started reports.
                 let quiet = matches!(tag, Tag::UpdateCheck { manual: false });
+                if matches!(tag, Tag::UpdateCheck { .. }) && self.prefs.updates.interval_hours > 0 {
+                    self.updates.next_check = Some(Instant::now() + RETRY);
+                }
                 self.updates.phase = if quiet {
                     Phase::Idle
                 } else {
@@ -272,7 +278,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme) {
     let closed = dialog(ctx, t, "update", "Software update", 520.0, |ui| {
         ui.label(
             RichText::new(format!(
-                "VijiGit {} · {} · {} channel",
+                "GitCrow {} · {} · {} channel",
                 updater::CURRENT,
                 install.describe(),
                 match app.prefs.updates.channel {
@@ -287,7 +293,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme) {
         let notes = |ui: &mut egui::Ui, update: &Update| {
             ui.label(
                 RichText::new(format!(
-                    "VijiGit {}{}",
+                    "GitCrow {}{}",
                     update.version,
                     if update.prerelease { " (pre-release)" } else { "" }
                 ))
@@ -335,7 +341,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme) {
                         "This build has no update key, so it cannot verify downloads. Get the new version from the release page.",
                     )
                 } else if !install.can_install() {
-                    Some("VijiGit is installed for all users. Run the new installer with administrator rights.")
+                    Some("GitCrow is installed for all users. Run the new installer with administrator rights.")
                 } else if asset.is_none() {
                     Some("This release has no download for this platform.")
                 } else {
@@ -379,10 +385,10 @@ pub fn show(app: &mut App, ctx: &egui::Context, t: &Theme) {
                 notes(ui, update);
                 ui.label(match install {
                     Install::Msi { .. } => {
-                        "The installer will run and VijiGit closes. Reopen it when the installer finishes."
+                        "The installer will run and GitCrow closes. Reopen it when the installer finishes."
                     }
-                    Install::Pkg => "Installer opens and VijiGit closes. Follow the installer, then reopen VijiGit.",
-                    _ => "The download is verified. VijiGit restarts into the new version.",
+                    Install::Pkg => "Installer opens and GitCrow closes. Follow the installer, then reopen GitCrow.",
+                    _ => "The download is verified. GitCrow restarts into the new version.",
                 });
                 match buttons(ui, t, "Later", "Restart to update", app.busy.is_none(), false) {
                     Some(true) => choice = Some(Choice::Install(file.clone())),

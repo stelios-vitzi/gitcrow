@@ -90,7 +90,7 @@ install -m 0755 "$HERE/payload/$BIN" "$LIBDIR/$BIN"; put "$LIBDIR/$BIN"
 ln -sf "$LIBDIR/$BIN" "$BINDIR/$BIN";                 put "$BINDIR/$BIN"
 install -m 0644 "$HERE/payload/OFL.txt" "$LIBDIR/OFL.txt"; put "$LIBDIR/OFL.txt"
 install -m 0644 "$HERE/LICENSE" "$LIBDIR/LICENSE";      put "$LIBDIR/LICENSE"
-# Tells VijiGit's built-in updater how it was installed.
+# Tells GitCrow's built-in updater how it was installed.
 echo "linux-$SCOPE" > "$LIBDIR/install-source";         put "$LIBDIR/install-source"
 
 mkdir -p "$APPDIR"
@@ -122,8 +122,8 @@ set -eu
 if [ "$SCOPE" = system ] && [ "\$(id -u)" -ne 0 ]; then exec sudo -- "\$0" "\$@"; fi
 while IFS= read -r f; do rm -f "\$f"; done < "$MANIFEST"
 rm -rf "$LIBDIR"
-# The "Open in VijiGit" entry the app adds from Preferences (per user).
-[ "$SCOPE" = user ] && rm -f "$APPDIR/dev.vijigit.open-folder.desktop" || true
+# The "Open in GitCrow" entry the app adds from Preferences (per user).
+[ "$SCOPE" = user ] && rm -f "$APPDIR/dev.gitcrow.open-folder.desktop" || true
 [ "\${1:-}" = --quiet ] || echo "$NAME has been uninstalled."
 EOF
 chmod 0755 "$LIBDIR/uninstall.sh"

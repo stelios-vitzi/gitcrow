@@ -1,4 +1,4 @@
-//! "Open in VijiGit" in the platform file manager, for the current user only:
+//! "Open in GitCrow" in the platform file manager, for the current user only:
 //! - Windows: Explorer verbs on folders and folder backgrounds (`HKCU\Software\Classes`).
 //! - macOS: a Finder Quick Action in `~/Library/Services`.
 //! - Linux: a desktop entry for `inode/directory`, so file managers offer "Open With".
@@ -8,7 +8,7 @@
 use crate::model::{AppError, Result};
 use std::path::{Path, PathBuf};
 
-pub const MENU_LABEL: &str = "Open in VijiGit";
+pub const MENU_LABEL: &str = "Open in GitCrow";
 
 fn executable() -> Result<PathBuf> {
     let exe = std::env::current_exe()?;
@@ -42,8 +42,8 @@ mod platform {
 
     /// Folder icons in Explorer, and the background of an open folder window.
     const KEYS: [&str; 2] = [
-        r"Software\Classes\Directory\shell\VijiGit",
-        r"Software\Classes\Directory\Background\shell\VijiGit",
+        r"Software\Classes\Directory\shell\GitCrow",
+        r"Software\Classes\Directory\Background\shell\GitCrow",
     ];
 
     fn wide(text: &str) -> Vec<u16> {
@@ -382,7 +382,7 @@ mod platform {
 
     fn entry() -> Result<PathBuf> {
         let data = dirs::data_dir().ok_or_else(|| AppError::new("shell", "No data folder."))?;
-        Ok(data.join("applications/dev.vijigit.open-folder.desktop"))
+        Ok(data.join("applications/dev.gitcrow.open-folder.desktop"))
     }
 
     /// Desktop entry `Exec` quoting: the path in double quotes, with `"`, `` ` ``, `$`
@@ -414,7 +414,7 @@ mod platform {
             &path,
             format!(
                 "[Desktop Entry]\nType=Application\nName={MENU_LABEL}\nComment=Open this folder's repository\n\
-                 Exec={}\nIcon=dev.vijigit.desktop\nMimeType=inode/directory;\nNoDisplay=true\nTerminal=false\n",
+                 Exec={}\nIcon=dev.gitcrow.desktop\nMimeType=inode/directory;\nNoDisplay=true\nTerminal=false\n",
                 exec(exe)
             ),
         )?;

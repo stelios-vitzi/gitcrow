@@ -3,7 +3,7 @@ name = "xtask"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Release packaging for VijiGit: installers, portable archives and signed checksums"
+description = "Release packaging for GitCrow: installers, portable archives and signed checksums"
 
 # Only crates the app already uses, so xtask adds nothing to the lockfile or audit.
 [dependencies]

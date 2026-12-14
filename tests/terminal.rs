@@ -7,14 +7,14 @@ use std::{
 /// The echoed command also contains the marker, so only accept it at the start of a line.
 /// Bash can first turn off bracketed paste, which ends in a carriage return.
 fn has_output_line(output: &str) -> bool {
-    output.contains("\nVIJIGIT_PTY_OK") || output.contains("\x1b[?2004l\rVIJIGIT_PTY_OK")
+    output.contains("\nGITCROW_PTY_OK") || output.contains("\x1b[?2004l\rGITCROW_PTY_OK")
 }
 
 #[test]
 fn terminal_input_resize_output_and_cleanup() {
     let dir = tempfile::TempDir::new().unwrap();
     let (sender, receiver) = mpsc::channel();
-    let terminal = vijigit_lib::terminal::start(
+    let terminal = gitcrow_lib::terminal::start(
         dir.path(),
         "",
         Arc::new(move |bytes| {
@@ -47,7 +47,7 @@ fn terminal_input_resize_output_and_cleanup() {
             }
             if !sent {
                 let mut t = terminal.lock().unwrap();
-                t.writer.write_all(b"echo VIJIGIT_PTY_OK\r").unwrap();
+                t.writer.write_all(b"echo GITCROW_PTY_OK\r").unwrap();
                 t.writer.flush().unwrap();
                 sent = true;
             }

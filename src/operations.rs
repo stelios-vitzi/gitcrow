@@ -659,8 +659,8 @@ pub(crate) fn save_recovery_ref(git: &Git, operation: &str, oid: &str) -> Result
             "update-ref",
             "--create-reflog",
             "-m",
-            &format!("VijiGit: before {operation}"),
-            &format!("refs/vijigit/recovery/{operation}/{oid}"),
+            &format!("GitCrow: before {operation}"),
+            &format!("refs/gitcrow/recovery/{operation}/{oid}"),
             oid,
         ],
         true,
@@ -695,7 +695,7 @@ pub fn entries(git: &Git, stashes: bool) -> Result<Vec<RecoveryEntry>> {
                 "--count=100",
                 "--sort=-creatordate",
                 "--format=%(refname)%00%(objectname)%00%(subject)",
-                "refs/vijigit/recovery/",
+                "refs/gitcrow/recovery/",
             ],
             false,
         )?;
@@ -841,7 +841,7 @@ pub fn resolve(git: &Git, path: &str, fingerprint: &str, resolution: Resolution)
                     "Choose a regular file inside the working tree.",
                 ));
             }
-            let temporary = file.with_file_name(format!(".vijigit-{}.tmp", Uuid::new_v4()));
+            let temporary = file.with_file_name(format!(".gitcrow-{}.tmp", Uuid::new_v4()));
             let replace = (|| -> std::io::Result<()> {
                 let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
                 output.write_all(text.as_bytes())?;

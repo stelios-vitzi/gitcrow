@@ -26,12 +26,11 @@ mod worktrees;
 #[cfg(feature = "desktop")]
 pub use ui::run;
 
-/// Per-user application data directory. Matches the path the Tauri build used,
-/// so existing preferences, trust decisions and drafts carry over.
+/// Per-user application data directory.
 pub fn data_dir() -> std::path::PathBuf {
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("dev.vijigit.desktop")
+        .join("dev.gitcrow.desktop")
 }
 
 /// Exercise an installed build without opening a window: create a preferences
@@ -39,9 +38,9 @@ pub fn data_dir() -> std::path::PathBuf {
 /// can be verified. Prints a report and returns the process exit code.
 pub fn smoke_test() -> i32 {
     let report = || -> model::Result<String> {
-        let dir = std::env::temp_dir().join(format!("vijigit-smoke-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gitcrow-smoke-{}", std::process::id()));
         store::private_data_dir(&dir)?;
-        let workspace = workspace::Workspace::new(&dir.join("vijigit.sqlite"))?;
+        let workspace = workspace::Workspace::new(&dir.join("gitcrow.sqlite"))?;
         let value = workspace.dispatch(
             model::Request::Bootstrap,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -55,7 +54,7 @@ pub fn smoke_test() -> i32 {
             .ok_or_else(|| model::AppError::new("git", "Git was not found."))?
             .to_owned();
         Ok(format!(
-            "vijigit {}\nos: {} {}\ngit: {git}\ninstall: {:?}\nupdate signatures: {}\n",
+            "gitcrow {}\nos: {} {}\ngit: {git}\ninstall: {:?}\nupdate signatures: {}\n",
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH,

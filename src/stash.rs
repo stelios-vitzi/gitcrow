@@ -246,7 +246,7 @@ pub fn around(git: &Git, label: &str, change: impl FnOnce() -> Result<()>) -> Re
             .ok()
     };
     let before = tip();
-    let message = format!("VijiGit: autostash before {label}");
+    let message = format!("GitCrow: autostash before {label}");
     git.run(
         &["--no-literal-pathspecs", "stash", "push", "--message", &message],
         true,

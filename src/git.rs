@@ -180,7 +180,7 @@ impl Git {
             return Ok(());
         }
         let exe = std::env::current_exe()?.to_string_lossy().replace('\\', "/");
-        let helper = format!("!{} --vijigit-credential", crate::credentials::shell_quote(&exe));
+        let helper = format!("!{} --gitcrow-credential", crate::credentials::shell_quote(&exe));
         for host in &self.https_hosts {
             let host = crate::credentials::https_host(host)?;
             let config = format!("credential.https://{host}.helper");
@@ -364,7 +364,7 @@ impl Git {
         Ok(status)
     }
     pub fn history(&self, skip: u32, search: &str, filter: &HistoryFilter) -> Result<Vec<Commit>> {
-        self.log_filtered(&["--exclude=refs/vijigit/recovery/*", "--all"], skip, search, filter)
+        self.log_filtered(&["--exclude=refs/gitcrow/recovery/*", "--all"], skip, search, filter)
     }
     pub fn commit_message(&self, oid: &str) -> Result<String> {
         validate_oid(oid)?;

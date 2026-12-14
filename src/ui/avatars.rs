@@ -38,7 +38,7 @@ fn cache() -> &'static Mutex<Cache> {
     CACHE.get_or_init(|| {
         let (tx, rx) = channel::<(String, egui::Context)>();
         std::thread::Builder::new()
-            .name("vijigit-avatars".into())
+            .name("gitcrow-avatars".into())
             .spawn(move || {
                 while let Ok(first) = rx.recv() {
                     // Newest first: rows on screen now matter more than rows scrolled past.

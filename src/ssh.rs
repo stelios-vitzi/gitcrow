@@ -131,7 +131,7 @@ pub fn generate_key(git: &Git) -> Result<(PathBuf, String)> {
         builder.mode(0o700);
     }
     builder.create(&directory)?;
-    let private = directory.join(format!("vijigit-{}", uuid::Uuid::new_v4()));
+    let private = directory.join(format!("gitcrow-{}", uuid::Uuid::new_v4()));
     let mut cmd = Command::new("ssh-keygen");
     hidden(&mut cmd);
     #[cfg(unix)]

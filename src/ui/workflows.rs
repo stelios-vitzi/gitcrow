@@ -1225,7 +1225,7 @@ fn autostash(ui: &mut Ui, t: &Theme, tab: &Tab, target: &AutostashTarget) -> Opt
     let count = tab.status.files.iter().filter(|f| f.index != "?").count();
     ui.label(RichText::new(what).strong());
     ui.label(format!(
-        "You have uncommitted changes in {count} file{}. VijiGit can stash them, {verb}, and restore them afterwards. If they conflict, the stash is kept so nothing is lost.",
+        "You have uncommitted changes in {count} file{}. GitCrow can stash them, {verb}, and restore them afterwards. If they conflict, the stash is kept so nothing is lost.",
         if count == 1 { "" } else { "s" }
     ));
     let pull = matches!(target, AutostashTarget::Pull(_));
@@ -1280,7 +1280,7 @@ fn undo_title(action: &UndoAction) -> &'static str {
 fn undo(ui: &mut Ui, t: &Theme, tab: &Tab, preview: Option<&UndoPreview>) -> Option<Action> {
     let Some(preview) = preview else {
         ui.label(
-            "VijiGit can undo its own commits, amends, resets and branch deletions while the branch is still where they left it. Recovery history lists earlier commits.",
+            "GitCrow can undo its own commits, amends, resets and branch deletions while the branch is still where they left it. Recovery history lists earlier commits.",
         );
         return match buttons(ui, t, "Close", "Recovery history", true, false) {
             Some(true) => Some(Action::Intent(Intent::Reflog)),
@@ -1367,7 +1367,7 @@ fn reflog(ui: &mut Ui, t: &Theme, tab: &Tab, entries: &[RecoveryEntry]) -> Optio
             for entry in entries {
                 let kind = entry
                     .selector
-                    .strip_prefix("refs/vijigit/recovery/")
+                    .strip_prefix("refs/gitcrow/recovery/")
                     .and_then(|rest| rest.split('/').next());
                 let selector = match kind {
                     Some("push") => "Before push",

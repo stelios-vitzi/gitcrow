@@ -1,4 +1,4 @@
-//! A small rotating log file in the data directory (`logs/vijigit.log`), for
+//! A small rotating log file in the data directory (`logs/gitcrow.log`), for
 //! "Copy diagnostics" and bug reports. It records operations, failures and panics,
 //! never credentials: URLs are redacted the same way Git output is.
 use std::{
@@ -24,7 +24,7 @@ pub fn init(dir: &Path) {
     if fs::create_dir_all(dir).is_err() {
         return;
     }
-    if FILE.set(Mutex::new(dir.join("vijigit.log"))).is_err() {
+    if FILE.set(Mutex::new(dir.join("gitcrow.log"))).is_err() {
         return;
     }
     let previous = std::panic::take_hook();
@@ -33,7 +33,7 @@ pub fn init(dir: &Path) {
         previous(info);
     }));
     info(&format!(
-        "VijiGit {} started on {} {}",
+        "GitCrow {} started on {} {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH
@@ -141,14 +141,14 @@ mod tests {
     #[test]
     fn rotation_keeps_two_older_files() {
         let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("vijigit.log");
+        let path = dir.path().join("gitcrow.log");
         for round in 0..4 {
             fs::write(&path, format!("round {round}")).unwrap();
             rotate(&path);
         }
         assert!(!path.exists());
-        assert_eq!(fs::read_to_string(dir.path().join("vijigit.1.log")).unwrap(), "round 3");
-        assert_eq!(fs::read_to_string(dir.path().join("vijigit.2.log")).unwrap(), "round 2");
-        assert!(!dir.path().join("vijigit.3.log").exists());
+        assert_eq!(fs::read_to_string(dir.path().join("gitcrow.1.log")).unwrap(), "round 3");
+        assert_eq!(fs::read_to_string(dir.path().join("gitcrow.2.log")).unwrap(), "round 2");
+        assert!(!dir.path().join("gitcrow.3.log").exists());
     }
 }

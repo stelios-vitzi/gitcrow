@@ -4,7 +4,7 @@ Verified locally on Windows 11 on **26 November 2026**, using Rust 1.95, egui/ef
 
 ## Delivered
 
-The milestone 1 development alpha now runs as a single native Rust executable. The Tauri shell and the Nuxt/Vue frontend have been removed. The interface follows the "sleek" mockup in `docs/mockups/vijigit-sleek.html`, with light and dark themes.
+The milestone 1 development alpha now runs as a single native Rust executable. The Tauri shell and the Nuxt/Vue frontend have been removed. The interface follows the "sleek" mockup in `docs/mockups/gitcrow-sleek.html`, with light and dark themes.
 
 Features:
 
@@ -30,16 +30,16 @@ Added:
 
 - **Tools:** submodules, Git LFS, bisect, patch creation and application (including `git am`), external diff and merge tools.
 - **Diffs and diagnostics:** image diffs, a rotating redacted log with Copy diagnostics.
-- **Desktop integration:** single-instance hand-off (`vijigit <path>`), the "Open in VijiGit" folder menu, opt-in author avatars.
+- **Desktop integration:** single-instance hand-off (`gitcrow <path>`), the "Open in GitCrow" folder menu, opt-in author avatars.
 - **Updates and packaging:** the signed built-in updater, and `cargo xtask` installers for all three OSes.
 
 Verified on Windows 11:
 
 - **Tests:** `cargo test --workspace` and `cargo test --no-default-features` pass. That is 44 Git workflow tests, including new bisect, patch round-trip and submodule tests, plus unit tests for tools, the log, instance hand-off, updater version ordering, asset choice and minisign verification against a real key, and avatar URLs.
 - **Lint:** `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` are clean.
-- **Packaging:** `cargo xtask installer` (WiX 5.0.2) built `vijigit-0.2.0-windows-x64.msi`, and `cargo xtask package` built the portable zip.
-- **Per-user MSI:** a silent per-user install needed no elevation and installed to `%LOCALAPPDATA%\Apps\VijiGit` with the Start-menu shortcut. The installed copy's `--smoke-test` reported `Msi { per_user: true }`, and the uninstall removed the files and the shortcut.
-- **Explorer menu:** the "Open in VijiGit" registry entry was registered and removed by an ignored round-trip test.
+- **Packaging:** `cargo xtask installer` (WiX 5.0.2) built `gitcrow-0.2.0-windows-x64.msi`, and `cargo xtask package` built the portable zip.
+- **Per-user MSI:** a silent per-user install needed no elevation and installed to `%LOCALAPPDATA%\Apps\GitCrow` with the Start-menu shortcut. The installed copy's `--smoke-test` reported `Msi { per_user: true }`, and the uninstall removed the files and the shortcut.
+- **Explorer menu:** the "Open in GitCrow" registry entry was registered and removed by an ignored round-trip test.
 
 Not verified here:
 
@@ -85,22 +85,22 @@ The Git tests cover:
 
 ## Artifacts
 
-`cargo build --release` produces `target/release/vijigit` (`vijigit.exe` on Windows; it carries the app icon). `cargo xtask installer` and `cargo xtask package` write release assets to `dist/`:
+`cargo build --release` produces `target/release/gitcrow` (`gitcrow.exe` on Windows; it carries the app icon). `cargo xtask installer` and `cargo xtask package` write release assets to `dist/`:
 
 | OS | Installer | Portable |
 | --- | --- | --- |
-| Windows | `vijigit-<v>-windows-x64.msi` | `vijigit-<v>-windows-x64.zip` |
-| macOS | `vijigit-<v>-macos-universal.pkg` | `vijigit-<v>-macos-universal.tar.gz` |
-| Linux | `vijigit-<v>-linux-x64-installer.tar.gz` (+ `.run` with makeself) | `vijigit-<v>-linux-x64.tar.gz` |
+| Windows | `gitcrow-<v>-windows-x64.msi` | `gitcrow-<v>-windows-x64.zip` |
+| macOS | `gitcrow-<v>-macos-universal.pkg` | `gitcrow-<v>-macos-universal.tar.gz` |
+| Linux | `gitcrow-<v>-linux-x64-installer.tar.gz` (+ `.run` with makeself) | `gitcrow-<v>-linux-x64.tar.gz` |
 
 Tagged builds publish a GitHub release with `SHA256SUMS` and `SHA256SUMS.minisig`. A release is stable only when the tag has no suffix and the minisign key is configured; otherwise it is a pre-release.
 
 ## Known limits
 
 - Source inspection is limited to 4 MiB and general Git output to 32 MiB. Diff highlighting stops at 1 MiB. Non-UTF-8 names and unsupported path forms need external tools. New, deleted, renamed and binary files are staged as whole files.
-- External programs don't take part in VijiGit's per-repository mutex, so they can change a repository between two Git operations. The resulting errors ask for a refresh and retry.
+- External programs don't take part in GitCrow's per-repository mutex, so they can change a repository between two Git operations. The resulting errors ask for a refresh and retry.
 - Commit drafts are saved about 0.5 s after typing stops, and again on exit. If the process is killed inside that window, the last keystrokes can be lost.
 - Trusting a repository is consent, not a sandbox. Revoking trust can't undo hooks or tools that already ran. A cancelled clone may leave a partial directory for the user to inspect.
 - Code signing and notarisation run only when the certificate secrets are configured. Until then, Windows SmartScreen and macOS Gatekeeper warn on first launch.
-- The updater installs only in builds compiled with `VIJIGIT_UPDATE_PUBLIC_KEY`; other builds just notify. Updates and avatars need `curl` on `PATH`. It ships with Windows 10 1803+ and macOS, and most Linux distributions have it.
+- The updater installs only in builds compiled with `GITCROW_UPDATE_PUBLIC_KEY`; other builds just notify. Updates and avatars need `curl` on `PATH`. It ships with Windows 10 1803+ and macOS, and most Linux distributions have it.
 - External diff and merge tools must be configured in Git (`diff.tool` / `merge.tool`).

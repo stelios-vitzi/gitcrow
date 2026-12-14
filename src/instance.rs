@@ -1,6 +1,6 @@
-//! Single instance. The first VijiGit listens on an ephemeral loopback port and
+//! Single instance. The first GitCrow listens on an ephemeral loopback port and
 //! records the port and a random token in `instance.json` inside the owner-only data
-//! directory. A later launch (`vijigit <path>`, or "Open in VijiGit" from the file
+//! directory. A later launch (`gitcrow <path>`, or "Open in GitCrow" from the file
 //! manager) hands its path to that window and exits; with no path it just brings the
 //! window forward. A stale file from a crashed instance simply fails to connect.
 use serde::{Deserialize, Serialize};
@@ -114,7 +114,7 @@ pub fn listen(dir: &Path, handle: impl Fn(Request) + Send + 'static) -> Option<G
     }
     let expected = token.clone();
     std::thread::Builder::new()
-        .name("vijigit-instance".into())
+        .name("gitcrow-instance".into())
         .spawn(move || {
             for stream in listener.incoming().flatten() {
                 if let Some(request) = read_request(&stream, &expected) {

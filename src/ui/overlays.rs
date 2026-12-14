@@ -171,7 +171,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             }
             ui.add_space(6.0);
             ui.label(
-                egui::RichText::new("Sent once to Git. VijiGit never stores credentials.")
+                egui::RichText::new("Sent once to Git. GitCrow never stores credentials.")
                     .font(theme::sans(10.5))
                     .color(t.text3),
             );

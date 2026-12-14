@@ -455,7 +455,17 @@ pub struct App {
 
 pub fn run() {
     let dir = crate::data_dir();
-    // `vijigit <path>` from a terminal or the file manager opens a tab in the running window.
+    if let Err(error) = crate::store::adopt_old_data(&dir) {
+        rfd::MessageDialog::new()
+            .set_title("GitCrow")
+            .set_description(format!(
+                "Could not move your preferences from VijiGit, the app's old name. Close VijiGit and try again. ({error})"
+            ))
+            .set_level(rfd::MessageLevel::Error)
+            .show();
+        return;
+    }
+    // `gitcrow <path>` from a terminal or the file manager opens a tab in the running window.
     let target = std::env::args_os()
         .nth(1)
         .map(std::path::PathBuf::from)
@@ -463,13 +473,13 @@ pub fn run() {
     if crate::instance::forward(&dir, target.as_deref()) {
         return;
     }
-    let workspace = crate::store::private_data_dir(&dir).and_then(|()| Workspace::new(&dir.join("vijigit.sqlite")));
+    let workspace = crate::store::private_data_dir(&dir).and_then(|()| Workspace::new(&dir.join("gitcrow.sqlite")));
     crate::log::init(&crate::log::dir());
     let workspace = match workspace {
         Ok(w) => Arc::new(w),
         Err(e) => {
             rfd::MessageDialog::new()
-                .set_title("VijiGit")
+                .set_title("GitCrow")
                 .set_description(format!("Could not open preferences: {}", e.message))
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -484,9 +494,9 @@ pub fn run() {
         .map(std::path::Path::to_owned);
     if let Some(backup) = backup {
         rfd::MessageDialog::new()
-            .set_title("VijiGit recovered its preferences database")
+            .set_title("GitCrow recovered its preferences database")
             .set_description(format!(
-                "VijiGit created a new preferences database after finding corruption. The previous database is backed up at {}.",
+                "GitCrow created a new preferences database after finding corruption. The previous database is backed up at {}.",
                 backup.display(),
             ))
             .set_level(rfd::MessageLevel::Warning)
@@ -509,8 +519,8 @@ pub fn run() {
             }
         });
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("VijiGit")
-        .with_app_id("dev.vijigit.desktop")
+        .with_title("GitCrow")
+        .with_app_id("dev.gitcrow.desktop")
         .with_inner_size([
             window.window_width.clamp(480, 3840) as f32,
             window.window_height.clamp(560, 2160) as f32,
@@ -539,15 +549,15 @@ pub fn run() {
         ..Default::default()
     };
     let result = eframe::run_native(
-        "VijiGit",
+        "GitCrow",
         options,
         Box::new(move |cc| Ok(Box::new(App::new(cc, workspace, window, window_error)))),
     );
     if let Err(e) = result {
         rfd::MessageDialog::new()
-            .set_title("VijiGit")
+            .set_title("GitCrow")
             .set_description(format!(
-                "VijiGit could not start its window: {e}. OpenGL 2.0 or newer is required."
+                "GitCrow could not start its window: {e}. OpenGL 2.0 or newer is required."
             ))
             .set_level(rfd::MessageLevel::Error)
             .show();
@@ -573,7 +583,7 @@ impl App {
                 )
             })
         };
-        let logo = texture("vijigit-logo", include_bytes!("../../assets/icons/logo.png"));
+        let logo = texture("gitcrow-logo", include_bytes!("../../assets/icons/logo.png"));
         let vijitek_logo = texture("vijitek-logo", include_bytes!("../../assets/icons/vijitek.png"));
         let runner = Runner::new(workspace.clone(), ctx.clone());
         install_prompt(&workspace, &runner);
@@ -637,7 +647,7 @@ impl App {
             |v| Ok(Payload::Bootstrap(Box::new(backend::decode(v)?))),
         );
         app.restore_session();
-        // `vijigit <path>` opens that repository.
+        // `gitcrow <path>` opens that repository.
         if let Some(path) = std::env::args_os().nth(1).map(std::path::PathBuf::from)
             && path.is_dir()
         {
@@ -689,7 +699,7 @@ impl App {
     /// Repository paths are left out; log lines may still name files.
     fn diagnostics(&self) -> String {
         let mut text = format!(
-            "VijiGit {}
+            "GitCrow {}
 Platform: {} {} ({})
 Git: {}
 ",

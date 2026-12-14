@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>VijiGit Concept UI</title>
+<title>GitCrow Concept UI</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <style>
 /* ─────────────────────────────────────────────────────────────
-   VijiGit — concept UI
+   GitCrow — concept UI
    Mode: both (follows system, manual override)
    Neutral: cool, H 250 · Accent: sea glass, H 200
    Density: compact · Depth: layered · Motion: subtle
@@ -703,14 +703,14 @@ kbd {
   <!-- ── Title bar ── -->
   <header class="titlebar">
     <button class="btn icon menu-btn" id="menuBtn" aria-label="Show sidebar" aria-expanded="false"><svg class="ico"><use href="#i-sidebar"/></svg></button>
-    <svg class="mark" viewBox="0 0 24 24" aria-label="VijiGit" role="img">
+    <svg class="mark" viewBox="0 0 24 24" aria-label="GitCrow" role="img">
       <path d="M5 4.5 12 19.5 19 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       <circle cx="12" cy="19.5" r="2.4" fill="currentColor"/>
       <circle cx="5" cy="4.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/>
       <circle cx="19" cy="4.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/>
     </svg>
     <nav class="tabs" role="tablist" aria-label="Open repositories">
-      <button class="tab" role="tab" aria-selected="true" title="~/Projects/vijigit">vijigit<span class="x" aria-label="Close vijigit"><svg class="ico ico-s"><use href="#i-x"/></svg></span></button>
+      <button class="tab" role="tab" aria-selected="true" title="~/Projects/gitcrow">gitcrow<span class="x" aria-label="Close gitcrow"><svg class="ico ico-s"><use href="#i-x"/></svg></span></button>
       <button class="tab" role="tab" aria-selected="false" title="~/Projects/tauri-plugins">tauri-plugins<span class="x" aria-label="Close tauri-plugins"><svg class="ico ico-s"><use href="#i-x"/></svg></span></button>
       <button class="tab" role="tab" aria-selected="false" title="~/dotfiles">dotfiles<span class="x" aria-label="Close dotfiles"><svg class="ico ico-s"><use href="#i-x"/></svg></span></button>
       <button class="btn icon tab-add" aria-label="Open repository" title="Open repository · Ctrl O"><svg class="ico"><use href="#i-plus"/></svg></button>
@@ -741,8 +741,8 @@ kbd {
     <!-- ── Sidebar ── -->
     <aside class="sidebar" id="sidebar" aria-label="Repository">
       <div class="repo-head">
-        <div class="repo-name">vijigit</div>
-        <div class="repo-path">~/Projects/vijigit</div>
+        <div class="repo-name">gitcrow</div>
+        <div class="repo-path">~/Projects/gitcrow</div>
         <button class="branch-switch" aria-label="Switch branch">
           <svg class="ico"><use href="#i-branch"/></svg>
           <span class="name">feature/virtual-history</span>
@@ -844,13 +844,13 @@ kbd {
           <button class="btn icon" aria-label="Close terminal" data-toggle="terminal"><svg class="ico"><use href="#i-x"/></svg></button>
         </div>
         <div class="term-body">
-          <div><span class="p">~/Projects/vijigit</span> <span class="b">(feature/virtual-history)</span> $ <span class="o">git status -sb</span></div>
+          <div><span class="p">~/Projects/gitcrow</span> <span class="b">(feature/virtual-history)</span> $ <span class="o">git status -sb</span></div>
           <div>## feature/virtual-history...origin/feature/virtual-history [ahead 2]</div>
           <div><span style="color:var(--add)">M</span>  src-tauri/src/git.rs</div>
           <div> <span style="color:var(--mod)">M</span> frontend/app/components/HistoryView.vue</div>
           <div> <span style="color:var(--mod)">M</span> frontend/app/utils/graph.ts</div>
           <div><span style="color:var(--del)">??</span> frontend/tests/rowPool.test.ts</div>
-          <div><span class="p">~/Projects/vijigit</span> <span class="b">(feature/virtual-history)</span> $ <span class="cursor"></span></div>
+          <div><span class="p">~/Projects/gitcrow</span> <span class="b">(feature/virtual-history)</span> $ <span class="cursor"></span></div>
         </div>
       </section>
     </div>

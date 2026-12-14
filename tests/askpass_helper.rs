@@ -1,18 +1,18 @@
 #![cfg(feature = "desktop")]
+use gitcrow_lib::askpass::Bridge;
 use std::{
     io::Write,
     process::{Command, Stdio},
     sync::{Arc, atomic::AtomicBool},
 };
-use vijigit_lib::askpass::Bridge;
 
 #[test]
 #[ignore = "requires a running OS keychain"]
 fn https_keychain_helper_is_scoped_and_ignores_git_approval_and_rejection() {
-    use vijigit_lib::credentials;
+    use gitcrow_lib::credentials;
 
     let directory = tempfile::TempDir::new().unwrap();
-    let executable = env!("CARGO_BIN_EXE_vijigit").replace('\\', "/").replace('\'', "'\\''");
+    let executable = env!("CARGO_BIN_EXE_gitcrow").replace('\\', "/").replace('\'', "'\\''");
     let host = format!("{}.invalid", uuid::Uuid::new_v4());
     let helper = format!("credential.https://{host}.helper");
     struct Removal<'a>(&'a str);
@@ -23,7 +23,7 @@ fn https_keychain_helper_is_scoped_and_ignores_git_approval_and_rejection() {
     }
     let _cleanup = Removal(&host);
     credentials::save(&host, "fixture-user".into(), "fixture-token".into()).unwrap();
-    let git = vijigit_lib::git::Git::new("git".into(), directory.path().to_owned());
+    let git = gitcrow_lib::git::Git::new("git".into(), directory.path().to_owned());
     let request = format!("protocol=https\nhost={host}\n\n");
     let command = |action: &str, input: &str| {
         git.run(
@@ -35,7 +35,7 @@ fn https_keychain_helper_is_scoped_and_ignores_git_approval_and_rejection() {
                 "-c",
                 &format!("{helper}="),
                 "-c",
-                &format!("{helper}=!'{executable}' --vijigit-credential"),
+                &format!("{helper}=!'{executable}' --gitcrow-credential"),
                 "credential",
                 action,
             ],
@@ -68,7 +68,7 @@ fn https_keychain_helper_is_scoped_and_ignores_git_approval_and_rejection() {
 fn openssh_uses_askpass_for_encrypted_key_generation() {
     let directory = tempfile::TempDir::new().unwrap();
     let key = directory.path().join("fixture key");
-    let executable = env!("CARGO_BIN_EXE_vijigit");
+    let executable = env!("CARGO_BIN_EXE_gitcrow");
     let bridge = Bridge::start(
         Arc::new(|prompt, _| {
             assert!(prompt.to_ascii_lowercase().contains("passphrase"));
@@ -82,9 +82,9 @@ fn openssh_uses_askpass_for_encrypted_key_generation() {
         .arg(&key)
         .env("SSH_ASKPASS", executable)
         .env("SSH_ASKPASS_REQUIRE", "force")
-        .env("DISPLAY", "vijigit:0")
-        .env("VIJIGIT_ASKPASS_ENDPOINT", &bridge.endpoint)
-        .env("VIJIGIT_ASKPASS_TOKEN", &bridge.token)
+        .env("DISPLAY", "gitcrow:0")
+        .env("GITCROW_ASKPASS_ENDPOINT", &bridge.endpoint)
+        .env("GITCROW_ASKPASS_TOKEN", &bridge.token)
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -95,7 +95,7 @@ fn openssh_uses_askpass_for_encrypted_key_generation() {
         .output()
         .unwrap();
     assert!(!empty.status.success(), "the generated key must require a passphrase");
-    assert!(vijigit_lib::ssh::public_key(&key).unwrap().starts_with("ssh-ed25519 "));
+    assert!(gitcrow_lib::ssh::public_key(&key).unwrap().starts_with("ssh-ed25519 "));
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn git_can_invoke_the_packaged_helper_from_a_path_with_spaces() {
     } else {
         "helper with spaces"
     });
-    std::fs::copy(env!("CARGO_BIN_EXE_vijigit"), &executable).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_gitcrow"), &executable).unwrap();
     let bridge = Bridge::start(
         Arc::new(|prompt, _| {
             Ok(if prompt.contains("Username") {
@@ -125,12 +125,12 @@ fn git_can_invoke_the_packaged_helper_from_a_path_with_spaces() {
         .args(["-c", "credential.helper=", "credential", "fill"])
         .env("GIT_ASKPASS", executable.to_string_lossy().replace('\\', "/"))
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("VIJIGIT_ASKPASS_ENDPOINT", &bridge.endpoint)
-        .env("VIJIGIT_ASKPASS_TOKEN", &bridge.token)
+        .env("GITCROW_ASKPASS_ENDPOINT", &bridge.endpoint)
+        .env("GITCROW_ASKPASS_TOKEN", &bridge.token)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    vijigit_lib::git::hidden(&mut command);
+    gitcrow_lib::git::hidden(&mut command);
     let mut child = command.spawn().unwrap();
     child
         .stdin

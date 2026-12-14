@@ -3,9 +3,9 @@
 //! not in a `SHA256SUMS` signed by the key compiled into the app.
 //!
 //! Signing: set `MINISIGN_SECRET_KEY_FILE` to a key made with
-//! `minisign -G -W -p vijigit.pub -s vijigit.key` (`-W`: no password prompt), and
-//! build the app with `VIJIGIT_UPDATE_PUBLIC_KEY` set to the base64 line of the
-//! matching `vijigit.pub`.
+//! `minisign -G -W -p gitcrow.pub -s gitcrow.key` (`-W`: no password prompt), and
+//! build the app with `GITCROW_UPDATE_PUBLIC_KEY` set to the base64 line of the
+//! matching `gitcrow.pub`.
 use crate::{Result, bail, util};
 use sha2::{Digest, Sha256};
 use std::process::Command;
@@ -44,7 +44,7 @@ pub fn write() -> Result<()> {
                     .arg("-m")
                     .arg(&file)
                     .arg("-t")
-                    .arg(format!("VijiGit {version} release checksums").trim()),
+                    .arg(format!("GitCrow {version} release checksums").trim()),
             )?;
             println!("signed {}.minisig", file.display());
         }

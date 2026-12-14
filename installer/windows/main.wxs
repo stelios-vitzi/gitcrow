@@ -1,13 +1,13 @@
 <!--
-  VijiGit dual-purpose MSI (WiX v5), built by `cargo xtask installer`.
+  GitCrow dual-purpose MSI (WiX v5), built by `cargo xtask installer`.
   The WixUI_Advanced wizard asks:
-    "Install just for you"  -> %LOCALAPPDATA%\Apps\VijiGit, HKCU, no UAC
-    "Install for all users" -> %ProgramFiles%\VijiGit,      HKLM, UAC prompt
+    "Install just for you"  -> %LOCALAPPDATA%\Apps\GitCrow, HKCU, no UAC
+    "Install for all users" -> %ProgramFiles%\GitCrow,      HKLM, UAC prompt
   Registry entries use Root="HKMU", which resolves to HKCU or HKLM to match the scope.
 
   Silent:
-    per-user : msiexec /i vijigit-<version>-windows-x64.msi /qn ALLUSERS=2 MSIINSTALLPERUSER=1
-    machine  : msiexec /i vijigit-<version>-windows-x64.msi /qn ALLUSERS=1   (elevated)
+    per-user : msiexec /i gitcrow-<version>-windows-x64.msi /qn ALLUSERS=2 MSIINSTALLPERUSER=1
+    machine  : msiexec /i gitcrow-<version>-windows-x64.msi /qn ALLUSERS=1   (elevated)
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
@@ -58,12 +58,12 @@
                        Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
 
-      <!-- "Open in VijiGit", which the app adds from Preferences, goes away with it. -->
+      <!-- "Open in GitCrow", which the app adds from Preferences, goes away with it. -->
       <Component Directory="APPLICATIONFOLDER" Id="ExplorerVerbCleanup">
         <RegistryValue Root="HKMU" Key="Software\$(var.Manufacturer)\$(var.ProductName)"
                        Name="ExplorerVerbCleanup" Type="integer" Value="1" KeyPath="yes" />
-        <RemoveRegistryKey Root="HKMU" Key="Software\Classes\Directory\shell\VijiGit" Action="removeOnUninstall" />
-        <RemoveRegistryKey Root="HKMU" Key="Software\Classes\Directory\Background\shell\VijiGit" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKMU" Key="Software\Classes\Directory\shell\GitCrow" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKMU" Key="Software\Classes\Directory\Background\shell\GitCrow" Action="removeOnUninstall" />
       </Component>
     </Feature>
   </Package>

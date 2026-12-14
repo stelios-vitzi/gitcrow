@@ -101,7 +101,7 @@ impl Dialog {
             } => finish(ui, t, tab, *kind, name, options, push, remote),
             Self::Abandon => {
                 ui.label(
-                    "VijiGit will forget the paused Git Flow finish. Steps that already ran (merges, the tag, \
+                    "GitCrow will forget the paused Git Flow finish. Steps that already ran (merges, the tag, \
                      a deleted branch) stay as they are; nothing is undone.",
                 );
                 match buttons(ui, t, "Cancel", "Abandon finish", tab.can_write(), true)? {

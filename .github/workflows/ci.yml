@@ -109,19 +109,19 @@ jobs:
           rm "$RUNNER_TEMP/signing.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          xcrun notarytool store-credentials vijigit-notary --apple-id "$APPLE_ID" \
+          xcrun notarytool store-credentials gitcrow-notary --apple-id "$APPLE_ID" \
             --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --keychain "$keychain"
-          echo "MACOS_NOTARY_PROFILE=vijigit-notary" >> "$GITHUB_ENV"
+          echo "MACOS_NOTARY_PROFILE=gitcrow-notary" >> "$GITHUB_ENV"
       - name: Build installers and portable archives
         if: inputs.package && matrix.package
         env:
           # Compiled into the app so it verifies signed update checksums (empty: notify-only updates).
-          VIJIGIT_UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          GITCROW_UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
           MACOS_INSTALLER_IDENTITY: ${{ secrets.MACOS_INSTALLER_IDENTITY }}
         run: |
           # xtask reads these only when set; empty values would ask for signing.
-          for name in VIJIGIT_UPDATE_PUBLIC_KEY MACOS_SIGN_IDENTITY MACOS_INSTALLER_IDENTITY; do
+          for name in GITCROW_UPDATE_PUBLIC_KEY MACOS_SIGN_IDENTITY MACOS_INSTALLER_IDENTITY; do
             if [ -z "${!name}" ]; then unset "$name"; fi
           done
           cargo xtask installer
@@ -131,7 +131,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
             pwsh -NoProfile -Command '
-              Get-ChildItem dist/*.msi, target/x86_64-pc-windows-msvc/release/vijigit.exe | ForEach-Object {
+              Get-ChildItem dist/*.msi, target/x86_64-pc-windows-msvc/release/gitcrow.exe | ForEach-Object {
                 $s = Get-AuthenticodeSignature $_.FullName
                 Write-Host "$($_.Name): $($s.Status) $($s.SignerCertificate.Subject)"
                 if ($s.Status -ne "Valid") { exit 1 }
@@ -144,7 +144,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.package && matrix.package
         with:
-          name: vijigit-${{ matrix.platform }}
+          name: gitcrow-${{ matrix.platform }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14
@@ -161,16 +161,16 @@ jobs:
         include:
           - platform: windows-x64
             runner: windows-2022
-            artifact: vijigit-windows-x64
+            artifact: gitcrow-windows-x64
           - platform: linux-x64
             runner: ubuntu-24.04
-            artifact: vijigit-linux-x64
+            artifact: gitcrow-linux-x64
           - platform: macos-arm64
             runner: macos-15
-            artifact: vijigit-macos-arm64
+            artifact: gitcrow-macos-arm64
           - platform: macos-x64
             runner: macos-15-intel
-            artifact: vijigit-macos-arm64
+            artifact: gitcrow-macos-arm64
     defaults:
       run:
         shell: bash
@@ -190,7 +190,7 @@ jobs:
             if ($p.ExitCode -ne 0) { throw "msiexec $arguments exited with $($p.ExitCode)" }
           }
           function Test-Install([string] $folder) {
-            $exe = Join-Path $folder 'vijigit.exe'
+            $exe = Join-Path $folder 'gitcrow.exe'
             if ((Get-Content (Join-Path $folder 'install-source')) -ne 'msi') { throw 'install-source marker missing' }
             $out = Join-Path $env:RUNNER_TEMP 'smoke.txt'
             $p = Start-Process $exe -ArgumentList '--smoke-test' -Wait -PassThru -RedirectStandardOutput $out
@@ -199,52 +199,52 @@ jobs:
           }
           # Just for me: no elevation, under LOCALAPPDATA.
           Invoke-Msi @('/i', $msi, '/qn', 'ALLUSERS=2', 'MSIINSTALLPERUSER=1', '/l*v', "$env:RUNNER_TEMP\user.log")
-          Test-Install "$env:LOCALAPPDATA\Apps\VijiGit"
+          Test-Install "$env:LOCALAPPDATA\Apps\GitCrow"
           Invoke-Msi @('/x', $msi, '/qn')
-          if (Test-Path "$env:LOCALAPPDATA\Apps\VijiGit\vijigit.exe") { throw 'per-user uninstall left files' }
+          if (Test-Path "$env:LOCALAPPDATA\Apps\GitCrow\gitcrow.exe") { throw 'per-user uninstall left files' }
           # All users: Program Files.
           Invoke-Msi @('/i', $msi, '/qn', 'ALLUSERS=1', '/l*v', "$env:RUNNER_TEMP\machine.log")
-          Test-Install "$env:ProgramFiles\VijiGit"
+          Test-Install "$env:ProgramFiles\GitCrow"
           Invoke-Msi @('/x', $msi, '/qn')
-          if (Test-Path "$env:ProgramFiles\VijiGit\vijigit.exe") { throw 'per-machine uninstall left files' }
+          if (Test-Path "$env:ProgramFiles\GitCrow\gitcrow.exe") { throw 'per-machine uninstall left files' }
           # Portable zip.
           Expand-Archive (Get-ChildItem dist/*-windows-x64.zip).FullName "$env:RUNNER_TEMP\portable"
-          $p = Start-Process "$env:RUNNER_TEMP\portable\vijigit.exe" -ArgumentList '--smoke-test' -Wait -PassThru
+          $p = Start-Process "$env:RUNNER_TEMP\portable\gitcrow.exe" -ArgumentList '--smoke-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'portable smoke test failed' }
       - name: Linux installer, both scopes
         if: runner.os == 'Linux'
         run: |
           set -eux
           tar -xzf dist/*-installer.tar.gz -C "$RUNNER_TEMP"
-          setup=$(echo "$RUNNER_TEMP"/vijigit-*-installer/install.sh)
+          setup=$(echo "$RUNNER_TEMP"/gitcrow-*-installer/install.sh)
           "$setup" --user --yes
-          test "$(cat ~/.local/lib/dev.vijigit.desktop/install-source)" = linux-user
-          ~/.local/bin/vijigit --smoke-test
-          ~/.local/lib/dev.vijigit.desktop/uninstall.sh
-          test ! -e ~/.local/bin/vijigit
+          test "$(cat ~/.local/lib/dev.gitcrow.desktop/install-source)" = linux-user
+          ~/.local/bin/gitcrow --smoke-test
+          ~/.local/lib/dev.gitcrow.desktop/uninstall.sh
+          test ! -e ~/.local/bin/gitcrow
           sudo "$setup" --system --yes
-          test "$(cat /usr/local/lib/dev.vijigit.desktop/install-source)" = linux-system
-          /usr/local/bin/vijigit --smoke-test
-          sudo /usr/local/lib/dev.vijigit.desktop/uninstall.sh
-          test ! -e /usr/local/bin/vijigit
+          test "$(cat /usr/local/lib/dev.gitcrow.desktop/install-source)" = linux-system
+          /usr/local/bin/gitcrow --smoke-test
+          sudo /usr/local/lib/dev.gitcrow.desktop/uninstall.sh
+          test ! -e /usr/local/bin/gitcrow
           mkdir "$RUNNER_TEMP/portable" && tar -xzf dist/*-linux-x64.tar.gz -C "$RUNNER_TEMP/portable"
-          "$RUNNER_TEMP/portable/vijigit" --smoke-test
+          "$RUNNER_TEMP/portable/gitcrow" --smoke-test
       - name: macOS package, both scopes
         if: runner.os == 'macOS'
         run: |
           set -eux
           pkg=$(echo dist/*.pkg)
           installer -pkg "$pkg" -target CurrentUserHomeDirectory
-          app="$HOME/Applications/VijiGit.app"
+          app="$HOME/Applications/GitCrow.app"
           test "$(cat "$app/Contents/Resources/install-source")" = pkg
-          lipo -archs "$app/Contents/MacOS/vijigit"
-          "$app/Contents/MacOS/vijigit" --smoke-test
+          lipo -archs "$app/Contents/MacOS/gitcrow"
+          "$app/Contents/MacOS/gitcrow" --smoke-test
           rm -rf "$app"
           sudo installer -pkg "$pkg" -target /
-          /Applications/VijiGit.app/Contents/MacOS/vijigit --smoke-test
-          sudo rm -rf /Applications/VijiGit.app
+          /Applications/GitCrow.app/Contents/MacOS/gitcrow --smoke-test
+          sudo rm -rf /Applications/GitCrow.app
           mkdir "$RUNNER_TEMP/portable" && tar -xzf dist/*-macos-universal.tar.gz -C "$RUNNER_TEMP/portable"
-          "$RUNNER_TEMP/portable/VijiGit.app/Contents/MacOS/vijigit" --smoke-test
+          "$RUNNER_TEMP/portable/GitCrow.app/Contents/MacOS/gitcrow" --smoke-test
 
   audit:
     name: RustSec audit
