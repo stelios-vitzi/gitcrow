@@ -19,7 +19,8 @@
            Scope="perUserOrMachine"
            Compressed="yes">
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <!-- Windows sees 0.3.0-rc.1 and 0.3.0 as the same version, so one must replace the other. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <Property Id="ApplicationFolderName" Value="$(var.ProductName)" />
