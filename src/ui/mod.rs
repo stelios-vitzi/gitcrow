@@ -632,16 +632,11 @@ impl App {
 
     fn paint_logo(&self, painter: &egui::Painter, rect: egui::Rect) {
         if let Some(logo) = &self.logo {
-            let tint = if self.t.dark {
-                self.t.text2
-            } else {
-                egui::Color32::from_rgb(46, 59, 66)
-            };
             painter.image(
                 logo.id(),
                 rect,
                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                tint,
+                self.t.accent_text,
             );
         }
     }

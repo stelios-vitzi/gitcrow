@@ -284,7 +284,7 @@ fn titlebar(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, narrow: bool) {
             let response = ui.interact(r, Id::unique(("win", intent)), Sense::click());
             let (bg, fg) = if response.hovered() {
                 if danger {
-                    (theme::oklch(0.58, 0.2, 25.0, 1.0), Color32::WHITE)
+                    (theme::oklch(0.53, 0.16, 15.0, 1.0), Color32::WHITE)
                 } else {
                     (t.hover, t.text1)
                 }

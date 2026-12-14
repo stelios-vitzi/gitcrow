@@ -276,36 +276,26 @@ fn key_bytes(key: Key, m: egui::Modifiers, app_cursor: bool) -> Option<Vec<u8>> 
 
 fn color(t: &Theme, c: vt100::Color, fg: bool) -> Color32 {
     let ansi = |i: u8| -> Color32 {
-        let dark = t.dark;
+        // Greys carry the theme's indigo tint; bright black stays readable, since programs
+        // use it for secondary text.
+        let grey = |dark: f32, light: f32| theme::oklch(if t.dark { dark } else { light }, 0.03, 280.0, 1.0);
         let table: [Color32; 16] = [
-            if dark {
-                Color32::from_gray(60)
-            } else {
-                Color32::from_gray(40)
-            },
+            grey(0.45, 0.30),
             t.del,
             t.add,
-            t.modified,
+            t.ansi_yellow,
             t.accent_text,
             t.renamed,
             t.syn_str,
-            if dark {
-                Color32::from_gray(200)
-            } else {
-                Color32::from_gray(110)
-            },
-            if dark {
-                Color32::from_gray(110)
-            } else {
-                Color32::from_gray(90)
-            },
+            grey(0.86, 0.48),
+            t.text3,
             t.del,
             t.add,
-            t.modified,
-            t.accent,
+            t.ansi_yellow,
+            t.accent_text,
             t.renamed,
             t.syn_str,
-            if dark { Color32::WHITE } else { Color32::from_gray(20) },
+            t.text1,
         ];
         table[i as usize]
     };

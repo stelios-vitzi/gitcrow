@@ -105,7 +105,7 @@ The view paints the parsed screen with a 256-colour palette and has bounded scro
 
 ## Presentation
 
-The design follows `docs/mockups/vijigit-sleek.html`. Colour tokens are written in OKLCH and converted to sRGB at startup for the light and dark themes. Elevation uses layered soft shadows instead of outlines.
+The design follows `docs/mockups/vijigit-sleek.html`. Colour tokens are written in OKLCH and converted to sRGB at startup for the light and dark themes. The palette is a soft blue-violet family defined in `ui/theme.rs`; its tests hold text at 4.5:1 and glyphs, graph lines and focus rings at 3:1 on every surface. Elevation uses layered soft shadows instead of outlines.
 
 - **Fonts:** Geist and Geist Mono are embedded. OS fonts serve only as a fallback for symbols and scripts that Geist does not cover.
 - **Icons:** SVG path data, flattened by a tiny built-in parser, so no SVG library is needed.
